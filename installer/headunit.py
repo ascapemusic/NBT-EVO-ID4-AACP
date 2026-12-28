@@ -355,6 +355,32 @@ def without_private(data):
     return data
 
 
+USB_PROGRAM = ('/proc/boot/io-usb', '/bin/io-usb', '/sbin/io-usb', '/usr/bin/io-usb', '/usr/sbin/io-usb')
+USB_CHECK = b'Endpoint has wMaxPacketSize of zero'
+USB_LINES = re.compile(r'wMaxPacketSize|CLASS_ResolveConfiguration|bad device|hub_insertion|io-usb')
+
+
+def usb_program(unit):
+    """Lines for the overview: does the head unit's USB program refuse adapters with Wi-Fi and Bluetooth in one, as the original
+    NBT's does? Only reads. Of BMW's file its size, its hash and its version go into the logs, never the file."""
+    lines = []
+    try:
+        for path in USB_PROGRAM:
+            data = unit.read(path)
+            if data:
+                marks = re.findall(rb'(?:DATE|VERSION)=[\w./: -]{1,40}', data)
+                lines += ['%s: %d bytes, SHA-256 %s' % (path, len(data), hashlib.sha256(data).hexdigest()), words(b', '.join(marks[:4])),
+                          'It has the check that refuses adapters with Bluetooth: %s' % ('yes' if USB_CHECK in data else 'no')]
+                break
+        else:
+            lines.append('io-usb was not found')
+        found = [line.strip() for line in words(unit.on_omap('sloginfo', check=False, timeout=30)[1]).splitlines() if USB_LINES.search(line)]
+        lines += ['System log: ' + ('nothing about USB' if not found else '')] + found[-100:]
+    except Problem as error:                # the logs themselves matter more
+        lines.append('Not all could be read: %s' % error)
+    return lines
+
+
 def save_logs(unit, report, target):
     """One zip with what our programs wrote. Files that hold the hotspot's password are never read."""
     report.progress(None, 'Collecting the logs')
@@ -383,6 +409,7 @@ def save_logs(unit, report, target):
                                ('Files', 'ls -l %s' % ' '.join(OMAP + PLUGINS + '/' + folder for folder in FOLDERS)),
                                ('System', 'uname -a'), ('Programs', 'on -f %s pidin ar' % OMAP)):
             lines += ['', '--- ' + title, words(unit.run(command, check=False)[1]).rstrip()]
+        lines += ['', '--- USB program'] + usb_program(unit)
         archive.writestr('overview.txt', without_private('\n'.join(lines).encode('utf-8')))
     report.log('Saved %d logs: %s' % (saved, target))
     report.log('Passwords, addresses and the VIN are taken out as far as the installer knows them. Look through the logs before you post '

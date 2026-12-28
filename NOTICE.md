@@ -42,11 +42,12 @@ From [nbt-aacp](https://github.com/valinet/nbt-aacp), under PolyForm Noncommerci
 
 `nbt-wifi` is a program of its own. It talks to the others only over the head unit's own loopback network.
 
-- The access point, the USB part and the ports of the drivers: Valentin Radu, from [nbt-aacp](https://github.com/valinet/nbt-aacp), GPL-3.0-only, changed
+- The access point, the USB part and the port of the RTL8821AU driver: Valentin Radu, from [nbt-aacp](https://github.com/valinet/nbt-aacp), GPL-3.0-only, changed
   for this project in December 2026. `src/carplay/cp_wifi.*` is part of it
-- Support for adapters with Wi-Fi and Bluetooth in one (TP-Link Archer T2UB Nano): Kordoff @ Cars Done
+- Support for adapters with Wi-Fi and Bluetooth in one (TP-Link Archer T2UB Nano), the port of the RTL8188EUS driver (TP-Link TL-WN725N), and the glue for `rtw89` and `mt76`
+  on the model of the one for `rtw88`: Kordoff @ Cars Done
 - `rtwn`: from FreeBSD, by Andriy Voskoboinyk, Damien Bergamini, Kevin Lo and Stefan Sperling. ISC and BSD 2-clause
-- `rtw88` and `rtw89`: Linux's drivers, by Realtek and others, with the glue by ghreyy59. GPL-2.0 or BSD 3-clause
+- `rtw88` and `rtw89`: Linux's drivers, by Realtek and others. The glue of `rtw88`, and what `rtw89` uses of it: ghreyy59. GPL-2.0 or BSD 3-clause
 - `mt76`: Linux's driver, by Felix Fietkau, Lorenzo Bianconi, MediaTek and others. BSD 3-clause Clear and ISC. The files of the `mt76x0` part (MT7610U) and
   parts of `kcompat_mac80211.h` are GPL-2.0-only
 - The firmware files run on the adapter's own chip. They are not part of the program and not under the GPL

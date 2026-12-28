@@ -161,7 +161,8 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
 - An adapter is left alone for its first 5 seconds (not one with an RTL8821AU, whose start is not hurt by it). On the original NBT, BMW's media launcher resets an unknown USB device 2 to 3 seconds after it appears.
 - **Adapters with Wi-Fi and Bluetooth in one** (TP-Link Archer T2UB Nano, `0bda:c820` or `2357:013c`): `nbt-wifi` finds the Wi-Fi part, which is not the first interface. On the original NBT, `io-usb` refused
   the whole device, because the Bluetooth sound has endpoints of size 0 ("Endpoint has wMaxPacketSize of zero" in the system log). With that check changed the adapter ran there. Nothing like it is done
-  here, and what the `io-usb` of iDrive 4 does is not known **(open)**.
+  here. The check is not in QNX 6.5.0's own `io-usb` (2010) but in the original NBT's (6.5.0 SP1, January 2013). iDrive 4's `libusbdi` is of November 2014, so its `io-usb` probably has the check too, but
+  nobody has looked **(open)**. "Save logs" of the installer now says it (`usb_program` in `installer/headunit.py`). A change needs that `io-usb`, for ARM, at hand.
 - Linux's drivers read numbers at odd addresses. ARM allows that if the system does. `nbt-wifi` tries it at its start, asks the system for it if needed, and says the result in its log
   ("reading numbers at odd addresses").
 - `aa.sh wifilog` shows the log; `nbt-wifi --probe` names the adapter that the USB stack sees.

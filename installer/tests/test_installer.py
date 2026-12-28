@@ -55,6 +55,7 @@ DF = '''/dev/hd0t177           138596336  42038740  96557596      31%%  /mnt/dat
 PRELUDE = '''PATH=/usr/bin:/bin:$PATH
 uname() { cat "$ROOT/uname"; }
 pidin() { echo "programs"; }
+sloginfo() { cat "$ROOT/slog" 2>/dev/null; }
 df() { cat "$ROOT/df"; }
 on() { shift 2; "$@"; }
 sh() { echo "$2" >> "$ROOT/calls"; [ "$2" = restore ] && [ ! -f "$ROOT/stuck" ] && rm -f "${1%/*}/ap.bak"; cat "$ROOT/answer-$2" 2>/dev/null; }
@@ -427,6 +428,50 @@ class Others(Base):
         self.assertIn('NBTevo_D15252I', text)
         for private in ('secret', '00:11:22', vin, '1A2B3'):
             self.assertNotIn(private, text)
+
+    def overview(self):
+        target = self.folder / 'logs.zip'
+        headunit.save_logs(self.connect(), self.report, target)
+        with zipfile.ZipFile(target) as archive:
+            self.assertNotIn('io-usb', ''.join(archive.namelist()))
+            return archive.read('overview.txt').decode()
+
+    def test_logs_usb_program(self):
+        """Save logs says whether the head unit refuses adapters with Bluetooth, gives nothing of BMW's away and changes nothing."""
+        self.install()
+        self.assertIn('io-usb was not found', self.overview())
+        program = self.car.path('/proc/boot/io-usb')
+        program.parent.mkdir(parents=True)
+        program.write_bytes(b'\x7fELF BMW-CODE\0DATE=2014/11/12-13:27:36-EST\0VERSION=650SP1-1\0')
+        text = self.overview()
+        self.assertIn('refuses adapters with Bluetooth: no', text)
+        self.assertIn('nothing about USB', text)
+        program.write_bytes(program.read_bytes() + b'%s: Endpoint has wMaxPacketSize of zero\0')
+        (self.car.root / 'slog').write_text('Dec 28 10:00:00 2 12 0 CLASS_ResolveConfiguration: Endpoint has wMaxPacketSize of zero\n'
+                                            'Dec 28 10:00:00 2 12 0 bad device insert from 00:11:22:33:44:55\n'
+                                            'Dec 28 10:00:01 5 99 0 phone of Somebody, Some Street 1\n')
+        before = self.car.files()
+        text = self.overview()
+        self.assertEqual(self.car.files(), before)
+        self.assertIn('refuses adapters with Bluetooth: yes', text)
+        self.assertIn('DATE=2014/11/12-13:27:36-EST, VERSION=650SP1-1', text)
+        self.assertIn('bad device insert', text)
+        for private in ('Somebody', '00:11:22', 'BMW-CODE'):
+            self.assertNotIn(private, text)
+
+    def test_logs_without_system_log(self):
+        """The logs are saved also when the system log cannot be read."""
+        self.install()
+        real = headunit.HeadUnit.on_omap
+
+        def silent(unit, command, **options):
+            if command == 'sloginfo':
+                raise Problem('The head unit did not answer in time')
+            return real(unit, command, **options)
+        with mock.patch.object(headunit.HeadUnit, 'on_omap', silent):
+            text = self.overview()
+        self.assertIn('Not all could be read', text)
+        self.assertIn('--- Programs', text)
 
 
 class Package(Base):

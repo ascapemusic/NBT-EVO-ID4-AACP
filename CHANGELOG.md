@@ -6,6 +6,11 @@
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
 
+## After 1.7 beta, not released yet
+
+- "Save logs" says whether the head unit's USB program refuses adapters with Wi-Fi and Bluetooth in one, such as the TP-Link Archer T2UB Nano. It only
+  reads, and nothing of BMW's file goes into the logs
+
 ## 1.7 beta
 
 New:

@@ -51,6 +51,16 @@ If the sound by cable is the trouble, step I is the way around it.
 | W8 | One entry on the adapter, the other on Wireless | Each phone comes over its own way |
 | W9 | Connection: Wireless again, Restart in both entries, adapter out | As before, over the car's hotspot |
 
+**TP-Link Archer T2UB Nano, or another adapter with Bluetooth in it:** the head unit may refuse it, as the original NBT does. We are looking for owners who can
+tell us, and **you do not need an adapter for it**. Run this on the head unit over SSH. It only reads:
+
+```sh
+grep -l "wMaxPacketSize of zero" /net/hu-omap/proc/boot/io-usb /net/hu-omap/bin/io-usb /net/hu-omap/sbin/io-usb /net/hu-omap/usr/sbin/io-usb
+```
+
+A file name alone means that the check which refuses these adapters is there. "No such file" for a place is normal: the program is in one of them only. Please
+report the whole answer, also an empty one, with your software version. Do not send the file itself: it is BMW's.
+
 Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names the adapter's chip and every step. The adapter may get warm.
 
 **New in 1.5**

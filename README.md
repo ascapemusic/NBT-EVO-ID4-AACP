@@ -13,6 +13,8 @@
 [![Troubleshooting](https://img.shields.io/badge/Troubleshooting-d07f00?style=for-the-badge)](#troubleshooting)
 [![Report how it works](https://img.shields.io/badge/Report%20how%20it%20works-cf222e?style=for-the-badge)](#report)
 
+[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/carsdone)
+
 **Android Auto and Apple CarPlay on the car's own screen, with the iDrive controller.**<br>
 No extra box and no new screen. iDrive stays as it was.
 
@@ -84,7 +86,7 @@ Only for wireless, and only if your car has no Wi-Fi antenna or a weak one. **No
 | TP-Link Archer T3U | RTL8812BU | Ran on the original NBT with the same drivers |
 | TP-Link Archer T2U Nano | RTL8821AU | Ran on the original NBT with the same drivers. Small |
 | TP-Link Archer T2UB Nano, Wi-Fi and Bluetooth in one | RTL8821CU | Our own work. Ran on the original NBT after a small change to BMW's USB program there. This version does not make that change on iDrive 4, so the head unit may refuse the adapter |
-| TP-Link TL-WN725N | RTL8188EUS | Ran on the original NBT too, but 2.4 GHz only: the picture may stutter |
+| TP-Link TL-WN725N | RTL8188EUS | Our own work. Ran on the original NBT, but 2.4 GHz only: the picture may stutter |
 | Many others with Wi-Fi 4 or 5 | Realtek, MediaTek | [The list of chips](INSTALL.md#usb-wi-fi-adapters) |
 
 > [!TIP]
@@ -225,6 +227,10 @@ Inc., Android and Android Auto of Google LLC. This project is not affiliated wit
 ---
 
 <div align="center">
+
+Everything here is free. If it helps you and you would like to support the work, you can give what you want:
+
+[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/carsdone)
 
 NBT Evo ID4 by Kordoff @ [Cars Done](https://cars-done.com)
 
