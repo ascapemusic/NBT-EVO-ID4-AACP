@@ -159,8 +159,9 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
   is started again.
 - The USB watchers for phones skip every adapter `nbt-wifi` knows (`src/usb_sticks.hpp`), as some stop answering when asked whether they are a phone.
 - An adapter is left alone for its first 5 seconds (not one with an RTL8821AU, whose start is not hurt by it). On the original NBT, BMW's media launcher resets an unknown USB device 2 to 3 seconds after it appears.
-- **Adapters with Wi-Fi and Bluetooth in one:** the head unit's `io-usb` may take only the first function of such a device. On the original NBT this needed a changed copy of `io-usb`. That
-  is not done here.
+- **Adapters with Wi-Fi and Bluetooth in one** (TP-Link Archer T2UB Nano, `0bda:c820` or `2357:013c`): `nbt-wifi` finds the Wi-Fi part, which is not the first interface. On the original NBT, `io-usb` refused
+  the whole device, because the Bluetooth sound has endpoints of size 0 ("Endpoint has wMaxPacketSize of zero" in the system log). With that check changed the adapter ran there. Nothing like it is done
+  here, and what the `io-usb` of iDrive 4 does is not known **(open)**.
 - Linux's drivers read numbers at odd addresses. ARM allows that if the system does. `nbt-wifi` tries it at its start, asks the system for it if needed, and says the result in its log
   ("reading numbers at odd addresses").
 - `aa.sh wifilog` shows the log; `nbt-wifi --probe` names the adapter that the USB stack sees.

@@ -124,12 +124,14 @@ For cars whose Wi-Fi antenna is missing or weak: a USB Wi-Fi adapter in the car'
 | | Chips | Examples |
 |---|---|---|
 | Ran on the original NBT with the same drivers | RTL8821AU, RTL8812BU, RTL8188EUS | TP-Link Archer T2U Nano, Archer T3U; TL-WN725N (2.4 GHz only) |
+| Ran on the original NBT after a change to BMW's USB program there, see below | RTL8821CU with Bluetooth | TP-Link Archer T2UB Nano |
 | Known to the program, not tried | RTL8811AU, RTL8811CU / 8821CU, RTL8812AU, RTL8814AU, RTL8812CU / 8822CU, MT7610U, MT7612U | many others with Wi-Fi 4 or 5 |
 | Need firmware files that are not included | Wi-Fi 6 and 7: RTL8851BU, RTL8832 / 8852 AU, BU and CU, MT7921U, MT7925U | [how to add them](app/firmware/README.md) |
 | Do not work | Everything else, for example RTL8192 and Broadcom | |
 
 - Take one with **5 GHz**. An adapter with 2.4 GHz only shares its band with Bluetooth, and the picture may stutter.
-- **Adapters with Wi-Fi and Bluetooth in one may not work**: the head unit's USB may take only one half of them. This project does not change BMW's USB program for it.
+- **Adapters with Wi-Fi and Bluetooth in one**, such as the TP-Link Archer T2UB Nano, **may be refused by the head unit**. The original NBT's USB program did that until it was changed. The driver is in
+  this version, but it does not change BMW's USB program on iDrive 4. If you have such an adapter, please try it and send the logs. Its Bluetooth is not used.
 - Some adapters first show themselves as a CD with a Windows driver. The program ejects it, and the adapter comes back as itself.
 - One phone at a time is on the adapter's network. The network's name is *NBT Wi-Fi* and four characters; the phones get its password over Bluetooth by themselves.
 - If the head unit's data disk has too little room, the installer leaves the adapter's files out (about 5 MB) and says so. The menu row then has only two choices.

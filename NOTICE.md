@@ -44,6 +44,7 @@ From [nbt-aacp](https://github.com/valinet/nbt-aacp), under PolyForm Noncommerci
 
 - The access point, the USB part and the ports of the drivers: Valentin Radu, from [nbt-aacp](https://github.com/valinet/nbt-aacp), GPL-3.0-only, changed
   for this project in December 2026. `src/carplay/cp_wifi.*` is part of it
+- Support for adapters with Wi-Fi and Bluetooth in one (TP-Link Archer T2UB Nano): Kordoff @ Cars Done
 - `rtwn`: from FreeBSD, by Andriy Voskoboinyk, Damien Bergamini, Kevin Lo and Stefan Sperling. ISC and BSD 2-clause
 - `rtw88` and `rtw89`: Linux's drivers, by Realtek and others, with the glue by ghreyy59. GPL-2.0 or BSD 3-clause
 - `mt76`: Linux's driver, by Felix Fietkau, Lorenzo Bianconi, MediaTek and others. BSD 3-clause Clear and ISC. The files of the `mt76x0` part (MT7610U) and

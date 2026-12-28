@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for wanting to help. So far this project knows three software versions, so every other car, phone and pair of hands makes it better. Please write in English.
+Thank you for wanting to help. So far this project knows a handful of software versions, so every other car, phone and pair of hands makes it better. Please write in English.
 
 ## Report how it works in your car
 
@@ -19,7 +19,7 @@ If something is broken, use the form **Bug report**.
 
 | What | Why |
 |---|---|
-| Other iDrive 4 software versions | Four are tested (see the [README](README.md#is-it-for-my-car)). The key hold, which keeps the controller out of iDrive's menu, knows one HMI version. Another one needs its own addresses in `app/rhmiapp_id4/idrive_key_hold.hpp` |
+| Other iDrive 4 software versions | Five are tested (see the [README](README.md#is-it-for-my-car)). The key hold, which keeps the controller out of iDrive's menu, knows one HMI version. Another one needs its own addresses in `app/rhmiapp_id4/idrive_key_hold.hpp` |
 | 6WB instrument cluster | Nobody has reported from one yet |
 | Day / night, Automatic | The values of the car's lights are not known. They are in the menu entry's log |
 | What is new in 1.7 beta | Only tested on a PC |
