@@ -70,11 +70,12 @@ No extra box and no new screen. iDrive stays as it was.
 
 | Car | Software | Cluster | What was tried, with 1.6 |
 |---|---|---|---|
-| BMW 428i F32, 2015 | `NBTevo_E15413A` | 6WA | Android Auto and CarPlay by cable: work ([report](../../issues/2)) |
-| BMW F36, 2015 | `NBTevo_E16202A` | 6WA, HUD | CarPlay by cable: works. Wireless stops after a few seconds, no Wi-Fi antenna in the car ([report](../../issues/3)) |
-| BMW 316d F31, 2015 | `NBTevo_E16382A` | 6WA | CarPlay by cable: works ([report](../../issues/4)) |
+| BMW 428i F32, 2015 | `NBTevo_E15413A` | 6WA | Android Auto and CarPlay by cable: work ([report](../../discussions/9)) |
+| BMW F36, 2015 | `NBTevo_E16202A` | 6WA, HUD | CarPlay by cable: works. Wireless stops after a few seconds, no Wi-Fi antenna in the car ([report](../../discussions/10)) |
+| BMW 316d F31, 2015 | `NBTevo_E16382A` | 6WA | CarPlay by cable: works ([report](../../discussions/11)) |
+| BMW F31, 2016 | `NBTevo_E16382A` | 6WA | Android Auto with and without a cable: works ([report](../../discussions/12)) |
 
-[![Add your car](https://img.shields.io/badge/Add%20your%20car-2ea44f?style=for-the-badge)](../../issues/new?template=car-report.yml)
+[![Add your car](https://img.shields.io/badge/Add%20your%20car-2ea44f?style=for-the-badge)](../../discussions/new?category=car-reports)
 
 <a name="wi-fi-adapters"></a>
 ## <img src="docs/images/icons/wireless.svg" width="28" align="top" alt=""> Wi-Fi adapters ![new in 1.7](https://img.shields.io/badge/new%20in%201.7-d29922?style=flat-square)
@@ -164,7 +165,7 @@ An update works the same way and keeps your settings. **Uninstall** is in the in
 2. Look through the logs and take private things out: names, addresses, the VIN, passwords.
 3. Open a report. The form asks for the car, the software and the phone.
 
-[![It works, or not, in my car](https://img.shields.io/badge/It%20works,%20or%20not,%20in%20my%20car-2ea44f?style=for-the-badge)](../../issues/new?template=car-report.yml)
+[![It works, or not, in my car](https://img.shields.io/badge/It%20works,%20or%20not,%20in%20my%20car-2ea44f?style=for-the-badge)](../../discussions/new?category=car-reports)
 [![Something is broken](https://img.shields.io/badge/Something%20is%20broken-cf222e?style=for-the-badge)](../../issues/new?template=bug-report.yml)
 
 <a name="documentation"></a>

@@ -4,7 +4,7 @@ Thank you for wanting to help. So far this project knows a handful of software v
 
 ## Report how it works in your car
 
-No programming needed, and "it works" is as useful as "it does not". Go through [TESTING.md](TESTING.md) and open an issue with the form **Car report**:
+No programming needed, and "it works" is as useful as "it does not". Go through [TESTING.md](TESTING.md) and open a [**Car report**](../../discussions/new?category=car-reports) under Discussions:
 
 - the car, its head unit software (for example `NBTevo_D15252I`) and the cluster (6WA or 6WB)
 - the phone and its version, with or without a cable

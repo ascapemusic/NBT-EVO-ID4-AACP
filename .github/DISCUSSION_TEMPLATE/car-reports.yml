@@ -1,5 +1,3 @@
-name: Car report
-description: It works, or it does not, in my car
 title: "[Car] "
 body:
   - type: markdown
