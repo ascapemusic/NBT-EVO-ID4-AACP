@@ -1,7 +1,8 @@
 /* nbt-carplay on iDrive 4: CarPlay by cable. The way to the iPhone: the USB
  * stack's client library, the iPhone's CarPlay configuration, pairing ("Trust") and iAP2 through the USB multiplexor,
  * AirPlay over the iPhone's USB network with a network stack of our own (lwIP). The car's network, firewall and hotspot are
- * not used. Picture and keys go to nbt-aad as without a cable (cp_link.c), the sound takes the iPhone's Bluetooth.
+ * not used. Picture and keys go to nbt-aad as without a cable (cp_link.c). Sound and calls (--sound, since 1.7) come over the
+ * cable too and go into the car as without one (cp_audio.c, "iDrive 4"); without --sound they take the iPhone's Bluetooth.
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu
  *
@@ -209,11 +210,17 @@ int wired_session(void)
     struct stream* carkit;
     char mac[20];
     pthread_t t;
-    int r = -1;
+    int r = -1, sound = 0;
     g_parent = getppid();
     power_guard_start();   /* first: an iPhone may be leaving USB again and again right now (cp_power.c) */
     cp_step_over();
     flag_clear(CP_RAM "trust");   /* from a run that was killed meanwhile */
+    flag_clear(CP_RAM "sound");
+    flag_clear(PHONE_FILE);
+    if (g_opt.audio && !access(NO_SOUND_FILE, F_OK)) {
+        say("nbt-carplay: the car refused CarPlay's sound: it stays with the iPhone's Bluetooth until CarPlay's Restart");
+        g_opt.audio = g_opt.mic = 0;
+    }
     if (!pair_keys_stored())
         pthread_create(&t, 0, keys_ahead, 0);
     if (pthread_create(&t, 0, watch, 0) || link_start())
@@ -225,7 +232,16 @@ int wired_session(void)
         goto out;
     if (g_usb.have_int)
         pthread_create(&t, 0, ncm_notify, 0);
-    if (ncm_start(g_usb.mac, ncm_send, 0) || airplay_start(AIRPLAY_PORT))
+    if (g_opt.audio) {   /* before AirPlay: its /info says what the car can play */
+        if (audio_start()) {
+            say("nbt-carplay: no sound output for CarPlay: sound and calls stay with the car's Bluetooth");
+            g_opt.audio = g_opt.mic = 0;
+        } else {
+            sound = 1;
+            say("nbt-carplay: CarPlay's sound and calls come over the cable");
+        }
+    }
+    if (ncm_start(g_usb.mac, g_usb.ncm_out.packet, ncm_send, 0) || airplay_start(AIRPLAY_PORT))
         goto out;
     snprintf(mac, sizeof(mac), "%02x:%02x:%02x:%02x:%02x:%02x", g_usb.mac[0], g_usb.mac[1], g_usb.mac[2],
              g_usb.mac[3], g_usb.mac[4], g_usb.mac[5]);
@@ -242,6 +258,9 @@ int wired_session(void)
 out:
     g_stop = 1;
     cp_step_over();
+    if (sound)
+        audio_stop();
+    flag_clear(PHONE_FILE);
     power_guard_stop();
     if (g_usb.mux_dev)
         carkit_close();

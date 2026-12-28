@@ -8,7 +8,8 @@
 // start(): commands only (op 0..8), to a ring node (0x0100..0x0FFF), never to a head-unit app or device address, with
 // the client's own registered address as the sender. Nothing else is ever sent to a function block. One exception, for the
 // function block a consumer names with allowHeadUnit(): two of its functions, op 6 only, also at a head-unit address (the
-// car's ConnectionMaster, carplay_sound.hpp).
+// car's ConnectionMaster, carplay_sound.hpp). And allowExact(): single functions with one op and a range of receivers each,
+// for the iPhone's calls in the cluster and in iDrive (car/car_calls.hpp), which sends them only while that setting is on.
 // This folder is the library: no Android Auto code, no environment reads, no consumer names.
 //
 // What reaches a route depends on the message class (most/msg.hpp): normal and noinfo messages as they are, segments only
@@ -72,7 +73,7 @@ struct ClientStats {
 
 class Client {
 public:
-    enum { kMaxKeys = 16, kMaxLinkListeners = 4, kMaxRegistryListeners = 4, kMaxSendKeys = 4 };
+    enum { kMaxKeys = 16, kMaxLinkListeners = 4, kMaxRegistryListeners = 4, kMaxSendKeys = 4, kMaxExact = 16 };
 
     Client();
 
@@ -85,6 +86,7 @@ public:
     bool addRegistryListener(RegistryCb cb, void* user);
     bool allowSend(uint8_t fblock, uint8_t inst);   // the function blocks send() may address
     bool allowHeadUnit(uint8_t fblock, uint16_t fktA, uint16_t fktB);   // one block; see the top of this file
+    bool allowExact(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op, uint16_t dstLo, uint16_t dstHi);
     bool setTap(TapCb cb, void* user);        // one of each tap; the message tap counts as a consumer for start()
     bool setInfoTap(InfoTapCb cb, void* user);
     void setRawLog(bool on);                  // log every raw DSI event (very noisy)
@@ -105,7 +107,6 @@ public:
     typedef bool (*SendGuard)(const Msg& actual, void* user);
     // Guard runs after sendLock_, with the current registered source. It must not send or block.
     bool sendGuarded(const Msg& m, SendGuard guard, void* user);
-    uint32_t identityEpoch() const;   // attach/detach/registration, including same-address re-registration
 
     // One line with the counters since the last call, so a silent client still shows. From main's loop, every 60 s.
     void logHealth();
@@ -138,6 +139,9 @@ private:
     int nSendKeys_;
     int unitBlock_;                   // allowHeadUnit: -1 none
     uint16_t unitFkts_[2];
+    struct Exact { uint8_t fblock, inst; uint16_t fkt; uint8_t op; uint16_t lo, hi; };
+    Exact exact_[kMaxExact];
+    int nExact_;
     TapCb tap_;
     void* tapUser_;
     InfoTapCb infoTap_;
@@ -158,7 +162,6 @@ private:
 
     // Under lock_: the callback thread writes, logHealth and the getters read.
     mutable pthread_mutex_t lock_;
-    uint32_t identityEpoch_;
     LinkState state_;
     bool attached_;
     bool answered_;                   // the registration has been answered

@@ -339,6 +339,13 @@ static int open_bulk(struct usbd_device* dev, unsigned cfg, unsigned ifc, unsign
     p_in->in = 1;
     p_out->in = 0;
     p_in->size = p_out->size = size;
+    p_in->packet = bin->endpoint.wMaxPacketSize & 0x7ff;
+    p_out->packet = bout->endpoint.wMaxPacketSize & 0x7ff;
+    if (!p_out->packet)
+        p_out->packet = 512;
+    p_in->max_in = usb_fs_read(p_in->packet, size);
+    if (p_out->packet < 512)
+        say("usb: a slow link, packets of %u bytes, reads of %u at most", p_out->packet, p_in->max_in);
     p_in->urb = usbd_alloc_urb(0);
     p_out->urb = usbd_alloc_urb(0);
     p_in->buf = (unsigned char*)usbd_alloc(size);
@@ -687,6 +694,8 @@ static int xfer_once(struct usb_pipe* p, void* data, unsigned n, unsigned ms, un
     if (!p->pending) {
         if (!p->in)
             memcpy(p->buf, data, n);
+        else if (p->max_in && n > p->max_in)
+            n = p->max_in;   /* slow link: usb_fs_read */
         p->done = 0;
         if (p->interrupt)
             usbd_setup_interrupt(p->urb, URB_DIR_IN | URB_SHORT_XFER_OK, p->buf, n);

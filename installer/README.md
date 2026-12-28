@@ -48,7 +48,7 @@ Also after `make_package.py`:
 python make_zip.py
 ```
 
-The result is `out/installer/NBT-Evo-ID4-<version>-manual.zip`, with the same 13 files as in the exe. A release gets both.
+The result is `out/installer/NBT-Evo-ID4-<version>-manual.zip`, with the same 24 files as in the exe. A release gets both.
 
 ## Tests
 
@@ -61,8 +61,9 @@ python tests/test_installer.py
 
 ## What it does on the head unit
 
-1. It checks that this is an NBT Evo with iDrive 4. On any other head unit it stops, and has changed nothing.
-2. It copies the 13 files next to the old ones and reads each one back.
+1. It checks that this is an NBT Evo with iDrive 4. On any other head unit it stops, and has changed nothing. The same if there is not
+   enough free space for the new files next to the old ones.
+2. It copies the 24 files next to the old ones and reads each one back.
 3. Only when all are right, it switches over by renaming. iDrive's two `.manifest` files come last.
 4. It reads everything once more.
 5. `aa.sh reboot` restarts the head unit. It refuses while a software update runs.

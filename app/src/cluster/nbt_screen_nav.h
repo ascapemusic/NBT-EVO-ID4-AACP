@@ -1,4 +1,5 @@
-/* Taken from valinet/nbt-aacp, branch test/next (2026-12-20); sn_dock_right added. */
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ * Copyright (c) 2026 Valentin Radu and ghreyy59 (NOTICE.md) */
 /* nbt_screen_nav.h: the turn card of a navigation app that gives the iPhone no route guidance for the car (Waze),
  * read off the CarPlay picture for nbt_cluster (2026-12-14; Advanced: "Show Waze arrows from the CarPlay picture").
  * Car 2026-12-14: 29 real iOS pictures read right, full screen and the Dashboard card.
@@ -40,60 +41,6 @@ static int sn_same(const struct sn_result* a, const struct sn_result* b, int dow
     const int d = abs(a->angle - b->angle);
     return a->type == b->type && a->unit == b->unit && (d <= 20 || d >= 340) &&
            (!strcmp(a->dist_text, b->dist_text) || (down && b->dist_m < a->dist_m && a->dist_m - b->dist_m <= 100));
-}
-
-/* nbt_decoder: the least ms from one picture the reader takes to the next (decoding a key frame is most of its work:
- * up to about 17 % of one CPU at one a second, as wall time, car 2026-12-14). Each one (the key frames come a second
- * apart) while a reading waits for the read that confirms it, or the turn is under 1 km away, where Waze counts down in
- * 10 m steps; every third further out (100 m steps there: a new number about every 3 to 7 s at 130 to 50 km/h), with
- * no card on screen. 0: with key frames (ask: --hw, and the last one was not asked for) a reading to confirm asks
- * nbt_carplay for the next at once (reader.key), not a second later (before: Waze 2 to 5 s behind); one such
- * between two of the second's, so readings that never agree (car 2026-12-15, f10test18) cost at most twice the key
- * frames.
- * readback (decoder.snreadback works): nothing is decoded for a read, so more often: 250 ms to confirm, 350 ms under
- * 1 km, 500 ms with no card (back from a menu, a route starting), 1000 ms further out. */
-static int sn_gap_ms(int pending, int showing, long dist_m, int ask, int readback)
-{
-    const int near_turn = showing && dist_m < 1000;
-    if (pending && ask)
-        return 0;
-    if (!readback)
-        return pending || near_turn ? 500 : 2500;
-    return pending ? 250 : near_turn ? 350 : showing ? 1000 : 500;
-}
-
-/* A card that stands still while the car drives on is no guidance any more (car 2026-12-15: Waze hung on the iPhone, its
- * card said 480 m for 5 minutes and the cluster with it, while the map still moved). Metres driven by the car's speed
- * since the card last changed, against what one step of its number is worth: 10 m under 1 km, 0.1 km / mi, 1 km / mi
- * without a point; three steps and at least 150 m, as the phone's position and the reading are late too. */
-struct sn_hang {
-    char dist_text[12];
-    int type, unit, angle;
-    double m;        /* driven since it changed */
-    long long at;    /* the last look, 0 = none yet */
-};
-static double sn_hang_limit(const struct sn_result* r)
-{
-    const double mile = 1609.344;
-    const int point = strchr(r->dist_text, '.') != 0;
-    const double step = r->unit == 3 ? (point ? 100 : 1000) : r->unit == 5 ? (point ? mile / 10 : mile) : 10;
-    return step * 3 > 150 ? step * 3 : 150;
-}
-/* one reading at now (ms), the car at kmh (< 0: not known, nothing is added): 1 = the card hangs */
-static int sn_hangs(struct sn_hang* h, const struct sn_result* r, double kmh, long long now)
-{
-    const long long dt = now - h->at;
-    if (!h->at || strcmp(h->dist_text, r->dist_text) || h->type != r->type || h->unit != r->unit ||
-        (r->has_angle && abs(h->angle - r->angle) > 20 && abs(h->angle - r->angle) < 340)) {
-        memcpy(h->dist_text, r->dist_text, sizeof(h->dist_text));
-        h->type = r->type;
-        h->unit = r->unit;
-        h->angle = r->angle;
-        h->m = 0;
-    } else if (kmh > 0 && dt > 0)
-        h->m += kmh / 3.6 * (dt < 5000 ? dt : 5000) / 1000.0;   /* a pause in the reading: at most 5 s of it */
-    h->at = now;
-    return h->m > sn_hang_limit(r);
 }
 
 enum { SN_GW = 8, SN_GH = 12, SN_INK = 64, SN_MAXP = 1 << 18, SN_MAXC = 2000, SN_FREE = 0xffff };
@@ -244,6 +191,8 @@ static int sn_unit(const int* l, int n, int h, int base)
     /* yd, km, mi, ft: for ft require narrow f/t and tall-ish t (>= 80% h) so street words like "Rd", "Ln", "Dr" fail */
     return desc[0] && tall[1] ? 7 : tall[0] && wide[1] > 110 && !tall[1] ? 3 :
            !tall[0] && wide[0] > 110 && wide[1] <= 110 ? 5 :
+           /* km in Cyrillic (NBT 2.3, Waze in Bulgarian, Ukrainian, Russian ...): a small letter and a wide one, both x high */
+           !mid[0] && !mid[1] && !desc[0] && !desc[1] && wide[0] > 74 && wide[0] <= 110 && wide[1] > 110 ? 3 :
            tall[0] && !desc[0] && !desc[1] && mid[1] && wide[0] <= 68 && wide[1] <= 74 ? 6 : 0;
 }
 

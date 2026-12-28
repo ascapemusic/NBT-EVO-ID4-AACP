@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Valentin Radu (the reader: nbt_screen_nav.h, and the way its readings are confirmed)
-// Waze on the iPhone gives the car no route guidance, so its turn card is read off the CarPlay picture. From the NBT
-// Android Auto / CarPlay project (nbt_screennav.c, 2026-12-20). There it is a program that decodes key frames of its own;
-// here the picture is copied out of the hardware decoder's buffer, in a thread of nbt-aad with a low priority.
+// Waze on the iPhone gives the car no route guidance, so its turn card is read off the CarPlay picture.
+// The picture is copied out of the hardware decoder's buffer, in a thread of nbt-aad with a low priority.
 //
 // Two readings in a row that agree (or count down) count; written to nbt-aad-nav.state with src=screen, again every 5 s; 4 s
 // without a card: status=0. Not read while Apple or Google Maps guide (nav.state without src=screen), while the menu's
@@ -10,6 +9,8 @@
 // goes after 4 s. The car's speed is not known here, so a card that hangs is not told from one that is right.
 // The speed limit: the round sign in the same picture (nbt_sli.h), to nbt-aad-speedlimit for id4_cluster.cpp.
 // The street name on the card (nbt_sn_name.h): two readings that agree; left out unless every letter is clear. Never into the log.
+// Android Auto (signOnly): the phone tells its turns itself, so only the sign is read, and only while it guides a route
+// (nav.state's status 1 or 3, at most 2 minutes old): the cluster shows the sign only then.
 // With "Driver's side: Right" in the menu CarPlay's side bar is on the right, and the card is looked for further left.
 // In the file "settings": NBT_WAZE=0 switches all of it off, NBT_WAZE_NAMES=0 only the names, NBT_SPEED_LIMIT=0 only the sign; NBT_SPEED_LIMIT=all reads the
 // sign also while another app guides.
@@ -72,6 +73,14 @@ bool otherGuides() {
     if (!strstr(b, "\nstatus=1\n") || strstr(b, "\nsrc=screen")) return false;
     const char *type = strstr(b, "\ntype="), *dist = strstr(b, "\ndist_m=");
     return (type && atoi(type + 6)) || (dist && atol(dist + 8) > 0);
+}
+// The Android phone guides a route (id4_cluster.cpp asks the same).
+bool aaRoute() {
+    char b[1000];
+    struct stat st;
+    if (stat(navFile(), &st) || time(0) - st.st_mtime > 120 || !readText(navFile(), b, sizeof b)) return false;
+    const char* s = !strncmp(b, "status=", 7) ? b - 1 : strstr(b, "\nstatus=");
+    return s && (atoi(s + 8) == 1 || atoi(s + 8) == 3);
 }
 bool navIsOurs() { char b[1000]; return readText(navFile(), b, sizeof b) && strstr(b, "\nsrc=screen"); }
 void navWrite(const sn_result* r, const char* road = "") {
@@ -178,9 +187,10 @@ void forget() {
 }  // namespace
 
 namespace nbt {
-void ScreenNav::start(Picture get, void* user, int w, int h) {
+void ScreenNav::start(Picture get, void* user, int w, int h, bool signOnly) {
     stop();
-    if (!*navFile() || envFlag("NBT_WAZE") == 0) return;
+    if (!*navFile() || envFlag("NBT_WAZE") == 0 || (signOnly && !signWanted())) return;
+    sign_only_ = signOnly;
     get_ = get; user_ = user; w_ = w; h_ = h; stop_ = false;
     pthread_attr_t a;
     pthread_attr_init(&a);
@@ -219,14 +229,19 @@ void ScreenNav::run() {
         const long long now = nowMs();
         if (now - looked >= 1000) {
             looked = now;
-            const bool c = clusterOn(), o = c && otherGuides();
-            if (c != on) { say(c ? "on: reads Waze's turn card off the picture" : "off: the cluster row is off"); on = c; if (!c) forget(); }
+            const bool c = clusterOn() && (!sign_only_ || aaRoute()), o = c && !sign_only_ && otherGuides();
+            if (c != on) {
+                say(sign_only_ ? (c ? "a route: reads the speed limit sign off the picture" : "no route, or the cluster row is off")
+                               : c ? "on: reads Waze's turn card off the picture" : "off: the cluster row is off");
+                on = c;
+                if (!c) forget();
+            }
             if (o != other) { say(o ? "another app guides: its card is not read" : "no other app guides: reading"); other = o; forget(); }
         }
         if (on && (!other || sign == 2) && now >= next) {
             const bool got = get_(y, uv, w_, h_, user_);
             const long long t1 = nowMs();
-            int gap = other ? 2000 : step(got ? y : 0, w_, h_, t1);
+            int gap = other || sign_only_ ? 2000 : step(got ? y : 0, w_, h_, t1);
             if (got && sign) {
                 int alert;
                 for (size_t i = 0; i < cSize; ++i) { u[i] = uv[2 * i]; v[i] = uv[2 * i + 1]; }

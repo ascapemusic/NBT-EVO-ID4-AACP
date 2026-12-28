@@ -7,8 +7,14 @@
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include "lwip/tcpip.h"
-#ifdef CP_NET_TWO   /* iDrive 4: next to the other one, cp_net_two.c picks */
+#ifdef CP_NET_TWO   /* iDrive 4: next to the other ones, cp_net_two.c picks */
+#ifdef CP_NET_STICK   /* the USB Wi-Fi stick's network: IPv4, src/wifi/lwip_port */
+#include "lwip/priv/tcp_priv.h"
+#include "lwip/timeouts.h"
+#define CP_NET_NAME(f) stick_##f
+#else
 #define CP_NET_NAME(f) lwip_##f
+#endif
 #include "cp_net_two.h"
 #endif
 #include "cp.h"
@@ -34,6 +40,15 @@ static void timeout(int s, int ms)
 static void from_sockaddr(const struct sockaddr_in6* a, struct net_addr* out)
 {
     memset(out, 0, sizeof(*out));
+#ifdef CP_NET_STICK   /* an IPv4 phone on an IPv6 socket: kept as ::ffff:a.b.c.d, which lwip_sendto reaches */
+    if (a->sin6_family == AF_INET) {
+        const struct sockaddr_in* a4 = (const struct sockaddr_in*)(const void*)a;
+        out->ip[10] = out->ip[11] = 0xff;
+        memcpy(out->ip + 12, &a4->sin_addr, 4);
+        out->port = lwip_ntohs(a4->sin_port);
+        return;
+    }
+#endif
     memcpy(out->ip, &a->sin6_addr, 16);
     out->port = lwip_ntohs(a->sin6_port);
 }
@@ -47,8 +62,24 @@ static void to_sockaddr(const struct net_addr* a, struct sockaddr_in6* out)
     memcpy(&out->sin6_addr, a->ip, 16);
 }
 
+#ifdef CP_NET_STICK
+/* lwIP doubles the time to the next resend without a limit: after 5.5 s without Wi-Fi the answer to the iPhone's keep-alive
+ * could wait until 10.5 s, and the iPhone ends the session at 10. Here 2 s at most (valinet/nbt-aacp 51838e29) */
+static void resend_soon(void* arg)
+{
+    struct tcp_pcb* p;
+    for (p = tcp_active_pcbs; p; p = p->next)
+        if (p->state != SYN_SENT && p->rto > 2000 / TCP_SLOW_INTERVAL)
+            p->rto = 2000 / TCP_SLOW_INTERVAL;
+    sys_timeout(200, resend_soon, arg);
+}
+#endif
+
 static void done(void* arg)
 {
+#ifdef CP_NET_STICK
+    resend_soon(0);
+#endif
     *(volatile int*)arg = 1;
 }
 

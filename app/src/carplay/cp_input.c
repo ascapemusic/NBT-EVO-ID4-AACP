@@ -6,7 +6,7 @@
  * "K <Android key code> <1 down | 0 up>". Here they become HID reports over AirPlay's event connection:
  *   turn -> knob wheel (one report per step, then a rest report); NBT_KNOB_INVERT / --knob-invert turns it around;
  *   held and added up while the iPhone has more than WHEEL_BACKLOG messages unanswered, sent once it has caught up or
- *   after WHEEL_HOLD_MS (from valinet/nbt-aacp 21621e5: turned fast, an iPhone fell 129 messages behind in 7 s and
+ *   after WHEEL_HOLD_MS (turned fast, an iPhone fell 129 messages behind in 7 s and
  *   carried on turning after the hand had stopped)
  *   tilt up / down / left / right (19-22) -> knob y -127 / +127, x -127 / +127 for TILT_MS, then rest (a nudge)
  *   push (23) -> knob select held while pressed; BACK (4) -> knob back; HOME (3) -> knob home
@@ -141,7 +141,7 @@ void input_poll(long long now_ms)
         g_nav_at = 0;
         say("input: NAV: 2 s later: route guidance %d", iap2_route());
     }
-    if (!g_play_later || audio_call_on() || airplay_in_call() || !access(CP_RAM "call", F_OK)) {
+    if (!g_play_later || audio_call_on() || airplay_in_call()) {
         since = 0;
         return;
     }
@@ -205,7 +205,7 @@ void input_line(const char* l)
         back_home_other(&g_bh);
     pthread_mutex_unlock(&g_bh_m);
     if (sscanf(l, "R %u %d", &code, &value) == 2) {
-        g_wheel += g_opt.knob_invert ? -value : value;   /* sent by input_turns() */
+        g_wheel += value;   /* sent by input_turns() */
         return;
     }
     if (!key)

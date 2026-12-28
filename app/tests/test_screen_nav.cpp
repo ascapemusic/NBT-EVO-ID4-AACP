@@ -203,6 +203,21 @@ int main() {
     s.stop();
     unsetenv("NBT_DRIVER_SIDE");
     g_dockRight = false; g_street = ""; scene(true, "500", false, 50);
+    // Android Auto: only the sign, and only while the phone guides; its file is never written
+    unlink(nav.c_str());
+    scene(true, "500", false, 50);
+    int n2 = gets();
+    s.start(&get, 0, W, H, true); usleep(1500000);
+    assert(gets() == n2 && access(sign.c_str(), F_OK));
+    const char* const guided = "seq=4\nstatus=1\ntype=3\nangle=0\nhas_angle=0\ndist_m=700\ndist_text=700\nunit=1\n";
+    put(nav, guided);
+    assert(has(sign, "limit=50\n", 5000) && text(nav) == guided);
+    put(nav, "seq=5\nstatus=2\ntype=0\n");                             // the route is over
+    for (int i = 0; i < 60 && !access(sign.c_str(), F_OK); ++i) usleep(50000);
+    assert(access(sign.c_str(), F_OK));
+    s.stop();
+    assert(text(nav) == "seq=5\nstatus=2\ntype=0\n");
+    unlink(nav.c_str());
     setenv("NBT_WAZE", "0", 1);
     const int m = gets();
     s.start(&get, 0, W, H); usleep(1200000); s.stop();

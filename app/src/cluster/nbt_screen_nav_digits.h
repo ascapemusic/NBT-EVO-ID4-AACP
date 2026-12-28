@@ -1,4 +1,5 @@
-/* Taken from valinet/nbt-aacp, branch test/next (2026-12-20), unchanged. */
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ * Copyright (c) 2026 Valentin Radu and ghreyy59 (NOTICE.md) */
 /* the digits 0-9 in 8 fonts (row i: the digit i % 10) for nbt_screen_nav.h and nbt_sli.h: written by
  * scripts/screen_nav_digits.py, do not edit */
 #ifndef NBT_SCREEN_NAV_DIGITS_H

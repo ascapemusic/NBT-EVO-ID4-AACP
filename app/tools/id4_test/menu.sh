@@ -8,6 +8,7 @@
 #        | install-aa <nbt-aad> | remove-aa   (the program and aa.sh into the same folder: the page's Open / Restart /
 #                                   Stop start it from there; remove-aa refuses while the car's hotspot copy is there)
 #        | install-carplay <nbt-carplay> | remove-carplay   (next to them; its menu entry is a folder of its own)
+#        | install-wifi <nbt-wifi> <firmware folder> | remove-wifi   (next to them: the USB Wi-Fi adapter's program)
 #        | autostart on|off       (start Android Auto with the car, 20 s after iDrive; also the page's checkbox)
 # The plug-in goes to iDrive's writable data (/var/opt/hmi/data/rw/Plugins/NbtAad4 on hu-omap): no system partition is
 # remounted, nothing of BMW's is changed. iDrive reads it when it starts, so a restart of the head unit follows an
@@ -18,7 +19,7 @@ P=/net/hu-omap/fs/sda1/opt/hmi/data/ID4/Plugins   # /var/opt/hmi/data/rw on hu-o
 N=NbtAad4
 case "$1:$2" in install:*NbtCarPlay4|install:*NbtCarPlay4/) N=NbtCarPlay4 ;; esac   # the CarPlay entry
 [ "$ENTRY" = carplay ] && N=NbtCarPlay4        # ENTRY=carplay: remove, status, log, hold and autostart for CarPlay's
-case "$1:$N" in *-aa:NbtCarPlay4|*-carplay:NbtCarPlay4) echo "the programs are in NbtAad4: without ENTRY"; exit 2 ;; esac
+case "$1:$N" in *-aa:NbtCarPlay4|*-carplay:NbtCarPlay4|*-wifi:NbtCarPlay4) echo "the programs are in NbtAad4: without ENTRY"; exit 2 ;; esac
 D=$P/$N
 FILES="lib$N.so $N.manifest $N.xml ${N}_ALL_Texts.zip ${N}_ALL_Images.zip"
 car() { timeout "${T:-200}" ssh -S "$SOCK" -O proxy -o BatchMode=yes "$HOST" "$1"; }
@@ -59,6 +60,17 @@ install-aa|install-carplay)
         car "cat $D/$f.new" < /dev/null | cmp - "$src" || { echo "copy differs: $f"; exit 1; }
         car "on -f /net/hu-omap mv -f ${D#/net/hu-omap}/$f.new ${D#/net/hu-omap}/$f && on -f /net/hu-omap chmod 755 ${D#/net/hu-omap}/$f" < /dev/null && echo "copied and compared: $f"
     done ;;
+install-wifi)
+    bin=${2:?the program}; fw=${3:?the folder with its firmware}
+    car "mkdir -p $D/wifi" < /dev/null
+    for src in "$bin" "$fw"/*; do
+        f=wifi/${src##*/}; [ "$src" = "$bin" ] && f=nbt-wifi
+        car "cat > $D/$f.new" < "$src"
+        car "cat $D/$f.new" < /dev/null | cmp - "$src" || { echo "copy differs: $f"; exit 1; }
+        car "on -f /net/hu-omap mv -f ${D#/net/hu-omap}/$f.new ${D#/net/hu-omap}/$f" < /dev/null && echo "copied and compared: $f"
+    done
+    car "on -f /net/hu-omap chmod 755 ${D#/net/hu-omap}/nbt-wifi" < /dev/null ;;
+remove-wifi) car "rm -rf $D/nbt-wifi $D/wifi $D/wifi.conf $D/wifi.psk; ls $D" < /dev/null ;;
 remove-aa)
     car "[ -f $D/ap.bak ] && { echo 'the copy of the car hotspot settings is still there: run aa.sh restore first'; exit 1; }; rm -f $D/nbt-aad-id4 $D/aa.sh $D/autostart; ls $D" < /dev/null ;;
 remove-carplay) car "rm -rf $D/nbt-carplay $D/carplay-state; ls $D" < /dev/null ;;
@@ -68,5 +80,5 @@ autostart)
     off) car "rm -f $D/autostart; ls $D" < /dev/null ;;
     *) echo "autostart on|off"; exit 1 ;;
     esac ;;
-*) sed -n '4,20p' "$0"; exit 2 ;;
+*) sed -n '4,21p' "$0"; exit 2 ;;
 esac

@@ -36,8 +36,38 @@ kill -TERM $p; wait $p; rc=$?
 check "and ends with the car as before" '[ $rc = 0 ] && same'
 rm -f "$t/calls"*
 
+# ---- a USB Wi-Fi stick instead of the hotspot (the word stick in the switch, NBT_ID4_HOTSPOT=0; nbt-wifi's file) ----
+net() { printf 'ssid=NBT Wi-Fi 05A8\nkey=abcdefgh12345678\nchannel=36\nbssid=02:ab:cd:00:05:a8\nend\n' > "$t/nbt-wifi-ap"; }
+S="$t/nbt-aad-id4-stick.cfg"; until_log() { for i in $(seq 60); do grep -q "$1" "$t/log" && return 0; sleep 0.1; done; return 1; }
+rm -f "$t/calls"*; echo stick > "$t/aa-on"
+NBT_ID4_HOTSPOT=0 NBT_ID4_AA_FLAG=$t/aa-on "$t/app" --id4-bt run > "$t/log" 2>&1 & p=$!
+until_log "ready: Android Auto is announced when"; sleep 1
+check "no stick yet: ready, nothing announced, the hotspot untouched" 'grep -q "Id4Bt. ready" "$t/log" && ! grep -q "NWS_\|SppUuidRegister" "$t/calls" && [ ! -e "$S" ]'
+printf 'ssid=NBT Wi-Fi 05A8\nkey=abcd' > "$t/nbt-wifi-ap"; sleep 1; check "a file half written is no network" '[ ! -e "$S" ] && ! grep -q "SppUuidRegister" "$t/calls"'
+net; until_log "): BSS_USPP_OK"
+check "its network is up: announced, the phone taken" 'grep -q "switched on: announced" "$t/log" && grep -q "): BSS_USPP_OK" "$t/log"'
+check "what nbt-aad gives the phone" '[ "$(cat "$S")" = "$(printf "[WiFi]\nSSID=NBT Wi-Fi 05A8\nPassphrase=abcdefgh12345678\nSecurityType=WPA2\nBSSID=02ABCD0005A8")" ] && [ "$(stat -c %a "$S")" = 600 ]'
+rm "$t/nbt-wifi-ap"; until_log "switched off: not"
+check "unplugged: not announced any more" 'grep -q "stick.s network is gone" "$t/log" && grep -q "switched off: not announced" "$t/log" && [ ! -e "$S" ]'
+net; for i in $(seq 130); do [ "$(grep -c "switched on: announced" "$t/log")" = 2 ] && break; sleep 0.1; done
+check "plugged in again" '[ "$(grep -c "switched on: announced" "$t/log")" = 2 ] && [ -e "$S" ]'
+kill -TERM $p; wait $p; rc=$?
+check "the hotspot was never asked for anything, the password is not in the log" '[ $rc = 0 ] && ! grep -q "NWS_" "$t/calls" && [ ! -e "$S" ] && ! grep -q "abcdefgh12345678" "$t/log"'
+rm -f "$t/calls"* "$t/aa-on" "$t/nbt-wifi-ap"
+
 # ---- wireless CarPlay's link (--id4-bt carplay): called by the iPhone, or called by us (i: BMW holds the link, as in the car) ----
 g++ $f -DNBT_ID4_DEV="\"$t\"" -o "$t/cpapp" tests/test_id4_bt.cpp src/id4_bt.cpp src/wireless_setup.cpp src/gcf_client.cpp -ldl -lpthread || exit 1
+# over a stick: nobody is called before its network is there; nbt-carplay may ask for a new link
+rm -f "$t/calls"* "$t/nbtcp0"
+NBT_ID4_CP_STICK=1 FAKE_IPHONE=i FAKE_NODE=$t/nbtcp0 "$t/cpapp" --id4-bt carplay > "$t/log" 2>&1 & p=$!
+until_log "Id4Cp. ready"; sleep 6
+check "CarPlay over a stick, none there: ready, not called" 'grep -q "Id4Cp. ready" "$t/log" && ! grep -q "USPP_Connect\|NWS_" "$t/calls" && [ "$(cut -d= -f1 "$t/nbt-aad-id4-cp.cfg" | tr "\n" " ")" = "bt name " ]'
+net; until_log "took our call"; sleep 1
+check "there: called" 'grep -q "took our call" "$t/log" && [ ! -e "$S" ]'
+touch "$t/nbt-carplay-relink"; until_log "CarPlay starts again"; for i in $(seq 100); do [ "$(grep -c "took our call" "$t/log")" = 2 ] && break; sleep 0.1; done
+check "a new link when nbt-carplay asks" 'grep -q "^BSS_USPP_Disconnect" "$t/calls" && [ "$(grep -c "took our call" "$t/log")" = 2 ] && [ ! -e "$t/nbt-carplay-relink" ]'
+kill -TERM $p; wait $p; check "ends" '[ $? = 0 ] && [ ! -e "$t/nbt-aad-id4-cp.cfg" ]'
+rm -f "$t/calls"* "$t/nbt-wifi-ap" "$t/nbtcp0"
 for w in p a i s n; do
     rm -f "$t/calls"* "$t/nbtcp0"
     printf '[WiFi]\nSSID=Direct-BMW 12345\nPassphrase=abcdefgh12345678\nSecurityType=WPA2\n' > "$t/nbt-aad-id4-ap.cfg"
@@ -61,21 +91,35 @@ for w in p a i s n; do
         check "... but after that time" '[ "$(grep -c "link closed, for BMW" "$t/log")" = 2 ]'
         rm -f "$t/nbt-aad-state"
     fi
+    if [ $w = a ]; then   # the iPhone's Bluetooth switched off in a CarPlay session, and on again: nbt-aad's file
+        printf "connected 12 1 0 0 0 carplay\n" > "$t/nbt-aad-state"; sleep 7
+        check "the iPhone on Bluetooth: CarPlay stays" '[ ! -e "$t/nbt-carplay-alone" ]'
+        touch "$t/calls.away"; sleep 2; check "not at once" '[ ! -e "$t/nbt-carplay-alone" ]'
+        for i in $(seq 100); do [ -e "$t/nbt-carplay-alone" ] && break; sleep 0.1; done
+        check "gone: an Android phone may take over" '[ -e "$t/nbt-carplay-alone" ] && [ "$(grep -c "may take over" "$t/log")" = 1 ]'
+        rm "$t/calls.away"; sleep 4; check "back: no longer" '[ ! -e "$t/nbt-carplay-alone" ]'
+        touch "$t/calls.away"; for i in $(seq 100); do [ -e "$t/nbt-carplay-alone" ] && break; sleep 0.1; done
+        printf "connected 12 1 0 0 0 aa\n" > "$t/nbt-aad-state"; sleep 1.5
+        check "Android Auto runs: over" '[ ! -e "$t/nbt-carplay-alone" ]'
+        rm -f "$t/calls.away" "$t/nbt-aad-state"
+    fi
     if [ $w = s ]; then   # CarPlay with its own sound and calls
         touch "$t/nbt-carplay-sound"; printf "connected 12 1 0 0 0 carplay\n" > "$t/nbt-aad-state"
         for i in $(seq 100); do [ "$(grep -c "link to the iPhone closed" "$t/log")" = 2 ] && break; sleep 0.1; done
         sleep 4; check "CarPlay has the sound: the car's hands-free and music links closed, once" '[ "$(grep -c "link to the iPhone closed (short form)" "$t/log")" = 2 ]'
         check "and the iPhone's link kept" '! grep -q "link closed, for BMW" "$t/log" && ! grep -q "^BSS_USPP_Disconnect" "$t/calls"'
+        check "the closed telephone link's iPhone is noted for nbt-aad, for root only, not in the log" '[ "$(stat -c %a "$t/nbt-carplay-tel-phone")" = 600 ] && grep -q "^..:..:..:..:..:..$" "$t/nbt-carplay-tel-phone"'
         rm "$t/nbt-carplay-sound"; printf "idle 12 0 0 0 0 -\n" > "$t/nbt-aad-state"
         sleep 2; check "not at once after it" '! grep -q "service=.HFPGW" <(grep "^BSS_GAP_ServiceConnect" "$t/calls")'
         for i in $(seq 200); do [ "$(grep -c "the car has the iPhone's" "$t/log")" = 2 ] && break; sleep 0.1; done
+        check "and no longer noted" '[ ! -e "$t/nbt-carplay-tel-phone" ]'
         check "the session over: both come back" '[ "$(grep -c "the car has the iPhone.s" "$t/log")" = 2 ]'
         touch "$t/nbt-carplay-sound"; printf "connected 12 1 0 0 0 carplay\n" > "$t/nbt-aad-state"
         for i in $(seq 100); do [ "$(grep -c "link to the iPhone closed" "$t/log")" = 4 ] && break; sleep 0.1; done
         : > "$t/calls"
     fi
     sleep 0.6; kill -TERM $p; wait $p; rc=$?
-    [ $w = s ] && check "stopped in the middle: given back on the way out" '[ "$(grep -c "^BSS_GAP_ServiceConnect.*\(HFPGW\|A2DP_SOURCE\)" "$t/calls")" = 2 ]'
+    [ $w = s ] && check "stopped in the middle: given back on the way out" '[ ! -e "$t/nbt-carplay-tel-phone" ] && [ "$(grep -c "^BSS_GAP_ServiceConnect.*\(HFPGW\|A2DP_SOURCE\)" "$t/calls")" = 2 ]'
     rm -f "$t/nbt-carplay-sound" "$t/nbt-aad-state"
     if [ $w = n ]; then check "CarPlay: refused, goes on" '[ $rc = 0 ] && [ ! -e "$t/nbtcp0" ] && grep -q "did not work, try 3" "$t/log"'
     else check "CarPlay link, way $w" '[ $rc = 0 ] && [ -e "$t/nbtcp0" ]'; fi
@@ -84,6 +128,24 @@ for w in p a i s n; do
     check "CarPlay settings file ($w)" '[ "$mode" = 600 ] && [ ! -e "$t/nbt-aad-id4-cp.cfg" ] && printf "ssid=Direct-BMW 12345\nkey=abcdefgh12345678\nchannel=6\nbt=02:AB:CD:00:07:64\nname=BMW 12345\n" | cmp -s - "$t/cp"'
     check "CarPlay: the password is not in the log ($w)" '! grep -q abcdefgh "$t/log"'
 done
+# ---- CarPlay by cable with its own sound (--id4-bt sound): only that iPhone's sound links, nothing announced or called ----
+rm -f "$t/calls"* "$t/nbt-aad-id4-ap.cfg"
+snd() { FAKE_IPHONE=i "$t/cpapp" --id4-bt sound > "$t/log" 2>&1 & p=$!; sleep 1.5; }
+snd; check "by cable: waits, asks nothing" '[ ! -s "$t/calls" ]'
+echo A0:00:00:00:00:01 > "$t/nbt-carplay-phone"; touch "$t/nbt-carplay-sound"; printf "connected 12 1 0 0 0 carplay\n" > "$t/nbt-aad-state"; sleep 3
+check "by cable: another iPhone is on Bluetooth: its links stay" '! grep -q "Disconnect" "$t/calls"'
+echo 02:AB:CD:00:05:A8 > "$t/nbt-carplay-phone"
+for i in $(seq 100); do [ "$(grep -c "link to the iPhone closed" "$t/log")" = 2 ] && break; sleep 0.1; done
+check "by cable: the hands-free and music links of the iPhone on it closed" '[ "$(grep -c "link to the iPhone closed" "$t/log")" = 2 ] && ! grep -q "Register\|USPP\|IAP" <(grep -v "^BSS_GAP_ServiceListGet" "$t/calls") && [ ! -e "$t/nbt-carplay-alone" ]'
+rm "$t/nbt-carplay-sound" "$t/nbt-carplay-phone"; printf "idle 12 0 0 0 0 -\n" > "$t/nbt-aad-state"
+for i in $(seq 200); do [ "$(grep -c "the car has the iPhone's" "$t/log")" = 2 ] && break; sleep 0.1; done
+check "by cable: given back after the session" '[ "$(grep -c "the car has the iPhone.s" "$t/log")" = 2 ]'
+touch "$t/nbt-carplay-sound"; printf "connected 12 1 0 0 0 carplay\n" > "$t/nbt-aad-state"
+for i in $(seq 100); do [ "$(grep -c "link to the iPhone closed" "$t/log")" = 4 ] && break; sleep 0.1; done
+check "by cable: an iPhone that does not say who it is, alone on Bluetooth: it is the one" '[ "$(grep -c "link to the iPhone closed" "$t/log")" = 4 ]'
+: > "$t/calls"; kill -TERM $p; wait $p; rc=$?
+check "by cable: stopped in the middle: given back" '[ $rc = 0 ] && [ "$(grep -c "^BSS_GAP_ServiceConnect.*\(HFPGW\|A2DP_SOURCE\)" "$t/calls")" = 2 ]'
+rm -f "$t/nbt-carplay-sound" "$t/nbt-aad-state"
 rm -f "$t/nbt-aad-id4-ap.cfg" "$t/calls"*
 "$t/app" --id4-bt probe > "$t/log" 2>&1
 check "probe changes nothing" '! grep -q -E "_set|Register|Connect" "$t/calls"'

@@ -391,7 +391,6 @@ UsbAccessory::UsbAccessory(ClientConnectedCallback callback, void* user_data, Ow
       owner_data_(owner_data),
       watch_thread_(0),
       is_running_(false),
-      phone_present_(false),
       session_failed_(false),
       session_stale_(false),
       bridge_(NULL),
@@ -511,7 +510,6 @@ void UsbAccessory::stop() {
         delete direct_;
         direct_ = NULL;
     }
-    setFlag(phone_present_, false);
     aoap::usbLog("[UsbAccessory] stopped.\n");
 }
 
@@ -547,9 +545,7 @@ void UsbAccessory::watchLoop() {
         // for it meanwhile) and no driver process is left (it ignores SIGTERM while it holds the phone). With the
         // driver's path claimed it never starts, and the accessory is opened right away.
         std::vector<std::string> accs = oaps;
-        bool accessory_plugged = !oaps.empty();   // also while it waits out the grace or the driver
         if (direct_) {
-            accessory_plugged = accessory_plugged || !direct_->accessories(0).empty();
             std::vector<std::string> known = direct_->accessories(direct_->aoapDriverClaimed() ? 0 : kDriverGraceS);
             if ((!oaps.empty() || !known.empty() || bridge_) && monoSec() >= next_driver_stop_s_) {
                 direct_drivers_ = direct_->stopAoapDriver();
@@ -636,30 +632,9 @@ void UsbAccessory::watchLoop() {
                 }   // kBridgeLeaked: reapBridge() already took the node out of use
             }
         }
-        setFlag(phone_present_, usbWantsPhone(androids, accs, accessory_plugged && accs.empty(), now));
 
         for (int i = 0; i < 5 && flag(is_running_); ++i) usleep(100000);
     }
-}
-
-// What phonePresent() reports. A node not looked at yet (a wireless session owns the car) counts: it is still to be
-// tried once that session ends.
-bool UsbAccessory::usbWantsPhone(const std::vector<std::string>& androids, const std::vector<std::string>& accs,
-                                 bool accessory_waiting, double now) {
-    if (bridge_ || accessory_waiting) return true;   // a session, or an accessory waiting out the driver grace
-    if (resets_.within(now, kSwitchSettleS)) return true;   // off the bus for a moment because of our reset
-    for (size_t i = 0; i < androids.size(); ++i) {
-        const SwitchNode* s = NULL;
-        for (size_t j = 0; j < switches_.size(); ++j) {
-            if (switches_[j].name == androids[i]) s = &switches_[j];
-        }
-        if (!s || !s->done || (s->switched && now - s->done_s < kSwitchSettleS)) return true;
-    }
-    for (size_t i = 0; i < accs.size(); ++i) {
-        const AccessoryNode* n = findNode(accs[i]);
-        if (!n || (n->sessions < kMaxSessionsPerNode && n->open_fails < kMaxOpenFails)) return true;
-    }
-    return false;
 }
 
 UsbAccessory::TriggerResult UsbAccessory::trigger(const char* path) {

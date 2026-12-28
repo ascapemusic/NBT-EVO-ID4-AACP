@@ -2,7 +2,7 @@
 
 For developers: what is known about this head unit, and why the programs do things the way they do.
 
-The project also runs on `NBTevo_E15351B` and `NBTevo_E16382A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.4 beta ran in it. Points
+The project also runs on `NBTevo_E15351B`, `NBTevo_E16202A` and `NBTevo_E16382A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.6 ran in a car. Points
 marked **(open)** were read in BMW's programs or tested on a PC, and not confirmed one by one in the car. If you can confirm or
 correct one, please [tell us](../../CONTRIBUTING.md).
 
@@ -19,6 +19,7 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 |---|---|---|
 | `nbt-aad` | `app/src` | Android Auto session, H.264 to the screen, controller and buttons, Bluetooth helper, instrument cluster |
 | `nbt-carplay` | `app/src/carplay` | CarPlay session, sound, microphone, iPhone by cable |
+| `nbt-wifi` | `app/src/wifi` | The network on a USB Wi-Fi adapter: driver, access point, DHCP. Runs only while an entry is set to it |
 | `libNbtAad4.so`, `libNbtCarPlay4.so` | `app/rhmiapp_id4` | The two menu entries. They run inside iDrive |
 | `aa.sh` | `app/tools/id4_test` | Start, stop, restart, settings, reboot |
 
@@ -52,12 +53,14 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 ## Controller and buttons
 
 - The controller always reaches iDrive too. So the menu entry puts its own function into the event queue of iDrive's main thread (virtual function
-  7 of `CHmiProcUnit`, `0xac9530` in this HMI) and leaves out turn, push, tilts and BACK while a phone's picture is on the screen. MENU and OPTION
-  always go through.
+  7 of `CHmiProcUnit`, `0xac9530` in this HMI) and leaves out turn, push, tilts and BACK while a phone's picture is on the screen. MENU, MEDIA, TEL and NAV
+  only if they are the phone's (menu row). OPTION always goes through.
 - It is put in only if the code at all known places is byte for byte the known one. **Another HMI version needs its own addresses**
   (`rhmiapp_id4/idrive_key_hold.hpp`). Without them iDrive's menu moves behind the phone's picture.
 - `nbt-aad` has to renew it: after 1.5 s without a sign of it, iDrive has the controller back. If iDrive goes down twice within 20 s, the file
   `keyhold-crashed` turns it off for good. The file `no-key-hold` does that by hand.
+- MENU once is the phone's start screen, twice within 700 ms iDrive's menu. `nbt-aad` and the hold work that out each for themselves, with the
+  same class (`MenuTwice` in `src/keys_back.hpp`).
 - MEDIA, TEL and NAV work the phone while it is on the screen. The TEL button comes as key bit 6, which the decoder calls MAP **(open)**.
 - The steering wheel's phone button is MOST message 15/02 function 400, the roller C30 / C31.
 
@@ -94,7 +97,32 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   block 03, build 0x053, remove 0x054).
 - During such a session the car's own hands-free and music links to the iPhone are closed, and asked for again afterwards.
 - After three refusals of the sound in a row, the next session leaves sound and calls on Bluetooth.
-- The microphone has no echo canceller of the car's in its way, so it is turned down while the other person speaks.
+- The microphone has no echo canceller of the car's in its way, so it is turned down while the other person speaks. The sound router's setup names an
+  `output_mono_MIC_Prepro`, a microphone the car has worked on. `NBT_CALL_MIC` tries it for calls; whether programs like ours may open it, and what it brings, is
+  not known **(open)**. If it brings nothing, the usual microphone is taken within the same call. The log line `mic: ... level` tells.
+
+## The iPhone's calls in the car
+
+Off at first: Settings, "CarPlay calls in car" (file `carplay-calls.on`). The way is the original NBT's, tested in a car there. Function blocks and layouts were compared
+with iDrive 4's own program and are the same. **Not seen in an iDrive 4 car yet (open).**
+
+- `src/carplay/cp_phone.h` asks the iPhone for its recent calls, favourites and signal, and hands over "call this number" and "end". If the iPhone refuses that,
+  CarPlay starts without it.
+- `src/car/car_calls.hpp`: the list and the call, sent to the cluster as iDrive does it (MOST function block CA, C01 to C03).
+- `src/car/phone_show.hpp`: the car's hands-free link to the iPhone is closed then, and iDrive would say that no phone is there. It is told what it hears
+  with a phone connected (blocks 50 and 54). When a phone really connects, or CarPlay is over and none comes, it has the truth again.
+- `allowExact()` in `src/most/client.*` lists the only functions `nbt-aad` may send for this.
+- Names and numbers are in RAM only, readable by root, gone with the session, and never in a log.
+
+## Cameras
+
+Reverse is the gear's message. Side view is block E2 function 691, night vision E2 / 663 (`src/car/cameras.hpp`): read out of iDrive's program, **not seen in a car yet
+(open)**, so each change is logged. Open in the menu brings the phone's picture back over a camera until that closes.
+
+## Position and speed
+
+`src/car/gps.*` and `src/car/vehicle.*` read what the car's own programs send each other. Android Auto gets it as sensor messages, CarPlay as the NMEA sentences it asks for
+(`src/carplay/cp_location.c`). Positions are never written to a log.
 
 ## By cable
 
@@ -103,7 +131,39 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   the USB host. "Trust This Computer?" is asked once.
 - CarPlay's network over the cable is the program's own (lwIP). The car's network and firewall are not used.
 - BMW's USB program grants extra current, which makes some iPhones leave USB again. `cp_power.c` takes it back.
-- Sound and calls stay on Bluetooth, so the phone has to be paired too.
+- CarPlay's own sound and calls (`nbt-carplay --usb --sound`) go through the same network, no hotspot needed. `nbt-aad --id4-bt sound` closes the
+  car's own hands-free and music links to that iPhone and asks for them again afterwards. Not heard in a car yet **(open)**.
+- Android Auto's sound and calls stay on Bluetooth, so that phone has to be paired too.
+
+## USB Wi-Fi adapter
+
+Nothing of this has run on this head unit yet **(open)**; the same drivers ran on the original NBT (x86, QNX 6.5).
+
+```
+phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt-aad on 127.0.0.1:8100
+                                     |
+                                     +--all other frames, 127.0.0.1:30571--> nbt-carplay --stick (its own lwIP)
+```
+
+- `nbt-wifi` drives the adapter through `libusbdi`, in its own process. The head unit's network, firewall and hotspot know nothing of this network, and no file of BMW's is changed.
+  So a hole in the firewall is not needed either.
+- The network: 192.168.105.1/24, the phone gets .10 to .99 by DHCP, one phone at a time. WPA2 with AES. Channel 36, or 6 for an adapter without 5 GHz.
+  The password is made once and kept in `NbtAad4/wifi.psk`.
+- **Android Auto:** `nbt-wifi` has an lwIP of its own with the only listener, port 8100, and hands each connection on to `nbt-aad`. That one then listens on 127.0.0.1 only and
+  takes nobody else (`NBT_AA_STICK=1`). `nbt-wifi` also answers ARP, so both phones' programs can come and go.
+- **CarPlay:** every other frame goes to `nbt-carplay --stick`. It has a second lwIP with IPv4 for them, next to the IPv6 one for the cable. The start of the session (4301) is
+  held back until the iPhone is heard on the Wi-Fi.
+- **Bluetooth** stays the car's. While the network is up, `/dev/shmem/nbt-wifi-ap` has its name, password, channel and address; `nbt-aad --id4-bt` gives the phones these instead of the
+  hotspot's. The hotspot's settings are not touched then, unless the other entry uses it.
+- `aa.sh` starts `nbt-wifi` with the first entry that needs it and ends it with the last. It ends itself after the adapter was pulled out, because the USB stack only then lets go of everything, and
+  is started again.
+- The USB watchers for phones skip every adapter `nbt-wifi` knows (`src/usb_sticks.hpp`), as some stop answering when asked whether they are a phone.
+- An adapter is left alone for its first 5 seconds (not one with an RTL8821AU, whose start is not hurt by it). On the original NBT, BMW's media launcher resets an unknown USB device 2 to 3 seconds after it appears.
+- **Adapters with Wi-Fi and Bluetooth in one:** the head unit's `io-usb` may take only the first function of such a device. On the original NBT this needed a changed copy of `io-usb`. That
+  is not done here.
+- Linux's drivers read numbers at odd addresses. ARM allows that if the system does. `nbt-wifi` tries it at its start, asks the system for it if needed, and says the result in its log
+  ("reading numbers at odd addresses").
+- `aa.sh wifilog` shows the log; `nbt-wifi --probe` names the adapter that the USB stack sees.
 
 ## Instrument cluster
 
@@ -121,3 +181,7 @@ One `NBT_NAME=value` per line in the file `settings` in the folder `NbtAad4` on 
 | `NBT_WAZE=0` | Read nothing off the picture |
 | `NBT_WAZE_NAMES=0` | No street names from Waze |
 | `NBT_SPEED_LIMIT=0` | No speed limit sign |
+| `NBT_CAR_GPS=0` | The phones use their own position only |
+| `NBT_CAR_SPEED=0` | No speed, gear and handbrake for the phones |
+| `NBT_CAMERA_ACTION=0` | The phone's picture stays over side cameras and night vision |
+| `NBT_CALL_MIC=/output_mono_MIC_Prepro` | CarPlay calls: the microphone after the car's own processing, for one test call |

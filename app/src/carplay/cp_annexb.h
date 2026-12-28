@@ -1,4 +1,3 @@
-/* From valinet/nbt-aacp. */
 /* nbt_carplay: a frame of length-prefixed NAL units (avcC) to Annex B (start codes), for cp_screen.c.
  * SPDX-License-Identifier: GPL-3.0-only
  *

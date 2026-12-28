@@ -2,6 +2,7 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 #include "usb_direct.hpp"
 #include "usb_aoap.hpp"
+#include "usb_sticks.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,7 +84,8 @@ static bool neverPhone(const usbd_device_instance_t* inst) {
         return true;
     default:
         return inst->ident.vendor == kAppleVendor || inst->ident.vendor == kMicrochipVendor ||
-               inst->ident.vendor == kTiVendor || inst->ident.vendor == kTcbVendor;
+               inst->ident.vendor == kTiVendor || inst->ident.vendor == kTcbVendor ||
+               isWifiStick(inst->ident.vendor, inst->ident.device);
     }
 }
 

@@ -77,7 +77,6 @@ int main(int argc, char** argv)
     g_opt.audio_dump = argv[4];
     g_opt.audio = 1;
     g_opt.mic = 1;
-    g_opt.aux_source = 0xf6;
     g_opt.name = "Test car";   /* no car files, no diagnostic server on the PC */
     (void)car_name();   /* decided before the AirPlay threads, as in nbt_carplay */
     mkdir(argv[1], 0700);

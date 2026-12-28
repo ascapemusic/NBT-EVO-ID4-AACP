@@ -7,7 +7,7 @@
 //                     A 1/0 the car is to play CarPlay's sound / no longer
 //   to it:            K key line ("R 65536 <steps>", "K <Android key code> <1|0>"), F send a key frame,
 //                     S 1/0 CarPlay / iDrive has the screen, N Android Auto is running, no CarPlay now,
-//                     A what came of it (carplay_sound.hpp, Answer)
+//                     A what came of it (carplay_sound.hpp, Answer), D end the session, an Android phone takes over
 #ifndef NBT_CARPLAY_LINK_HPP
 #define NBT_CARPLAY_LINK_HPP
 
@@ -37,6 +37,7 @@ public:
     void setSound(void (*sound)(bool on, void* user), void* user) { sound_ = sound; soundUser_ = user; }
     void soundAnswer(int answer);
     void service();               // main loop: a refused session is tried again
+    void giveWay();               // the running session is over for us at once, and nbt-carplay ends it
     void shown(bool carplay);     // who has the screen; sent when it changes
 
     // ExternalPhone (any thread)
@@ -59,7 +60,7 @@ private:
     pthread_mutex_t out_mutex_;       // fd_ and whole messages out
     int fd_;
     int shown_;                       // last sent: -1 nothing yet
-    pthread_mutex_t session_mutex_;   // the two flags and their callbacks
+    pthread_mutex_t session_mutex_;   // the two flags and all callbacks
     bool wanted_, granted_;
     bool told_;
 };

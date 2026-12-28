@@ -50,6 +50,8 @@ public:
     const T* raw() const { return m_data; }
     T* m_data;
 };
+struct TextID { unsigned id; explicit TextID(unsigned i) : id(i) {} };
+std::string english(unsigned id);   // what iDrive shows for a number, in English
 template <typename R, typename A1, typename A2, typename A3, typename A4>
 struct Delegate {
     void* object;
@@ -121,7 +123,15 @@ public:
         g_focus = d;
     }
     void triggerEvent(unsigned id) { g_event = id; ++g_events; }
-    void updateModel(unsigned id, const BasicString<char>& t) { g_texts[id] = t.m_data; if (id == 44) g_status = t.m_data; if (id == 48) g_cluster = t.m_data; if (id == 49) g_connection = t.m_data; if (id == 50) g_keys = t.m_data; if (id == 51) g_sound = t.m_data; }
+    void updateModel(unsigned id, const TextID& n) {
+        const std::string t = english(n.id);
+        g_texts[id] = t;
+        if (id == 44) g_status = t;
+        if (id == 48) g_cluster = t;
+        if (id == 49) g_connection = t;
+        if (id == 50) g_keys = t;
+        if (id == 51) g_sound = t;
+    }
     void updateModel(unsigned id, bool v) { if (id == 45) g_autostartModel = v ? 1 : 0; }
     void cdsAddPropertyChangedEventHandler(BasicString<char>& prop, unsigned,
                                            const Delegate<bool, const BasicString<unsigned short>&, void, void, void>& d) {
@@ -143,6 +153,7 @@ void PluginApp::onFinalize() { ++g_baseFinal; }
 #define NBT_AAD4_RUN_FILES "/tmp/test_rhmiapp_id4.run"
 #define NBT_AAD4_CMD_FILE "/tmp/test_rhmiapp_id4.cmd"
 #define NBT_AAD4_TRUST_FILE "/tmp/test_rhmiapp_id4.trust"
+#define NBT_AAD4_STICK_FILE "/tmp/test_rhmiapp_id4.stick"
 #define NBT_AAD4_PDC_FILE "/tmp/test_rhmiapp_id4.pdc"
 #define NBT_AAD4_STATE_FILE "/tmp/test_rhmiapp_id4.state"
 #define NBT_AAD4_KEYS_FILE "/tmp/test_rhmiapp_id4.keys"
@@ -154,6 +165,18 @@ void PluginApp::onFinalize() { ++g_baseFinal; }
 static keyhold::Layout g_testLayout;                 // empty: no list of threads, the key hold does not go in
 #define NBT_AAD4_KEYHOLD_LAYOUT g_testLayout
 #include "../rhmiapp_id4/nbt_aad4_app.cpp"
+std::string bmw::english(unsigned id) {   // as make_db.py writes them
+    for (size_t i = 0; i < sizeof kTexts / sizeof kTexts[0]; ++i) {
+        if (kTexts[i].id != id) continue;
+        std::string t = kTexts[i].en;
+        size_t at;
+        while ((at = t.find("{app}")) != std::string::npos) t.replace(at, 5, kAppName);
+        while ((at = t.find("{other}")) != std::string::npos) t.replace(at, 7, kOtherName);
+        return t;
+    }
+    assert(!"a number without a text");
+    return "";
+}
 
 void nbtAad4TestRun(const char* args) { bmw::g_runs += args; bmw::g_runs += ";"; }
 static bool act(unsigned id) {
@@ -216,6 +239,8 @@ static void rm(const char* name) {
 }
 
 #ifndef NBT_ID4_CARPLAY
+static bool wired() { return connection() == kWired; }
+
 int main() {
     run(".aa-on", false); run(".cp-on", false); run(".lock", false); run("-cp.pid", false);
     rm("off"); rm("loading"); rm("crashed"); rm("day.night"); rm("phone.front"); rm("voice-button.car");
@@ -241,7 +266,7 @@ int main() {
     // iDrive calls onInit through the vtable
     bmw::PluginApp* pa = reinterpret_cast<bmw::PluginApp*>(app);
     const bool inited = pa->onInit();
-    assert(inited && bmw::g_baseInit == 1 && bmw::g_handlers.size() == 17 && bmw::g_lightCds.size() == 2 && !has("loading") && !has("crashed"));
+    assert(inited && bmw::g_baseInit == 1 && bmw::g_handlers.size() == 20 && bmw::g_lightCds.size() == 2 && !has("loading") && !has("crashed"));
     // park assist: sensors.PDCStatus watched; a change goes to nbt-aad and into the file nbt-aad reads at its start
     assert(bmw::g_cdsProp == "sensors.PDCStatus");
     {
@@ -282,6 +307,13 @@ int main() {
     assert(bmw::g_connection == "Connection: Wireless");
     assert(act(30) && wired() && bmw::g_connection == "Connection: Wired (USB)");
     assert(act(30) && !has("connection") && bmw::g_connection == "Connection: Wireless");
+    // with nbt-wifi installed there is a third way: the USB Wi-Fi adapter
+    touch("nbt-wifi");
+    assert(act(30) && wired() && act(30) && has("connection") && !wired() && connection() == kAdapter);
+    assert(bmw::g_connection == "Connection: Wi-Fi adapter (USB)");
+    focus(true); assert(bmw::g_connection == "Connection: Wi-Fi adapter (USB)");
+    assert(act(30) && !has("connection") && bmw::g_connection == "Connection: Wireless");
+    rm("nbt-wifi");
     // the instrument cluster: off until chosen, then 6WA, 6WB, off
     rm("cluster.type"); focus(true);
     assert(bmw::g_cluster == "Directions in cluster: Off");
@@ -291,21 +323,21 @@ int main() {
     assert(act(31) && !has("cluster.type") && bmw::g_cluster == "Directions in cluster: Off");
     // MEDIA, TEL, NAV: the phone's until chosen otherwise, but only while the key hold is in
     rm("keys-idrive"); focus(true);
-    assert(!g_keyholdAsked && keysToPhone() && bmw::g_keys == "MEDIA, TEL, NAV keys: Phone");
-    g_keyholdAsked = true; focus(true); assert(bmw::g_keys == "MEDIA, TEL, NAV keys: iDrive");   // an iDrive it does not know
+    assert(!g_keyholdAsked && keysToPhone() && bmw::g_keys == "MENU, MEDIA, TEL, NAV: Phone");
+    g_keyholdAsked = true; focus(true); assert(bmw::g_keys == "MENU, MEDIA, TEL, NAV: iDrive");   // an iDrive it does not know
     assert(act(33) && !has("keys-idrive") && bmw::g_status == "Not possible with this iDrive software"); g_noteUntilMs = 0;
-    g_keyholdAsked = false; touch("no-key-hold"); focus(true); assert(bmw::g_keys == "MEDIA, TEL, NAV keys: iDrive"); rm("no-key-hold");
+    g_keyholdAsked = false; touch("no-key-hold"); focus(true); assert(bmw::g_keys == "MENU, MEDIA, TEL, NAV: iDrive"); rm("no-key-hold");
     focus(true);
     keysTick(true); assert(!keyhold::g_toPhone && access(NBT_AAD4_KEYS_FILE, F_OK) != 0);
     keyhold::g_count = 1; keysTick(true); assert(keyhold::g_toPhone && access(NBT_AAD4_KEYS_FILE, F_OK) == 0);
     unlink(NBT_AAD4_KEYS_FILE); keysTick(false); assert(access(NBT_AAD4_KEYS_FILE, F_OK) == 0);   // the other entry went
     keyhold::g_count = 0; keysTick(false); assert(!keyhold::g_toPhone && access(NBT_AAD4_KEYS_FILE, F_OK) != 0);
-    assert(act(33) && has("keys-idrive") && bmw::g_keys == "MEDIA, TEL, NAV keys: iDrive");
+    assert(act(33) && has("keys-idrive") && bmw::g_keys == "MENU, MEDIA, TEL, NAV: iDrive");
     keyhold::g_count = 1; keysTick(true); assert(!keyhold::g_toPhone && access(NBT_AAD4_KEYS_FILE, F_OK) != 0); keyhold::g_count = 0;
-    assert(act(33) && !has("keys-idrive") && bmw::g_keys == "MEDIA, TEL, NAV keys: Phone");
+    assert(act(33) && !has("keys-idrive") && bmw::g_keys == "MENU, MEDIA, TEL, NAV: Phone");
     // the other entry's library holds the keys: this entry's row still counts
-    g_keyholdAsked = g_keyholdOther = true; focus(true); assert(bmw::g_keys == "MEDIA, TEL, NAV keys: Phone");
-    assert(act(33) && has("keys-idrive") && bmw::g_keys == "MEDIA, TEL, NAV keys: iDrive" && act(33) && !has("keys-idrive")); g_keyholdAsked = g_keyholdOther = false;
+    g_keyholdAsked = g_keyholdOther = true; focus(true); assert(bmw::g_keys == "MENU, MEDIA, TEL, NAV: Phone");
+    assert(act(33) && has("keys-idrive") && bmw::g_keys == "MENU, MEDIA, TEL, NAV: iDrive" && act(33) && !has("keys-idrive")); g_keyholdAsked = g_keyholdOther = false;
     // NAV on iDrive's screens: kept from iDrive only while nbt-aad says it brings a connected phone back
     { const unsigned seen = keyhold::g_count; keyhold::g_count = 1; g_keyholdAsked = true; keysTick(true);
       unlink(NBT_AAD4_NAV_FILE); keyholdTick(false, true); assert(!keyhold::holdingNav());
@@ -350,6 +382,9 @@ int main() {
       act(107); progWord("phone.front", w, sizeof w); assert(!strcmp(w, "never") && bmw::g_texts[117] == "Phone to front: Never");
       act(107); assert(!has("phone.front") && bmw::g_texts[117] == "Phone to front: Always"); }
     assert(act(108) && has("voice-button.car") && bmw::g_texts[118] == "Voice button held: Car" && act(108) && !has("voice-button.car"));
+    assert(bmw::g_texts[119] == "Arrival time: On" && act(109) && has("cluster.noeta") && bmw::g_texts[119] == "Arrival time: Off" && act(109) && !has("cluster.noeta") && bmw::g_texts[119] == "Arrival time: On");
+    assert(bmw::g_texts[131] == "Song in cluster: Off" && act(130) && has("song-info.on") && bmw::g_texts[131] == "Song in cluster: On" && act(130) && !has("song-info.on") && bmw::g_texts[131] == "Song in cluster: Off");
+    assert(bmw::g_texts[134] == "CarPlay calls in car: Off" && act(133) && has("carplay-calls.on") && bmw::g_texts[134] == "CarPlay calls in car: On" && act(133) && !has("carplay-calls.on"));
     // Day / night: by the car's lights once they have said something, else the phone's own; both choices at once
     {
         struct H { static void light(const char* prop, const char* t) { bmw::BasicString<unsigned short> v(t); bmw::g_lightCds[prop].stub(bmw::g_lightCds[prop].object, v); }
@@ -366,7 +401,7 @@ int main() {
         act(106); assert(!has("day.night") && bmw::g_texts[116] == "Day / night: Automatic" && H::told(u, "daynight 1\n"));
         putText(NBT_AAD4_NIGHT_FILE, "daynight 2\n"); g_lights = g_lightsTaken = 1; nightTick(); assert(H::quiet(u));   // the other entry said it
     }
-    state("connected 12 1 0 0 0 aa\n"); act(106); act(107); act(108); assert(!has("day.night") && !has("phone.front") && !has("voice-button.car"));
+    state("connected 12 1 0 0 0 aa\n"); act(106); act(107); act(108); act(109); assert(!has("cluster.noeta") && !has("day.night") && !has("phone.front") && !has("voice-button.car"));
     state("connected 12 1 0 0 0 aa\n"); act(101); act(102); act(103); act(104); act(105);   // pushes meant for the phone
     assert(!g_settingsAsked && !has("speed-limit.off") && !has("driver.right") && !has("car.brand") && !has("picture.size"));
     // only CarPlay is on (its nbt-aad runs): Android Auto's entry says off, and Open starts it
@@ -577,7 +612,7 @@ int main() {
     bmw::IPluginApp* app = pluginAppInfo.create(disp, "NbtCarPlay4", b, b);
     assert(app);
     bmw::PluginApp* pa = reinterpret_cast<bmw::PluginApp*>(app);
-    assert(pa->onInit() && bmw::g_handlers.size() == 17 && bmw::g_lightCds.size() == 2 && !bmw::g_handlers.count(105));   // the same rows as Android Auto's; no picture size
+    assert(pa->onInit() && bmw::g_handlers.size() == 20 && bmw::g_lightCds.size() == 2 && !bmw::g_handlers.count(105));   // the same rows as Android Auto's; no picture size
     focus(true);
     assert(bmw::g_status == "Not installed in this folder");
     touch("../NbtAad4/aa.sh"); touch("../NbtAad4/nbt-aad-id4"); runPosted();
@@ -594,7 +629,7 @@ int main() {
     assert(act(35) && has("sound-bluetooth") && !has("../NbtAad4/sound-bluetooth") && bmw::g_sound == "Sound and calls: Bluetooth");
     assert(act(35) && !has("sound-bluetooth") && bmw::g_sound == "Sound and calls: CarPlay");
     assert(act(30) && has("connection") && !has("../NbtAad4/connection") && bmw::g_connection == "Connection: Wired (USB)" && bmw::g_status == "Apple CarPlay is off");
-    assert(bmw::g_sound == "Sound and calls: Bluetooth" && act(35) && !has("sound-bluetooth") && bmw::g_status == "With the USB cable: always Bluetooth"); g_noteUntilMs = 0;
+    assert(bmw::g_sound == "Sound and calls: CarPlay" && act(35) && has("sound-bluetooth") && bmw::g_sound == "Sound and calls: Bluetooth" && act(35) && !has("sound-bluetooth"));   // by cable too
     assert(act(30) && !has("connection") && bmw::g_connection == "Connection: Wireless");
     g_gear = 3;
     assert(act(38) && bmw::g_status == "Press Reboot again to restart the head unit" && bmw::g_runs.empty());
@@ -617,7 +652,13 @@ int main() {
     assert(bmw::g_status == "Plug in the iPhone");
     fclose(fopen(NBT_AAD4_TRUST_FILE, "w")); runPosted();
     assert(bmw::g_status == "Tap Trust on the iPhone");
-    unlink(NBT_AAD4_TRUST_FILE); run(".cp-on", true, "bt"); assert(act(30) && !has("connection")); g_noteUntilMs = 0;
+    // over the USB Wi-Fi adapter: first the adapter's network, then the iPhone
+    unlink(NBT_AAD4_TRUST_FILE); g_noteUntilMs = 0; run(".cp-on", true, "stick"); runPosted();
+    assert(bmw::g_status == "Waiting for the Wi-Fi adapter");
+    fclose(fopen(NBT_AAD4_STICK_FILE, "w")); runPosted();
+    assert(bmw::g_status == "Waiting for the iPhone");
+    unlink(NBT_AAD4_STICK_FILE);
+    run(".cp-on", true, "bt"); assert(act(30) && !has("connection")); g_noteUntilMs = 0;
     state("connected 12 1 0 0 0 carplay\n"); runPosted();
     assert(bmw::g_status == "iPhone connected" && bmw::g_events == 1 && bmw::g_event == 200);   // parked on CarPlay's page
     bmw::g_runs.clear();

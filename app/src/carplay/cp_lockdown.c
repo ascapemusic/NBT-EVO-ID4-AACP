@@ -232,6 +232,8 @@ static int tcp_send(struct tcpc* c, unsigned flags, const unsigned char* payload
         int r;
         if (size > n)
             size = n;
+        if (size > 1 && (16 + 20 + size) % g_mux.u->mux_out.packet == 0)
+            --size;   /* only on a slow link (64-byte packets): the iPhone's read ends with a packet that is not full */
         memset(t, 0, 20);
         put16(t, c->sport);
         put16(t + 2, c->dport);
@@ -970,6 +972,25 @@ static int start_session(void)
     return 0;
 }
 
+/* which of the phones on the car's Bluetooth is this one: only its links are closed while CarPlay has sound and calls */
+static void bluetooth_address(void)
+{
+    char a[32];
+    unsigned i;
+    if (lockdown_request(&g_session, "<key>Request</key>\n<string>GetValue</string>\n<key>Key</key>\n<string>BluetoothAddress</string>\n") ||
+        lockdown_error(a, sizeof(a)) || !plist_value(g_answer, "Value", a, sizeof(a)) || strlen(a) != 17) {
+        say("lockdown: the iPhone does not tell its Bluetooth address");
+        return;
+    }
+    for (i = 0; i < 17; ++i) {
+        if (a[i] >= 'a' && a[i] <= 'f')
+            a[i] -= 'a' - 'A';   /* as the car writes it */
+        if (i % 3 == 2 ? a[i] != ':' : !((a[i] >= '0' && a[i] <= '9') || (a[i] >= 'A' && a[i] <= 'F')))
+            return;
+    }
+    flag_set(PHONE_FILE, a);
+}
+
 int carkit_connect(struct usb* u, struct stream** out)
 {
     char value[256];
@@ -1026,6 +1047,8 @@ int carkit_connect(struct usb* u, struct stream** out)
             return -1;
     } else if (r)
         return -1;
+    if (g_opt.audio)
+        bluetooth_address();
     if (lockdown_request(&g_session, "<key>Request</key>\n<string>StartService</string>\n<key>Service</key>\n"
                                      "<string>com.apple.carkit.service</string>\n") ||
         lockdown_error(value, sizeof(value)) || !plist_value(g_answer, "Port", value, sizeof(value)))

@@ -17,6 +17,7 @@
 // run      hotspot with our own name and password, service, accept; on SIGTERM everything is put back
 // carplay  wireless CarPlay's Bluetooth link, next to `run` in a process of its own: waits for run's hotspot, writes
 //          nbt-carplay's settings, and gets the iAP2 link to an iPhone, called by us or by the phone (see runCarplay)
+// sound    CarPlay by cable with its own sound: only closes the car's hands-free and music links to that iPhone meanwhile
 // restore  puts the hotspot back from the copy `run` keeps in RAM (after a run that was killed)
 #ifndef ID4_BT_HPP
 #define ID4_BT_HPP
@@ -85,6 +86,8 @@ std::vector<std::string> id4PhoneSound(const std::string& reply);
 
 // What the daemon reads through NBT_AP_CFG (wireless_setup.hpp loadCarPlayApConfig).
 std::string id4ApCfgText(const std::string& ssid, const std::string& pass);
+// the same of nbt-wifi's file (lines ssid= key= bssid=, a USB Wi-Fi stick's network), with BSSID=. "": not whole
+std::string id4StickCfgText(const std::string& ap);
 
 } // namespace nbt
 

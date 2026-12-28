@@ -6,12 +6,31 @@
 #ifndef NBT_CARPLAY_CP_H
 #define NBT_CARPLAY_CP_H
 
+#include "cp_location.h"
+#include "../hide_vin.h"
 #include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 /* ---- cp_util.c: log, time, bytes, random, files ---- */
 
 void say(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void hexdump(const char* what, const void* b, unsigned n);
+/* NBT_VERBOSE=1: also what is private, as in nbt-aad (log_privacy.hpp) */
+static inline int log_verbose(void)
+{
+    const char* e = getenv("NBT_VERBOSE");
+    return e && !strcmp(e, "1");
+}
+/* the car's or the hotspot's name for the log, without the end of the VIN; good until the next call */
+static inline const char* log_name(const char* name)
+{
+    static char b[80];
+    snprintf(b, sizeof(b), "%s", name);
+    if (!log_verbose())
+        hide_vin(b);
+    return b;
+}
 /* What the connection is doing, for the status line of the CarPlay page: "<ms> <text>" in CP_RAM "step". Only
  * forward: a step of a lower rank than the last one is not written (iAP2 may run again beside AirPlay), until cp_step_over()
  * at the end of a connection. "" = the picture is there: the page's own words again. The page asks "Trust" by itself. */
@@ -41,6 +60,8 @@ unsigned cp_rand32(void);
 #ifndef CP_RAM
 #define CP_RAM "/dev/shmem/nbt-carplay-"
 #endif
+#define NO_SOUND_FILE CP_RAM "no-sound"   /* by cable: the car refused CarPlay's sound */
+#define PHONE_FILE CP_RAM "phone"         /* by cable: the iPhone's own Bluetooth address, for nbt-aad --id4-bt sound */
 #ifndef CP_FOLDER   /* car.brand, carplay.name, the icons: the program's working folder */
 #define CP_FOLDER "./"
 #endif
@@ -48,21 +69,11 @@ int ram_write(const char* path, const void* data, unsigned n);
 
 /* whole small files; state_*: in the persistent state directory (--state, default below) */
 int file_read(const char* path, void* buf, unsigned size);   /* bytes read, -1 */
-int file_write(const char* path, const void* data, unsigned n);   /* through name.tmp + rename */
+int file_write(const char* path, const void* data, unsigned n);   /* through name.tmp + rename: on the disk only, for CP_RAM ram_write */
 int state_read(const char* name, void* buf, unsigned size);
 int state_write(const char* name, const void* data, unsigned n);
 void flag_set(const char* path, const char* text);   /* a RAM flag file (text may be 0: empty) */
 void flag_clear(const char* path);
-
-/* ---- cp_vin.c: the end of the car's VIN, for the name the iPhone shows ---- */
-
-/* 0 = out holds the VIN's last five characters (the head unit's diagnostic server, else the ones kept from it), -1 none */
-int car_vin5(char out[6]);
-/* the car's maker from its VIN, as last read (car.brand.vin): 0 BMW, 1 MINI, 2 Rolls-Royce, -1 not read yet */
-int car_vin_brand(void);
-/* nbt_carplay --read-vin (boot.sh, in the background): asks until the head unit's diagnostic server answers, every 5 s
- * for up to 3 minutes; 0 = answered, or already read in this boot */
-int car_vin_boot(void);
 
 /* ---- cp_btaddr.c: the car's own Bluetooth address ---- */
 
@@ -71,53 +82,27 @@ int car_vin_boot(void);
  * -1 = anything else, all zeros or all ff */
 int bt_address_parse(const char* text, unsigned char mac[6], char out[18]);
 int bt_address_read(const char* path, unsigned char mac[6], char out[18]);   /* -1: no file, or not an address */
-#define BT_AUDIO_HELPER "./nbt_btaudio"   /* the runtime directory, nbt_carplay's working directory */
-/* the iPhone's disableBluetooth (deviceID "02:ab:cd:00:05:a8"): start nbt_btaudio once, which keeps its Bluetooth
- * audio (A2DP) on the car closed until the iPhone's first CarPlay media stream and connects it again when CarPlay is
- * over, calls stay; 0 started or not wanted
- * (--keep-bt-audio), -1 no address / no helper */
-int bt_audio_drop(const char* device_id);
-/* a call comes over CarPlay while the car's phone has it: its phone link (HFP) closed once; the car connects it again by
- * itself and iOS then moves the call to the car's phone. Waits up to wait_ms for the close; 0 closed, -1 not */
-int bt_call_begin(int wait_ms);
-void bt_call_poll(long long now_ms, int call_on);   /* watch thread, every 200 ms */
-void bt_audio_media(void);   /* cp_audio.c: a CarPlay media stream opened: nbt_btaudio stops closing (SIGUSR2) */
-/* watch thread, every 200 ms: the iPhone plays (iap2_playing) with no CarPlay media stream (audio_media_on) for
- * 1.5 s: nbt_btaudio closes the Bluetooth audio at once (SIGUSR1), once per play */
-void bt_audio_poll(long long now_ms, int playing, int media_on);
-
 /* ---- options (nbt_carplay_id4.c) ---- */
 
-enum { STOP_NONE, STOP_USB, STOP_IAP2, STOP_NET, STOP_AIRPLAY, STOP_VIDEO };
-/* --calls: how call audio is offered (0 = in full, as in 1.2) */
-enum { CALLS_FULL, CALLS_REFUSE, CALLS_REFUSE_ERROR, CALLS_FORMAT_ONLY, CALLS_LATENCY_ONLY, CALLS_REFUSE_CELLULAR };
+enum { STOP_IAP2, STOP_NET, STOP_AIRPLAY };   /* cp_reached() */
 
 struct cp_options {
     int width, height, fps;            /* the screen offered to the iPhone */
     int width_mm, height_mm;
     int right_hand_drive;              /* the dock on the driver's side (cp_airplay.c) */
     int mini;                          /* "MINI screen": the view area 1200 wide, 40 px in (cp_airplay.c) */
-    int stop_after;                    /* STOP_*: debugging, step by step */
-    int seconds;                       /* with stop_after: how long that step runs */
     const char* state_dir;
     const char* fifo;                  /* H.264 Annex B for nbt_decoder */
     const char* input;                 /* key lines from nbt_knob */
-    const char* pcap;                  /* NCM frames */
     const char* dump;                  /* H.264 copy */
     const char* audio_dump;            /* directory: one WAV per audio stream */
     int audio, mic;
     int wireless;                      /* the iPhone is on Wi-Fi: compressed sound (cp_codec.c) */
-    const char* media_out, *prompt_out;   /* A2I inputs: media, prompts (0 = none) */
-    unsigned aux_source;               /* the car's main source of our media input (f6) */
-    int knob_invert;
-    int telephony;   /* call audio offered over CarPlay (default; --no-telephony: left out, which also loses all CarPlay audio) */
-    int calls;       /* --calls MODE, test 2026-12-09: CALLS_* below */
-    int no_call_updates;   /* --no-call-updates, test 2026-12-10: iAP2 4154 / 4157 not sent */
-    const char* bt_address;        /* the car's own Bluetooth address ("02:AB:CD:00:07:64": BDADDR_FILE, or
-                                    * --bt-address); 0 = none (--bt-address none, or no file): iOS gets a made-up one */
+    const char* media_out;             /* A2I input */
+    int telephony;   /* call audio offered over CarPlay (without it iOS offers no CarPlay audio at all) */
+    const char* bt_address;        /* the car's own Bluetooth address ("02:AB:CD:00:07:64": read from a file,
+                                    * nbt_carplay_id4.c); 0 = none: iOS gets a made-up one */
     unsigned char bt_mac[6];       /* the same, as bytes */
-    int bt_audio_drop;             /* close the iPhone's Bluetooth audio when it asks: 1 once (default), 0 never
-                                    * (--keep-bt-audio), 2 until it plays over CarPlay (--hold-bt-audio) */
     int power_ma;                      /* PowerSourceUpdate: current offered to the iPhone (mA); 0 = no charging */
     unsigned short link_port;          /* iDrive 4: nbt-aad on 127.0.0.1, instead of fifo and input (cp_link.c); 0 = off */
     const char* nav_state;             /* directions for the cluster; 0 = CP_RAM "nav.state" */
@@ -126,7 +111,7 @@ struct cp_options {
 };
 extern struct cp_options g_opt;
 extern volatile int g_stop;            /* the whole program ends */
-void cp_reached(int step);             /* a --stop-after step is done */
+void cp_reached(int step);             /* this step works */
 
 /* ---- cp_acp.c: the car's Apple authentication chip ---- */
 
@@ -147,6 +132,7 @@ int net_init(void);
  * with port 0 gives out the main port again, and the main listener sorts the connections (the car's firewall lets the
  * hotspot in on three ports only) */
 void net_use_cable(void);   /* cp_net_two.c: from here on lwIP on the iPhone's cable, not the car's own stack */
+void net_use_stick(void);   /* ... on the USB Wi-Fi stick's network (cp_wifi.c) */
 int net_bind_to(const char* ipv4);
 void net_share_port(int on);
 int net_tcp_listen(unsigned short port, unsigned short* bound);
@@ -171,14 +157,21 @@ const char* net_text(const struct net_addr* a, char* buf, unsigned size);
 /* ---- cp_ncm.c: the CDC NCM link (NTB16) and its lwIP interface ---- */
 
 typedef int (*ncm_send_fn)(void* ctx, const unsigned char* block, unsigned n);
-int ncm_start(const unsigned char mac[6], ncm_send_fn send, void* ctx);
+int ncm_start(const unsigned char mac[6], unsigned packet, ncm_send_fn send, void* ctx);
 void ncm_input(const unsigned char* data, unsigned n);   /* bytes from the bulk IN pipe */
 const char* ncm_address(void);                           /* our link-local IPv6 address as text */
 void ncm_counts(unsigned long long* in, unsigned long long* out);   /* frames */
-void ncm_pcap(const char* path);
 
 /* ---- cp_iap2.c (iAP2 over the carkit service) ---- */
 
+/* over a USB Wi-Fi stick: CarPlayStartSession waits for the iPhone to be on the network (cp_iap2.c, stick_start) */
+struct iap2_stick {
+    int (*up)(void);            /* the network is there; without it the iAP2 link ends */
+    long long (*heard)(void);   /* ms_now() of the last packet from the iPhone, 0 */
+    long long (*lease)(void);   /* ... of its DHCP address, 0 */
+    void (*ask)(void);          /* asks the iPhone for a sign of life */
+    int (*reached)(void);       /* it has opened an AirPlay connection since the link began */
+};
 struct iap2_carplay {
     const char* address;     /* our IPv6 address on the NCM link */
     unsigned port;           /* AirPlay */
@@ -191,6 +184,7 @@ struct iap2_carplay {
     const char *ssid, *passphrase;
     unsigned channel;
     unsigned char bssid[6];
+    const struct iap2_stick* stick;   /* 0: the car's hotspot */
 };
 
 struct stream;
@@ -263,7 +257,6 @@ void encoder_close(struct encoder* e);
 int airplay_in_call(void);           /* the iPhone's last modesChanged: in a phone call, over CarPlay or Bluetooth */
 int audio_call_on(void);             /* a CarPlay call stream (100 / "telephony") is open */
 void input_poll(long long now_ms);   /* cp_input.c, watch thread: play held back during a call */
-int audio_media_on(void);            /* a CarPlay media stream (100 / "media") is open */
 struct bp;
 void audio_feedback(struct bp* streams, unsigned long long ntp);
 void mic_start(const struct net_addr* to, const unsigned char key[32], int codec, int rate, int channels, int payload_type,
@@ -282,10 +275,18 @@ void input_media_pause(void);     /* the media key pause, from us */
 
 enum { LINK_UP = 'C', LINK_DOWN = 'E', LINK_CONFIG = 'P', LINK_FRAME = 'V', LINK_EXIT = 'X',   /* to nbt-aad */
        LINK_SOUND = 'A',   /* to it: 1 / 0 the car plays CarPlay's sound / no longer; from it: LINK_SOUND_* */
-       LINK_KEY = 'K', LINK_KEYFRAME = 'F', LINK_SHOWN = 'S', LINK_REFUSED = 'N' };              /* from it */
+       LINK_KEY = 'K', LINK_KEYFRAME = 'F', LINK_SHOWN = 'S', LINK_REFUSED = 'N', LINK_DROP = 'D' };   /* from it */
 enum { LINK_SOUND_OFF = 1, LINK_SOUND_ON, LINK_SOUND_FAILED, LINK_SOUND_LEFT, LINK_SOUND_ANEW };   /* ANEW: only here */
 int link_start(void);
 int link_send(int type, const void* data, unsigned n);   /* 0, -1 = nobody there */
 int link_hidden(void);                                   /* iDrive has the screen */
+
+/* the car's position for the iPhone (cp_loc_feed.c; off: every call after location_start does nothing) */
+void location_start(void);                              /* reads the switch */
+int location_enabled(void);                             /* on, and the head unit knows the time */
+int location_offers(void);                              /* LOC_PASCD when the car gives its speed right now */
+void location_request(struct loc_link* k, unsigned kinds);
+int location_wait(const struct loc_link* k, int max_ms);   /* ms to the next sentence, at most max_ms */
+unsigned location_due(struct loc_link* k, char out[LOC_MAX][LOC_SENTENCE]);
 
 #endif

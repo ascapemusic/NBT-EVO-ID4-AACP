@@ -19,6 +19,7 @@
 struct cp_options g_opt;
 volatile int g_stop;
 void cp_reached(int step) { (void)step; }
+void airplay_drop(void) {}   /* wifi_link_poll() (cp_wifi.c), not used here */
 
 static int g_fd, g_rd;
 static unsigned g_blocks, g_refused;
@@ -103,7 +104,7 @@ static void up(const unsigned char mac[6])
     pthread_t t;
     net_use_cable();
     net_init();
-    ncm_start(mac, send_block, 0);
+    ncm_start(mac, 512, send_block, 0);
     pthread_create(&t, 0, rx, 0);
 }
 

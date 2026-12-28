@@ -1,15 +1,63 @@
 # What to try in a car
 
-Versions 1.0 to 1.4 beta have been tested in a car. 1.5 beta and 1.6 pre-release have only run on a PC. The Android Auto program was cleaned up in 1.6 pre-release,
-so please also go through the second table, with things that worked before. Reports are welcome, good and bad.
+Versions 1.0 to 1.6 have been tested in a car. What is new in 1.7 beta has only run on a PC: the first table. The other two are for another car or software,
+and to see that what worked before still does. Reports are welcome, good and bad.
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
+
+**New in 1.7**
+
+| | Do this | Should happen |
+|---|---|---|
+| A | Phone's picture on the screen: press MENU once, with each phone | The phone's start screen. On an HMI version the controller hold does not know, MENU stays iDrive's |
+| B | Press MENU twice, quickly | iDrive's main menu |
+| C | Menu row "MENU, MEDIA, TEL, NAV" on iDrive, then MENU once with the phone's picture on. Then back to Phone | iDrive's menu |
+| D | Wireless CarPlay runs. Switch Bluetooth off on the iPhone, wait 15 seconds, connect an Android phone | CarPlay ends and Android Auto starts within about a minute |
+| E | Wireless CarPlay runs, the iPhone's Bluetooth is on. Connect an Android phone | CarPlay stays |
+| F | CarPlay by cable, the iPhone's Bluetooth off: music, Siri, directions, then a call of 2 minutes | All of it from the car's speakers, Siri and the other person hear you. Note any echo |
+| G | The same with the iPhone's Bluetooth on and connected to the car | The same, and the music does not pause by itself |
+| H | Pull the cable, wait half a minute | The iPhone is back on the car's Bluetooth, a normal call works |
+| I | "Sound and calls: Bluetooth", Restart CarPlay, cable in | Sound and calls over the car's Bluetooth |
+| J | Settings > Arrival time: Off, then On, with a route running | The arrival time leaves the cluster and comes back |
+| K | Android phone by cable, 10 minutes | It stays connected |
+| L | Android Auto: say "Hey Google" or hold the voice button, and ask something | It hears you through the car's microphone |
+| M | Maps on each phone in a tunnel or a car park, or with the phone in a bag | The position goes on |
+| N | Waze on Android Auto on a road with a limit | The speed limit sign in the cluster |
+| O | Settings > Song in cluster: On, play music with each phone | The song's name in the cluster. BMW's own lines come back when it is Off |
+| P | Settings > CarPlay calls in car: On, Restart CarPlay ("Sound and calls" on CarPlay). iDrive's phone screen | The iPhone is shown as connected |
+| Q | The same, then the steering wheel's phone button, the roller, and a push on someone who expects it | The recent calls in the cluster. The push calls |
+| R | The same, and somebody calls you: once Accept, once Reject, with the roller | Name or number in the cluster, and both do what they say |
+| S | Turn the setting Off, end CarPlay, wait a minute | iDrive's phone list and normal calls over Bluetooth work as before |
+| T | A car with side cameras or night vision: open them with the phone's picture on | The camera shows at once, and the phone's picture comes back after it |
+| U | iDrive in another language | The menu entries are in it. Tell us what reads wrong |
+| V | Restart the head unit, then "Save logs" | The zip has a folder `kept` |
+
+Steps O to T send or read things nobody has tried on this head unit yet. If one goes wrong, switch the setting off and send the log. For step T, `NBT_CAMERA_ACTION=0`
+([switches](app/docs/how-it-works.md#switches-for-testing)) turns it off.
+
+If the sound by cable is the trouble, step I is the way around it.
+
+**USB Wi-Fi adapter, new in 1.7** (which ones: [INSTALL.md](INSTALL.md#usb-wi-fi-adapters))
+
+| | Do this | Should happen |
+|---|---|---|
+| W1 | Before anything else, with the adapter in: iDrive's own menus, radio and the controller for a minute | Nothing unusual. iDrive may say that it does not know the USB device |
+| W2 | Android Auto > Connection: Wi-Fi adapter (USB), Restart. No phone near | "Waiting for the Wi-Fi adapter", then after about 10 seconds "Waiting for the phone" |
+| W3 | Android phone near, its Wi-Fi on | It connects by itself. On the phone the network is *NBT Wi-Fi* and four characters |
+| W4 | Music and navigation for 15 minutes, half of it on a drive | No breaks in picture or sound. Note the adapter's name and where the phone lay |
+| W5 | The same with Apple CarPlay and an iPhone, with a call and Siri | The same, and CarPlay's own sound |
+| W6 | Pull the adapter out while the phone is on the screen, wait 5 seconds, plug it in again | iDrive shows up at once. The phone comes back within about half a minute |
+| W7 | Lock the car, come back after an hour and start it, adapter still in | The phone connects by itself |
+| W8 | One entry on the adapter, the other on Wireless | Each phone comes over its own way |
+| W9 | Connection: Wireless again, Restart in both entries, adapter out | As before, over the car's hotspot |
+
+Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names the adapter's chip and every step. The adapter may get warm.
 
 **New in 1.5**
 
 | | Do this | Should happen |
 |---|---|---|
-| 1 | Both entries in the menu > About | Version: 1.6 pre-release |
+| 1 | Both entries in the menu > About | Version: 1.7 beta |
 | 2 | Forget the car on the iPhone and pair it again | It pairs at the first try |
 | 3 | Watch the status line in the menu while a phone connects | It names the steps. Once the phone is there, they are gone |
 | 4 | Settings > Day / night: Day, Night, then Automatic with the lights on and off | The look changes. For Automatic please send the log |
@@ -20,14 +68,14 @@ Park the car, gear in P, for everything that does not need a drive. On a drive t
 | 9 | Ask Siri something just before a turn is announced | Both can be heard |
 | 10 | A CarPlay call of 5 minutes | The other person hears you all the time |
 
-**With 1.6 pre-release, and on another car or other software, also**
+**On another car or other software, also**
 
 | | Do this | Should happen |
 |---|---|---|
 | 11 | Android Auto and CarPlay without a cable, also after a restart of the head unit | They connect by themselves |
 | 12 | CarPlay: music, pause, next, then Siri and a call | Sound within about a second, and a call without an echo |
 | 13 | MEDIA, TEL and NAV with the phone on the screen | What is playing, the phone app, the navigation app. iDrive's menu does not move behind the picture |
-| 14 | Connection: Wired (USB), Restart, plug in the phone. For an iPhone tap Trust | The phone's picture. Sound comes over Bluetooth, so the phone has to be paired |
+| 14 | Connection: Wired (USB), Restart, plug in the phone. For an iPhone tap Trust | The phone's picture. Android Auto's sound comes over Bluetooth, so that phone has to be paired |
 | 15 | A route, cluster row on Automatic | Arrow, distance and arrival time in the cluster. With Waze on CarPlay also street name and speed limit |
 | 16 | Reverse gear and the parking sensors, with Android Auto on the screen | The camera or the sensor picture shows at once, and Android Auto comes back after it |
 | 17 | Stop in both entries, wait a minute, then Open | The phone stays away until Open |

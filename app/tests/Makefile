@@ -35,6 +35,8 @@ SRC_test_own_video         :=
 SRC_test_media_msgs        :=
 SRC_test_mfl               :=
 SRC_test_carplay_sound     := src/most/client.cpp tests/fake_dsi_client.cpp
+SRC_test_car_calls         := src/most/client.cpp tests/fake_dsi_client.cpp
+SRC_test_car_cameras       := src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_most_client       := src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_most_msg          :=
 SRC_test_most_reassembler  :=
@@ -46,6 +48,10 @@ SRC_test_keyframe_ask      :=
 SRC_test_ptt               :=
 SRC_test_screenshot_png    :=
 SRC_test_screenshot_cmd    := src/screenshot.cpp
+SRC_test_aa_mic            := src/aa_mic.cpp src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
+SRC_test_car_file          :=
+SRC_test_car_gps           := src/car/geoid.cpp src/car/gps.cpp src/most/client.cpp tests/fake_dsi_client.cpp
+SRC_test_car_vehicle       := src/car/vehicle.cpp src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_sdr               := src/sdr_builder.cpp
 SRC_test_bt_addr           := src/sdr_builder.cpp
 SRC_test_session_control   := src/aa_cryptor.cpp src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
@@ -70,12 +76,16 @@ SRC_test_aa_back_home      :=
 SRC_test_phone_front       :=
 SRC_test_cluster_arrows    :=
 SRC_test_keys_back         :=
+SRC_test_usb_sticks        :=
 SRC_test_wheel_songs       :=
 SRC_test_rhmiapp_cp4       :=
 SRC_test_aa_volume_bar     :=
 SRC_test_rebuild_hold      :=
 SRC_test_id4_cluster       :=
 SRC_test_screen_nav        :=
+SRC_test_screen_nav_unit   :=
+SRC_test_log_keep          :=
+SRC_test_cluster_song      :=
 
 # Arguments some tests take (paths relative to app).
 ARGS_test_ccs_decoder := tests/fixtures/controls_2026-10-22_e5.txt
@@ -123,6 +133,12 @@ $(OUT)/test_session_lifecycle.tsan: $(SESSION_DEPS)
 # Frames are not really encrypted in this one, so it can script the phone without a TLS handshake.
 $(OUT)/test_session_bye: CXXFLAGS += -include stub_cryptor.hpp
 $(OUT)/test_bt_pairing: CXXFLAGS += -include stub_cryptor.hpp
+# The pretend sound library is found next to the test.
+$(OUT)/test_aa_mic: $(SESSION_DEPS) stub_cryptor.hpp $(OUT)/a2i/liba2i_client.so
+$(OUT)/test_aa_mic: CXXFLAGS += -include stub_cryptor.hpp -Wl,-rpath,'$$ORIGIN/a2i'
+$(OUT)/test_aa_mic: LDLIBS += -ldl
+$(OUT)/a2i/liba2i_client.so: fake_a2i.c $(ROOT)/src/carplay/cp_a2i.h
+	mkdir -p $(OUT)/a2i && gcc -shared -fPIC -I$(ROOT)/src/carplay -o $@ fake_a2i.c -lm
 
 
 # The read guard of nbt-aad --screenshot, 1 s in its test.

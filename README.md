@@ -2,7 +2,7 @@
 
 Android Auto and Apple CarPlay on the car's own screen, with the iDrive controller, without extra hardware.
 
-**Version 1.6 pre-release, a test build.** Versions 1.0 to 1.4 beta have been tested in a car. **1.5 beta and 1.6 pre-release have only been tested on a PC so far.** What changed:
+**Version 1.7 beta, a test build.** Versions 1.0 to 1.6 have been tested in a car. **What is new in 1.7 has only been tested on a PC so far.** What changed:
 [CHANGELOG.md](CHANGELOG.md). If you try it, [TESTING.md](TESTING.md) says what to look for.
 
 ## Is it for my car?
@@ -10,7 +10,7 @@ Android Auto and Apple CarPlay on the car's own screen, with the iDrive controll
 | | |
 |---|---|
 | Head unit | NBT Evo that still runs **iDrive 4** software |
-| Tested software | `NBTevo_D15252I`, `NBTevo_E15351B`, `NBTevo_E16382A` |
+| Tested software | `NBTevo_D15252I`, `NBTevo_E15351B`, `NBTevo_E16202A`, `NBTevo_E16382A` |
 | Other iDrive 4 software | Untested. If iDrive's internal interface differs, the menu entries do not appear |
 | iDrive 5 or 6 | No. Use [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) |
 | Original NBT | No. Use [nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto) |
@@ -19,7 +19,7 @@ You also need SSH access to the head unit as root. This project does not open it
 
 ## What works
 
-Tested in a car, versions 1.0 to 1.4 beta:
+Tested in a car, versions 1.0 to 1.6:
 
 | | |
 |---|---|
@@ -32,7 +32,22 @@ Tested in a car, versions 1.0 to 1.4 beta:
 | Instrument cluster | directions, arrival time; from Waze on CarPlay also the street name and a speed limit sign |
 | Settings page | speed limit, driver's side, car brand, picture size |
 
-New in 1.5 beta, **tested on a PC only**:
+New in 1.7 beta, **tested on a PC only**:
+
+- The MENU button: once for the phone's start screen, twice for iDrive's menu
+- CarPlay's own sound and calls by cable too, without Bluetooth
+- An Android phone can take over from an iPhone whose Bluetooth is off
+- A setting for the arrival time in the cluster
+- USB Wi-Fi adapters, for cars without a Wi-Fi antenna: wireless Android Auto and CarPlay over an adapter in the car's USB socket. [Which ones](INSTALL.md#usb-wi-fi-adapters)
+- Google Assistant with the car's microphone
+- The car's position and speed for the phones' maps
+- In the cluster: Waze's speed limit from Android Auto, the song's name, the iPhone's recent calls and its call
+- iDrive shows the iPhone as connected while CarPlay has the calls
+- The phone's picture steps aside for side cameras and night vision
+- The menu in ten languages
+- Logs that are still there after a restart
+
+Since 1.5 beta, tested in a car too:
 
 - Settings for day / night, phone to front and the voice button, and two more picture sizes
 - The status line says what the connection is doing
@@ -42,9 +57,9 @@ New in 1.5 beta, **tested on a PC only**:
 
 Known limits:
 
-- By cable, sound and calls stay on Bluetooth
+- Android Auto's sound and calls stay on Bluetooth, by cable too
 - "Day / night: Automatic" may leave the choice to the phone: the values of the car's lights are not known yet
-- The controller stays out of iDrive's menu behind the phone's picture only with the HMI version `3D1507-490-1508J Build 38`, which is in `NBTevo_D15252I`
+- The MENU button for the phone, and a controller that stays out of iDrive's menu behind the phone's picture: only with the HMI version `3D1507-490-1508J Build 38`, which is in `NBTevo_D15252I`
 - The test car has a 6WA instrument cluster. Reports about the 6WB are welcome
 
 ## Install
@@ -83,7 +98,8 @@ The source is open: read it, change it and share it. Two licences apply:
 
 - **Most files**, so also the Android Auto program and the menu entries: PolyForm Noncommercial License 1.0.0. Free for private and other
   noncommercial use. The original's author does not allow selling it, or bundling it with anything sold.
-- **The CarPlay program, the cluster code and the Windows installer**: GNU GPL version 3.
+- **The CarPlay program, the program for USB Wi-Fi adapters, the cluster code and the Windows installer**: GNU GPL version 3. The adapters' drivers and firmware
+  have licences of their own.
 
 [NOTICE.md](NOTICE.md) says which part has which licence. [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) has the licences of the
 libraries.

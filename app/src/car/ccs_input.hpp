@@ -31,6 +31,9 @@ public:
     // Before the client's start(). False: the client has no room for the routes or keys, and the controller stays silent.
     bool attach(most::Client& client, const CcsConfig& cfg, CcsEventCb cb, void* user);
     void wheelSongs(bool on) { wheelSongs_ = on; }   // before attach()
+    // Before attach(): asked first for the wheel's roller and phone button (block 15 Status). True: it takes the message.
+    typedef bool (*WheelTake)(int fkt, uint8_t v, uint32_t now, void* user);
+    void wheelTake(WheelTake take, void* user) { take_ = take; takeUser_ = user; }
 
 private:
     static void controllerTramp(const most::View& m, void* self);
@@ -48,6 +51,8 @@ private:
     bool pttAssistant_;
     WheelSongs songs_;
     bool wheelSongs_;       // send WHEEL_SONG and WHEEL_PHONE events (off: the daemon has not asked for them)
+    WheelTake take_;
+    void* takeUser_;
     CcsEventCb cb_;
     void* user_;
     unsigned statusLogged_;    // CCS35up status messages seen, for the first few log lines

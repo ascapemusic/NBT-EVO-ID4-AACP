@@ -104,19 +104,17 @@ void CarplayLink::serve(int fd) {
             pthread_mutex_unlock(&session_mutex_);
             continue;
         }
-        pthread_mutex_lock(&session_mutex_);
+        pthread_mutex_lock(&session_mutex_);   // held over the callbacks: after giveWay() nothing of CarPlay comes any more
         const bool on = granted_;
-        pthread_mutex_unlock(&session_mutex_);
         if (h[0] == 'A') {
             const bool wanted = n > 0 && data[0] == 1;
             if (sound_ && (on || !wanted)) sound_(wanted, soundUser_);
             else if (wanted) soundAnswer(sound_ ? 1 : 3);   // Android Auto runs: asked again later. No way at all: refused
-            continue;
-        }
-        if (!on || (n == 0 && h[0] != 'X')) continue;
-        if (h[0] == 'P') cb_.config(&data[0], n, cb_.user);
+        } else if (!on || (n == 0 && h[0] != 'X')) {
+        } else if (h[0] == 'P') cb_.config(&data[0], n, cb_.user);
         else if (h[0] == 'V') cb_.picture(data, n, cb_.user);
         else if (h[0] == 'X') cb_.leave(cb_.user);
+        pthread_mutex_unlock(&session_mutex_);
     }
 }
 
@@ -136,6 +134,15 @@ void CarplayLink::end() {
 void CarplayLink::service() {
     if (pthread_mutex_trylock(&session_mutex_) != 0) return;   // it is starting or ending right now
     if (wanted_ && !granted_) begin();
+    pthread_mutex_unlock(&session_mutex_);
+}
+
+void CarplayLink::giveWay() {
+    pthread_mutex_lock(&session_mutex_);
+    if (granted_) {
+        send('D', NULL, 0);
+        end();
+    }
     pthread_mutex_unlock(&session_mutex_);
 }
 

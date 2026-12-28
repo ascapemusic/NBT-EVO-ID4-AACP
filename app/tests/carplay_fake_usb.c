@@ -320,8 +320,8 @@ usbd_interface_descriptor_t* usbd_interface_descriptor(struct usbd_device* d, _U
 usbd_descriptors_t* usbd_parse_descriptors(struct usbd_device* d, struct usbd_desc_node* root, _Uint8t type, int k, struct usbd_desc_node** n)
 {
     static usbd_descriptors_t dev = {.raw = {18, 1}}, mac = {.raw = {13, 0x24, 0x0f, 7}}, other = {.raw = {5, 0x24, 0}};
-    static usbd_descriptors_t e[4] = {{.raw = {7, 5, 0x85, 2}}, {.raw = {7, 5, 0x04, 2}}, {.raw = {7, 5, 0x87, 2}}, {.raw = {7, 5, 0x06, 2}}},
-                              irq = {.raw = {7, 5, 0x86, 3}};
+    static usbd_descriptors_t e[4] = {{.raw = {7, 5, 0x85, 2, 0, 2}}, {.raw = {7, 5, 0x04, 2, 0, 2}}, {.raw = {7, 5, 0x87, 2, 0, 2}}, {.raw = {7, 5, 0x06, 2, 0, 2}}},
+                              irq = {.raw = {7, 5, 0x86, 3, 64, 0}};
     const unsigned at = (unsigned)(uintptr_t)root;
     (void)d;
     (void)n;

@@ -115,7 +115,7 @@ extern "C" int sss_write(void*, const char* b, unsigned n) {
         else if (getenv("FAKE_IPHONE") && meth == "BSS_GAP_LocalNameGet") out = "name='BMW 12345' " + e;
         else if (getenv("FAKE_IPHONE") && meth == "BSS_GAP_DeviceListGet")
             out = "name_list={ 'S22, Ultra', 'iPhone' } address_list={ '02:AB:CD:00:04:10', '02:AB:CD:00:05:A8' } class_of_device_list={ 1, 2 } "
-                  "connection_list={ BSS_GAP_CONNECTION_NOT_IN_RANGE, BSS_GAP_CONNECTION_SERVICE_CONNECTED } " + e;
+                  "connection_list={ BSS_GAP_CONNECTION_NOT_IN_RANGE, " + std::string(access((std::string(getenv("FAKE_LOG")) + ".away").c_str(), F_OK) == 0 ? "BSS_GAP_CONNECTION_NOT_IN_RANGE" : "BSS_GAP_CONNECTION_SERVICE_CONNECTED") + " } " + e;
         else if (getenv("FAKE_IPHONE") && meth == "BSS_GAP_ServiceListGet")
             out = *getenv("FAKE_IPHONE") == 'a' ? par + " service_list={ 'A2DP_SOURCE', '00000000-DECA-FADE-DECA-DEAFDECACAFE', 'DID' } " + e
                 : par + " service_list={ 'MAP_ACCESS_SERVER', 'IAP', 'A2DP_SOURCE', 'HFPGW' } connection_state_list={ BSS_GAP_DISCONNECTED, " +

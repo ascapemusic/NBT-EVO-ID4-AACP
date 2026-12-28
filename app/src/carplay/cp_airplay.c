@@ -490,8 +490,7 @@ static void format(struct bp* list, int type, const char* audio_type, unsigned l
 #include "cp_brand_icons.h"
 
 /* The car brand (iDrive menu "Car brand", aa_entry_plugin.cpp): car.brand in the package folder, "bmw",
- * "mini" or "rr"; none = Automatic (the default): the maker from the car's VIN (cp_vin.c,
- * car.brand.vin), BMW while it has never been read. It is the first word of the name the iPhone shows (car_name()) and
+ * "mini" or "rr"; none = BMW. It is the name the iPhone shows when there is no other (car_name()) and
  * picks the Home icon's picture and the label under it. Decided once per run (one run = one session) by car_name(),
  * from main() before any thread, so a new choice shows from the next connection. */
 static const struct {
@@ -503,7 +502,7 @@ static const struct {
     {"Rolls-Royce", PKG_FOLDER "carplay-icon-rr.png"},
 };
 
-/* the brand chosen in iDrive: 0 BMW, 1 MINI, 2 Rolls-Royce, -1 none (Automatic) */
+/* the brand chosen in iDrive: 0 BMW, 1 MINI, 2 Rolls-Royce, -1 none */
 static int brand_chosen(void)
 {
     char b[8];
@@ -524,12 +523,10 @@ static unsigned car_brand(void)
 }
 
 /* What the iPhone calls this car: its CarPlay list (Settings > General > CarPlay) and "Use CarPlay with ...?" (iAP2
- * identification Name, AirPlay /info name; before, a MINI was listed as "BMW NBT"). --name, else the first line
- * of carplay.name in the package folder (1 to 48 bytes of text, UTF-8), else as factory CarPlay and the car's own
- * Bluetooth name: the car brand and the VIN's last five characters, "MINI 12345" (brand: BMW, MINI
- * or Rolls-Royce from the iDrive menu; VIN: cp_vin.c), else the brand alone. "BMW NBT" for every car up to 1.4.
+ * identification Name, AirPlay /info name). --name (nbt_carplay_id4.c: the car's own Bluetooth name), else the first line
+ * of carplay.name in the package folder (1 to 48 bytes of text, UTF-8), else the car brand.
  * Decided at the first call, from main() before any thread (one run = one session, so a new choice shows from the next
- * connection, as the brand's icon), and logged then, without the VIN's characters (the logs are kept and shared). */
+ * connection, as the brand's icon), and logged then. */
 
 /* 1 = s holds 1 to 48 bytes of well-formed UTF-8 (no overlongs, surrogates or above U+10FFFF), without NUL, other
  * control characters or DEL: a name the iAP2 identification and the AirPlay plist carry as it is. A Windows file saved
@@ -571,28 +568,16 @@ static int name_ok(const char* s, unsigned n)
     return 1;
 }
 
-/* the brand: chosen in iDrive, else (Automatic) the maker from the VIN; vin_asked: car_vin5() has been called already */
-static void decide_brand(int vin_asked)
+static void decide_brand(void)
 {
-    static const char* const how[] = {"set in iDrive", "from the car's VIN (Automatic)",
-                                      "BMW: the car's VIN not read yet (Automatic)"};
-    int h = 0;
-    g_brand = brand_chosen();
-    if (g_brand < 0) {
-        char vin5[6];
-        if (!vin_asked && car_vin_brand() < 0)   /* only when boot.sh's --read-vin has never had an answer */
-            (void)car_vin5(vin5);
-        g_brand = car_vin_brand();
-        h = g_brand < 0 ? 2 : 1;
-        if (g_brand < 0)
-            g_brand = 0;
-    }
-    say("nbt_carplay: car brand %s, %s", BRANDS[g_brand].label, how[h]);
+    const int chosen = brand_chosen();
+    g_brand = chosen < 0 ? 0 : chosen;
+    say("nbt_carplay: car brand %s%s", BRANDS[g_brand].label, chosen < 0 ? "" : ", set in iDrive");
 }
 
 const char* car_name(void)
 {
-    static char file[64], made[40];
+    static char file[64];
     static const char* name;
     if (name)
         return name;
@@ -622,23 +607,10 @@ const char* car_name(void)
                 say("nbt_carplay: %scarplay.name ignored, its first line is not 1 to 48 bytes of UTF-8 text", PKG_FOLDER);
         }
     }
-    if (name) {
-        decide_brand(0);
-        say("nbt_carplay: the iPhone calls this car \"%s\"", name);
-        return name;
-    }
-    {
-        char vin5[6];
-        const int got = !car_vin5(vin5);
-        decide_brand(1);
+    decide_brand();
+    if (!name)
         name = BRANDS[g_brand].label;
-        if (got) {
-            say("nbt_carplay: the iPhone calls this car \"%s\" and the VIN's last five characters", name);
-            snprintf(made, sizeof(made), "%s %s", name, vin5);
-            name = made;
-        } else
-            say("nbt_carplay: the iPhone calls this car \"%s\"", name);
-    }
+    say("nbt_carplay: the iPhone calls this car \"%s\"", log_name(name));
     return name;
 }
 
@@ -676,9 +648,8 @@ static struct bp* info_plist(void)
         latency(list, 100, 0);
         latency(list, 100, "default");
         latency(list, 100, "media");
-        /* without telephony iOS offers no CarPlay audio at all (--no-telephony); --calls
-         * format-only / latency-only (test 2026-12-09) announce only half of it */
-        if (g_opt.telephony && g_opt.calls != CALLS_FORMAT_ONLY)
+        /* without telephony iOS offers no CarPlay audio at all */
+        if (g_opt.telephony)
             latency(list, 100, "telephony");
         latency(list, 100, "speechRecognition");
         latency(list, 100, "alert");
@@ -692,7 +663,7 @@ static struct bp* info_plist(void)
         format(list, 100, "default", assistant, mic);
         format(list, 100, "alert", navigation, 0);
         format(list, 100, "media", F_MEDIA, 0);
-        if (g_opt.telephony && g_opt.calls != CALLS_LATENCY_ONLY)
+        if (g_opt.telephony)
             format(list, 100, "telephony", w ? F_W_PHONE : F_PHONE, mic);
         format(list, 100, "speechRecognition", assistant, mic);
         format(list, 101, "default", navigation, 0);
@@ -1250,7 +1221,6 @@ static void send_simple(const char* type, struct bp* params)
 }
 
 /* nbt_knob: the car's own Bluetooth phone has a call (connection 090 / 093 in the car's sound table) */
-#define CAR_CALL CP_RAM "call"   /* never there on iDrive 4: no CarPlay sound of our own, calls go over Bluetooth */
 
 /* the iPhone's last modesChanged: in a phone call (appState 2) */
 static volatile int g_in_call;
@@ -1519,21 +1489,6 @@ static void setup_session(struct session* s, const struct bp* d, struct response
     plist_answer(a, answer);
 }
 
-/* The iPhone asks for a call over CarPlay. With the same call on the car's own Bluetooth phone the car mutes CarPlay and
- * keeps the microphone. Calls dialled, or answered on the steering wheel, go to the car's phone by themselves and never
- * get here; answered on the iPhone they do (18 Pro, iOS 27.3, 2026-12-16). Turning the stream down, or claiming the
- * main sound (changeModes), left such a call silent both ways. So the car's phone link is closed once (cp_btaddr.c): iOS
- * plays the call over CarPlay and moves it to the car's phone when the car has connected the link again. */
-static void call_stream(void)
-{
-    if (access(CAR_CALL, F_OK)) {
-        say("airplay: call over CarPlay (the car's phone has no call)");
-        return;
-    }
-    say("airplay: call over CarPlay, the car's Bluetooth phone has it too: its link is closed once");
-    bt_call_begin(2500);
-}
-
 static void setup_streams(struct session* s, const struct bp* list, struct response* a)
 {
     struct bp *answer = bp_dict(), *streams = bp_set(answer, "streams", bp_array());
@@ -1565,27 +1520,6 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
             unsigned short dp = 0, cport = 0;
             const char* audio_type = bp_text(st, "audioType");
             const unsigned long long fmt = (unsigned long long)bp_num_or(st, "audioFormat", 0);
-            /* --calls refuse / refuse-error (test 2026-12-09): turn the call stream down, in the hope that iOS
-             * then takes the call to the car's Bluetooth phone, as it does with dialled calls once Bluetooth was
-             * picked. refuse: an answer without the stream; refuse-error: the whole SETUP fails (500) */
-            /* refuse-cellular: only phone-network calls (they carry vocoderInfo; iOS then takes them to the car's
-             * Bluetooth phone, Mini 2026-12-09). App calls (WhatsApp: no vocoderInfo) are taken: refused, iOS asked
-             * three times and WhatsApp hung up */
-            if (audio_type && !strcmp(audio_type, "telephony") &&
-                (g_opt.calls == CALLS_REFUSE || g_opt.calls == CALLS_REFUSE_ERROR ||
-                 (g_opt.calls == CALLS_REFUSE_CELLULAR && bp_get(st, "vocoderInfo")))) {
-                say("airplay: call stream refused (--calls %s)", g_opt.calls == CALLS_REFUSE ? "refuse"
-                                                               : g_opt.calls == CALLS_REFUSE_ERROR ? "refuse-error"
-                                                                                                    : "refuse-cellular");
-                if (g_opt.calls == CALLS_REFUSE_ERROR) {
-                    bp_free(answer);
-                    a->status = 500;
-                    return;
-                }
-                continue;
-            }
-            if (audio_type && !strcmp(audio_type, "telephony") && g_opt.calls == CALLS_FULL && !g_opt.link_port)
-                call_stream();
             if (!g_opt.audio ||
                 audio_stream_open((int)type, audio_type ? audio_type : "default", fmt, connection, key, &dp, &cport))
                 continue;
@@ -1652,27 +1586,14 @@ static void teardown(struct session* s, const struct bp* d)
 /* ---- the screen given back to the car (the BMW icon) ----
  * modesChanged lists who owns each resource: resourceID 1 the screen, entity 1 the iPhone, 2 the car (car 2026-12-09:
  * the session starts with the screen at 2, the iPhone takes it at once). When the iPhone gives the screen back after it
- * had it (the BMW icon on CarPlay's home screen), the iDrive plugin is asked to go to the main menu, the way Android
- * Auto's "exit" does (aa_video_capture.cpp: the deadline, CLOCK_MONOTONIC ms, in nbt-aa-exit-to-idrive). Once the
- * driver has left the page (nbt-aa-hidden) and opened CarPlay again, the screen is asked back (requestUI). */
-#define EXIT_REQUEST CP_RAM "exit"
-#define PICTURE_HIDDEN CP_RAM "hidden"
-
+ * had it (the BMW icon on CarPlay's home screen), nbt-aad gives it to iDrive (LINK_EXIT). Once the driver has opened CarPlay
+ * again, the screen is asked back (requestUI). */
 static long long g_given_back_at, g_asked_back_at;
 
 static void exit_to_idrive(const char* why)
 {
-    char text[32];
-    const int n = snprintf(text, sizeof(text), "%lld\n", ms_now() + 4000);
-    if (g_opt.link_port) {
-        say("home: %s: iDrive gets the screen", why);
-        link_send(LINK_EXIT, 0, 0);
-        return;
-    }
-    if (file_write(EXIT_REQUEST, text, (unsigned)n))
-        say("home: %s, but %s could not be written", why, EXIT_REQUEST);
-    else
-        say("home: %s: iDrive asked to go to the main menu", why);
+    say("home: %s: iDrive gets the screen", why);
+    link_send(LINK_EXIT, 0, 0);
 }
 
 static void screen_owner(int owner)
@@ -1698,7 +1619,7 @@ void airplay_home_poll(void)
 {
     int ask = 0;
     const long long now = ms_now();
-    const int hidden = g_opt.link_port ? link_hidden() : access(PICTURE_HIDDEN, F_OK) == 0;
+    const int hidden = link_hidden();
     pthread_mutex_lock(&g_home_m);
     if (g_given_back && g_screen_owner == 2) {
         if (hidden)
@@ -1794,10 +1715,6 @@ static void handle_command(struct session* s, const struct bp* body)
         /* the BMW icon on CarPlay's home screen (car 2026-12-09: a tap sent requestUI with empty params; the iPhone
          * kept the screen, modesChanged did not change). It keeps streaming, so opening CarPlay again shows it at once */
         exit_to_idrive("BMW icon tapped (requestUI)");
-    } else if (!strcmp(type, "disableBluetooth") && params) {
-        /* at every session start, with the iPhone's own Bluetooth address: factory CarPlay drops the phone's
-         * Bluetooth. Only its Bluetooth audio goes (nbt_btaudio, cp_btaddr.c); calls stay on the car's hands-free */
-        bt_audio_drop(bp_text(params, "deviceID"));
     } else if (!strcmp(type, "requestViewArea") && params) {
         struct bp* p = bp_dict();
         bp_set(p, "uuid", bp_str(MAIN_UUID));

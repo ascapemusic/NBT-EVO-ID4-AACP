@@ -8,7 +8,7 @@ The build runs in **Git Bash on Windows**.
 - **QNX SDP 6.5** for Windows in `C:\QNX650` (another place: set `QNX650`), under your own licence. Its ARM compiler and headers are
   enough; the ARM target libraries are not needed
 - **Libraries from your own head unit**, see 2
-- For CarPlay: the sources of five open libraries, see 3
+- For CarPlay: the sources of five open libraries, see 3. `nbt-wifi` uses two of them, Mbed TLS and lwIP
 
 ## 2. Libraries from your head unit
 
@@ -18,7 +18,7 @@ files into one folder, for example `id4-local/unit-libs` (Git ignores `id4-local
 | File | Needed for |
 |---|---|
 | `libc.so.3`, `libsocket.so.3`, `libstdc++.so.6` | everything |
-| `libm.so.2`, `libusbdi.so.2` | `nbt-aad`, `nbt-carplay` |
+| `libm.so.2`, `libusbdi.so.2` | `nbt-aad`, `nbt-carplay`, `nbt-wifi` |
 | `libscreen.so.1`, `libssl.so.2`, `libcrypto.so.2` | `nbt-aad` |
 | `libAppFramework.A.so`, `libCoreFramework.A.so` | menu entries |
 
@@ -34,7 +34,7 @@ Download and unpack the official releases:
 |---|---|
 | [Mbed TLS 3.6.7](https://github.com/Mbed-TLS/mbedtls/releases/tag/v3.6.7) | encryption |
 | [Monocypher 4.0.2](https://github.com/LoupVaillant/Monocypher/tree/4.0.2) | encryption |
-| [lwIP 2.2.1](https://github.com/lwip-tcpip/lwip/tree/STABLE-2_2_1_RELEASE) | the network over the USB cable |
+| [lwIP 2.2.1](https://github.com/lwip-tcpip/lwip/tree/STABLE-2_2_1_RELEASE) | the network over the USB cable, and on a USB Wi-Fi adapter |
 | [Opus 1.5.2](https://github.com/xiph/opus/tree/v1.5.2) | Siri, directions and calls |
 | [FAAD2 2.11.2](https://github.com/FreewareAdvancedAudio/faad2/tree/2.11.2) | music |
 
@@ -46,7 +46,7 @@ python app/tools/nosdk/prepare_carplay_deps.py PATH/mbedtls-3.6.7 PATH/monocyphe
 ```
 
 This copies the sources and makes two small changes to Mbed TLS (empty names and old time formats in certificates), and switches off
-its processor-specific code. The other libraries stay as they are. `nbt-carplay` in the releases 1.5 beta and 1.6 pre-release was built from exactly these versions.
+its processor-specific code. The other libraries stay as they are. `nbt-carplay` in the releases 1.5 beta, 1.6 and 1.7 beta was built from exactly these versions.
 
 ## 4. Build
 
@@ -57,7 +57,10 @@ cd app
 sh tools/nosdk/build-daemon.sh ../out/daemon       # nbt-aad
 sh tools/nosdk/build-carplay.sh ../out/carplay     # nbt-carplay
 sh tools/nosdk/build-id4-menu.sh ../out/menu       # NbtAad4 and NbtCarPlay4
+sh tools/nosdk/build-wifi.sh ../out/wifi           # nbt-wifi, for USB Wi-Fi adapters
 ```
+
+`JOBS=8` in front of the last line compiles more files at a time. The adapters' [firmware](app/firmware/README.md) is in the repository.
 
 `out` is ignored by Git. To make the Windows installer and the zip for an installation by hand from it: [installer/README.md](installer/README.md). The programs are covered by the licences in [NOTICE.md](NOTICE.md).
 
@@ -77,6 +80,8 @@ bash app/tests/test_id4_bt_run.sh
 CPDEPS="$PWD/id4-local/carplay-deps" bash app/tests/test_carplay_host.sh
 ```
 
-Needed: `g++`, `make`, Python 3 with `cryptography`, and the OpenSSL 3 libraries. The CarPlay test takes about three minutes.
+Needed: `g++`, `make`, Python 3 with `cryptography`, and the OpenSSL 3 libraries. The CarPlay test has nine parts and takes about eight minutes; the parts `wifi` and `stick` are for USB Wi-Fi adapters, with a pretend adapter and phone, and need
+root of a network of their own (`unshare -Urn`). Two copies of the whole suite at the same time get in
+each other's way: `run_all_alone.sh` gives one its own network and `/tmp`.
 
 The Windows installer has its own tests: `python installer/tests/test_installer.py`.

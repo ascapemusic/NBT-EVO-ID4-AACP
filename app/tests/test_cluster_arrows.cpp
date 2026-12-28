@@ -1,4 +1,6 @@
-// PC test of cluster_arrows.hpp (from valinet/nbt-aacp, with our four displays): the maneuver arrows of the cluster and the HUD stay inside their display's box.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 ghreyy59 and others (NOTICE.md)
+// PC test of cluster_arrows.hpp, on four displays: the maneuver arrows of the cluster and the HUD stay inside their display's box.
 //   - what went wrong before, each seen in the car (photo 2026-12-13/14): a roundabout exit straight ahead ran
 //     its head past the top of the 6WB's plane (a "fork" was left), sharp turns ran out at the bottom, a right turn ended
 //     on the distance bar, and an exit back towards the car lay on the way in;

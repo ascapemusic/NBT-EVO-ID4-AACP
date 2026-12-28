@@ -21,7 +21,7 @@ Nothing of BMW's is changed. Everything goes into two new folders in iDrive's wr
 1. Download the installer from the **Releases** page. Compare its SHA-256 with the one on that page:
 
    ```powershell
-   Get-FileHash .\NBT-Evo-ID4-Installer-1.6-pre-release.exe
+   Get-FileHash .\NBT-Evo-ID4-Installer-1.7-beta.exe
    ```
 
 2. Start it. It is not signed, so Windows warns you: *More info*, then *Run anyway*.
@@ -40,7 +40,7 @@ An update works the same way. Your settings in the car are kept.
 
 For people who are at home on a command line. There are two sources for the files:
 
-- **The zip from the Releases page**, `NBT-Evo-ID4-1.6-pre-release-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
+- **The zip from the Releases page**, `NBT-Evo-ID4-1.7-beta-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
   in the zip.
 - **Your own build.** First [build the programs](BUILDING.md); they are then in `out`. The easiest way from there is to run the
   [installer from its source](installer/README.md). Without it, follow the steps below.
@@ -76,11 +76,17 @@ CarPlay, in addition. It needs Android Auto's folder too, because both share the
 
 Every file is read back and compared.
 
+For a [USB Wi-Fi adapter](#usb-wi-fi-adapters), in addition:
+
+```sh
+./menu.sh install-wifi ../../../out/wifi/nbt-wifi ../../firmware/wifi
+```
+
 **3. Restart** the head unit the way you normally do. iDrive reads new menu entries only when it starts.
 
 ## First use
 
-1. Pair the phone with the car over Bluetooth, as usual. This is needed for the cable too: sound and calls go over it there.
+1. Pair the phone with the car over Bluetooth, as usual. Android Auto needs this for the cable too: its sound and calls go over Bluetooth.
 2. Open **Multimedia** and choose **Android Auto** or **Apple CarPlay**, then **Open**.
 3. Without a cable: turn on Wi-Fi on the phone. With a cable: set **Connection** to *Wired (USB)*, press **Restart**, then plug the phone in.
 4. On an iPhone, tap *Trust* and *Use CarPlay* when it asks.
@@ -92,17 +98,43 @@ Every file is read back and compared.
 | Open | Brings the phone to the screen |
 | Restart / Stop | Only for this entry; the other one keeps running |
 | Start with the car | Starts by itself after iDrive |
-| Connection | Wireless or Wired (USB). Counts from the next Restart of this entry |
-| Sound and calls | Apple CarPlay only: over CarPlay itself, or over the car's Bluetooth. By cable it is always Bluetooth |
+| Connection | Wireless, Wired (USB) or [Wi-Fi adapter (USB)](#usb-wi-fi-adapters). Counts from the next Restart of this entry |
+| Sound and calls | Apple CarPlay only: over CarPlay itself, or over the car's Bluetooth. Counts from the next Restart, with and without a cable |
 | Cluster | Directions in the instrument cluster: Off, Automatic, 6WA or 6WB |
-| MEDIA, TEL, NAV keys | They work the phone while it is on the screen, or always iDrive |
+| MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu |
 | Settings | One page for both entries, see below |
 | Reboot head unit | Press twice. Refused while a gear is engaged |
 
-**Settings:** day or night look, whether a phone that connects takes the screen, who gets the held voice button, speed limit sign in the
-cluster, driver's side, car brand (the icon on CarPlay's home screen) and the picture size of Android Auto. Some count only after Restart.
+**Settings:** day or night look, whether a phone that connects takes the screen, who gets the held voice button, speed limit sign, arrival time and song in the
+cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen) and the picture size of Android Auto. Some count only after Restart.
 
 While it runs, the car's hotspot has settings of its own. Stop gives the car its settings back.
+
+## USB Wi-Fi adapters
+
+For cars whose Wi-Fi antenna is missing or weak: a USB Wi-Fi adapter in the car's USB socket takes the place of the car's hotspot. **New, and not tried in an iDrive 4 car yet.**
+
+1. Pair the phone with the car over Bluetooth, as usual. The Bluetooth stays the car's own.
+2. Plug the adapter into the car's USB socket. Every USB socket of the head unit is looked at, also behind a hub (a hub was not tried; it has to give enough power).
+3. In **Android Auto** or **Apple CarPlay** set **Connection** to *Wi-Fi adapter (USB)* and press **Restart**. Each entry has its own setting; they can both use the adapter.
+4. The status line says *Waiting for the Wi-Fi adapter* until its network is up, about 10 seconds after plugging it in. Then the phone connects as it does over the car's hotspot.
+
+**Which adapters.** The chip counts, not the name on the box, and the same name is often sold with different chips:
+
+| | Chips | Examples |
+|---|---|---|
+| Ran on the original NBT with the same drivers | RTL8821AU, RTL8812BU, RTL8188EUS | TP-Link Archer T2U Nano, Archer T3U; TL-WN725N (2.4 GHz only) |
+| Known to the program, not tried | RTL8811AU, RTL8811CU / 8821CU, RTL8812AU, RTL8814AU, RTL8812CU / 8822CU, MT7610U, MT7612U | many others with Wi-Fi 4 or 5 |
+| Need firmware files that are not included | Wi-Fi 6 and 7: RTL8851BU, RTL8832 / 8852 AU, BU and CU, MT7921U, MT7925U | [how to add them](app/firmware/README.md) |
+| Do not work | Everything else, for example RTL8192 and Broadcom | |
+
+- Take one with **5 GHz**. An adapter with 2.4 GHz only shares its band with Bluetooth, and the picture may stutter.
+- **Adapters with Wi-Fi and Bluetooth in one may not work**: the head unit's USB may take only one half of them. This project does not change BMW's USB program for it.
+- Some adapters first show themselves as a CD with a Windows driver. The program ejects it, and the adapter comes back as itself.
+- One phone at a time is on the adapter's network. The network's name is *NBT Wi-Fi* and four characters; the phones get its password over Bluetooth by themselves.
+- If the head unit's data disk has too little room, the installer leaves the adapter's files out (about 5 MB) and says so. The menu row then has only two choices.
+- The country for the radio rules is Germany (`DE`). For another one, or another channel, put a file `wifi.conf` in the folder `NbtAad4` on the head unit, with
+  lines such as `country=US` and `channel=36` (36, or 1 to 13).
 
 ## Uninstall
 
@@ -116,6 +148,8 @@ ENTRY=carplay ./menu.sh remove
 ./menu.sh remove
 ```
 
+The files for USB Wi-Fi adapters go with the last line; alone they go with `./menu.sh remove-wifi`.
+
 `remove-aa` refuses as long as the car's own hotspot settings are not back. In that case do not go on with `remove`: restart the head unit and
 try again.
 
@@ -125,14 +159,17 @@ try again.
 |---|---|
 | The installer finds no head unit | Cable, ignition and IP address. Is SSH open? |
 | "The head unit did not accept the password" | The root password is not right |
+| "The head unit's data disk (/fs/sda1) is full", or "No space left on device" | The trips that the navigation records can fill it: `trails.sqlite` and `trips.sqlite` in `/fs/sda1/opt/nav`. Please ask before you delete anything there |
 | No menu entry after the restart | Save the logs, then install again: an entry that failed to start switches itself off, and installing gives it a new try. On software nobody has tried, the entries may not appear at all |
 | The phone does not connect | Restart in the menu entry. If that does not help, delete the phone in the car and the car on the phone, and pair again |
-| By cable: no sound | The phone also has to be connected by Bluetooth |
+| "Waiting for the Wi-Fi adapter" does not go away | Pull the adapter out, wait 5 seconds and plug it in again. If that does not help, save the logs: `nbt-aad-id4-wifi.log` says whether the adapter is known and what it lacks |
+| By cable: no sound | Android Auto: the phone also has to be connected by Bluetooth. CarPlay: set "Sound and calls" to Bluetooth, press Restart and connect the iPhone by Bluetooth |
 | "Not removed: the car's own hotspot settings could not be put back" | Restart the head unit, then uninstall again |
 
 ### Save the logs
 
-**Before you restart the head unit**: most of them are gone after it.
+Best **before you restart the head unit**. The logs of `nbt-aad`, `nbt-carplay` and their helpers are also kept in the folder `NbtAad4/logs`: `now`, and `1` and `2` for
+the two starts before. They are plain copies: the programs write no passwords, positions or street names into them, but there can be Bluetooth addresses. A file `logs.off` in `NbtAad4` switches that off.
 
 **With the installer:** press **Save logs**. It takes out passwords, addresses and the VIN as far as it knows them.
 
@@ -142,8 +179,8 @@ try again.
 ./menu.sh status
 ./menu.sh log
 ENTRY=carplay ./menu.sh log
-for f in nbt-aad nbt-aad-id4-cp; do ssh -S $SOCK -O proxy $HOST "cat /net/hu-omap/dev/shmem/$f.log" </dev/null > $f.log; done
+for f in nbt-aad nbt-aad-id4-cp nbt-aad-id4-bt nbt-aad-id4-wifi; do ssh -S $SOCK -O proxy $HOST "cat /net/hu-omap/dev/shmem/$f.log" </dev/null > $f.log; done
 ```
 
-**Look through a log before you post it.** Take out names, addresses and the car's VIN. Never post `ap.bak`, `ap.key`, `*-ap.cfg`, `*-ap.bak` or `*-cp.cfg`: they
-hold the hotspot's password. How to report a problem: [CONTRIBUTING.md](CONTRIBUTING.md).
+**Look through a log before you post it.** Take out names, addresses and the car's VIN. Never post `ap.bak`, `ap.key`, `*-ap.cfg`, `*-ap.bak`, `*-cp.cfg`, `*-stick.cfg`, `nbt-wifi-ap`,
+`wifi.conf` or `wifi.psk`: they hold the password of the hotspot or of the Wi-Fi adapter's network. How to report a problem: [CONTRIBUTING.md](CONTRIBUTING.md).

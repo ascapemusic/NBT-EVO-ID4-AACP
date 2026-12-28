@@ -31,7 +31,7 @@ struct usbd_urb;
 typedef struct { _Uint8t bLength, bDescriptorType; } usbd_configuration_descriptor_t;
 typedef struct { _Uint8t bLength, bDescriptorType, bInterfaceNumber, bAlternateSetting, bNumEndpoints, bInterfaceClass,
                  bInterfaceSubClass, bInterfaceProtocol, iInterface; } usbd_interface_descriptor_t;
-typedef struct { _Uint8t bLength, bDescriptorType, bEndpointAddress, bmAttributes; } usbd_endpoint_descriptor_t;
+typedef struct { _Uint8t bLength, bDescriptorType, bEndpointAddress, bmAttributes; _Uint16t wMaxPacketSize; } usbd_endpoint_descriptor_t;
 typedef union { usbd_endpoint_descriptor_t endpoint; _Uint8t raw[16]; } usbd_descriptors_t;
 typedef struct { _Uint32t vendor, device, dclass, subclass, protocol; } usbd_device_ident_t;
 typedef struct { _Uint8t path, devno; _Uint16t generation; usbd_device_ident_t ident; _Uint32t config, iface, alternate; } usbd_device_instance_t;

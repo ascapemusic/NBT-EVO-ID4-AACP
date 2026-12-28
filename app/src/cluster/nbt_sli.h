@@ -1,4 +1,3 @@
-/* Taken from valinet/nbt-aacp, branch test/next (2026-12-20); only the two file names can be set from outside. */
 /* SPDX-License-Identifier: GPL-3.0-only OR MIT
  * Copyright (C) 2026 Rainer Tok
  *

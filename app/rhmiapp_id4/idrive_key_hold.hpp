@@ -29,6 +29,7 @@
 #include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include "../src/keys_back.hpp"   // MenuTwice
 
 namespace keyhold {
 namespace {   // both entries are loaded into one program: each its own copy
@@ -36,7 +37,7 @@ namespace {   // both entries are loaded into one program: each its own copy
 const unsigned kHoldMs = 1500;
 const unsigned kPostSlot = 7, kDisposeSlot = 7;
 enum { kBefore = 2, kCopied = 32, kMaxQueues = 16 };   // table words in front of and behind its start
-enum Key { kBack = 2, kOption = 3, kMedia = 4, kCom = 5, kMap = 6, kNav = 7, kPush = 8, kUp = 9, kRight = 12, kCom2 = 15 };
+enum Key { kMenu = 1, kBack = 2, kOption = 3, kMedia = 4, kCom = 5, kMap = 6, kNav = 7, kPush = 8, kUp = 9, kRight = 12, kCom2 = 15 };
 
 typedef void* (*PostFn)(void* queue, void* event);
 typedef void (*DisposeFn)(void* event);
@@ -75,8 +76,9 @@ unsigned g_count = 0;
 const Layout* g_layout = NULL;
 PostFn g_post = NULL;
 volatile uint32_t g_until = 0;       // monotonic ms, 0 = not held
-volatile bool g_toPhone = false;     // MEDIA, COM, NAV and MAP are the phone's too
-volatile uint32_t g_navUntil = 0;    // the same for NAV alone, on iDrive's own screens: it brings the phone back there
+volatile bool g_toPhone = false;     // MEDIA, COM, NAV and MAP are the phone's too, and MENU unless pressed twice (keys_back.hpp)
+nbt::MenuTwice g_menu;               // iDrive's key thread only
+volatile uint32_t g_navUntil = 0;    // the same for NAV (and MENU) alone, on iDrive's own screens: it brings the phone back there
 volatile uint32_t g_heldKeys = 0;    // a press of these was held back: so is the release
 volatile unsigned g_dropped = 0;
 
@@ -100,7 +102,12 @@ inline bool drop(uintptr_t from, const uint8_t* event) {
     if (key > 31) return false;
     const uint32_t bit = 1u << key;
     const bool held = (g_heldKeys & bit) != 0;       // these three run on one thread of iDrive's
-    if (!event[20]) { g_heldKeys &= ~bit; return held; }
+    if (!event[20]) { g_heldKeys &= ~bit; if (key == kMenu) g_menu.release(); return held; }
+    if (key == kMenu) {
+        if (!held && g_menu.press(ms(), nbt::MenuTwice::kHoldTwiceMs, g_toPhone && (holding() || holdingNav()))) { g_heldKeys |= bit; return true; }
+        return held;
+    }
+    g_menu.other();
     if (!held && ((holding() && ours(key)) || (key == kNav && holdingNav()))) { g_heldKeys |= bit; return true; }
     return held;                                     // a repeat goes the way of the first press
 }

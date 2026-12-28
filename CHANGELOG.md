@@ -2,13 +2,51 @@
 
 | Version | State |
 |---|---|
-| 1.6 pre-release | A test build. Tested on a PC, not in a car yet |
-| 1.5 beta | Tested on a PC, not in a car yet |
-| 1.0 to 1.4 beta | Tested in a car |
+| 1.7 beta | A test build. Tested on a PC, not in a car yet |
+| 1.6 pre-release | Tested in a car |
+| 1.0 to 1.5 beta | Tested in a car |
+
+## 1.7 beta
+
+New:
+
+- The MENU button while a phone's picture is on the screen: once opens the phone's start screen, twice within 0.7 seconds opens iDrive's
+  menu. On iDrive's own screens, after you left the phone's picture, once brings the phone back. Only with the HMI version the
+  controller hold knows. The row "MENU, MEDIA, TEL, NAV" gives
+  all four back to iDrive
+- CarPlay by cable has its own sound and calls, with the microphone. The iPhone need not be on the car's Bluetooth. The row "Sound and calls"
+  now counts for the cable too. If the car refuses the sound three times, it goes back to Bluetooth until CarPlay's Restart
+- An Android phone gets in while CarPlay runs and the iPhone's Bluetooth is off. An iPhone that is still on Bluetooth keeps its place
+- Settings: "Arrival time: On / Off" for the instrument cluster
+- USB Wi-Fi adapters, for cars without a Wi-Fi antenna: a third choice in the row "Connection", "Wi-Fi adapter (USB)". Android Auto and CarPlay then run
+  without a cable over the adapter's own network, and the car's hotspot is left alone. For most Wi-Fi 4 and 5 adapters with a Realtek or MediaTek chip
+  ([INSTALL.md](INSTALL.md#usb-wi-fi-adapters))
+- Android Auto: Google Assistant hears the car's microphone
+- The phones get the car's position, direction and speed, for their maps
+- Speed limit in the cluster from Waze on Android Auto too, not only on CarPlay
+- Settings: "Song in cluster: On / Off": the song's name and how far it is. Off at first
+- Settings: "CarPlay calls in car: On / Off". Off at first. While CarPlay has the calls, the steering wheel's phone button shows the
+  iPhone's recent calls in the cluster: the roller chooses, a push calls. A call shows who it is, with Accept, Reject and Hang up. iDrive
+  goes on showing the iPhone as connected
+- The phone's picture steps aside for the side cameras and night vision
+- The menu speaks the language of the car: English, German, Spanish, French, Italian, Portuguese, Russian, Polish, Hungarian or Turkish
+- The logs of the last starts are kept on the head unit after a restart, and "Save logs" takes them along
+- For testing only: a switch that takes the microphone for CarPlay calls after the car's own processing, see [How it works](app/docs/how-it-works.md)
+- The Windows installer looks at the free space first. If the head unit's data disk is full, it says so and changes nothing
+
+Fixed:
+
+- Waze on CarPlay: distances in Cyrillic letters
+- The iPhone is asked again for its directions when none come
+- Android Auto by cable waits 15 seconds for a slow phone, not 5. Over Wi-Fi it stays at 5
+- An iPhone that comes up at the slow USB speed
+- The logs leave out more: the end of the VIN in the car's and the hotspot's name, street names, and speed and direction while driving
+- CarPlay's second address on the hotspot is taken back when CarPlay ends
 
 ## 1.6 pre-release
 
-The same functions as 1.5 beta. A test build, to see that everything still works in a car.
+The same functions as 1.5 beta. It was made as a test build and has been tested in cars since, also with the head unit software
+`NBTevo_E16202A` and `NBTevo_E16382A`.
 
 - The Android Auto program is smaller and does the same as before
 

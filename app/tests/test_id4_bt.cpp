@@ -34,6 +34,13 @@ static void pureTests() {
     CHECK(nbt::id4Mask("x keylist={ 'abc' } n=1;") == "x keylist=(hidden) n=1;");
     CHECK(nbt::id4Mask("x Passphrase='cut off") == "x Passphrase=(hidden)");
 
+    // nbt-wifi's file as what the daemon reads; "" while anything is missing
+    const std::string stick = nbt::id4StickCfgText("ssid=NBT Wi-Fi 05A8\nkey=abcdefgh23\nchannel=36\nbssid=02:ab:cd:00:05:a8\nend\n");
+    CHECK(stick == nbt::id4ApCfgText("NBT Wi-Fi 05A8", "abcdefgh23") + "BSSID=02ABCD0005A8\n");
+    CHECK(nbt::id4StickCfgText("").empty() && nbt::id4StickCfgText("ssid=a\nkey=abcdefgh23\n").empty());
+    CHECK(nbt::id4StickCfgText("ssid=a\nkey=short\nbssid=02:ab:cd:00:05:a8\n").empty());
+    CHECK(nbt::id4StickCfgText("ssid=\nkey=abcdefgh23\nbssid=02:ab:cd:00:05:a8\n").empty());
+
     nbt::Id4Event ev;
     CHECK(nbt::id4ParseEvent("EVNT me NAME=BSS_GAP_SERVICE_REQUEST name='Phone' address='00:11:22:33:44:55' "
                              "service='AndroidAuto';", ev));

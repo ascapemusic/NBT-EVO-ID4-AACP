@@ -19,12 +19,12 @@ If something is broken, use the form **Bug report**.
 
 | What | Why |
 |---|---|
-| Other iDrive 4 software versions | Three are tested (see the [README](README.md#is-it-for-my-car)). The key hold, which keeps the controller out of iDrive's menu, knows one HMI version. Another one needs its own addresses in `app/rhmiapp_id4/idrive_key_hold.hpp` |
+| Other iDrive 4 software versions | Four are tested (see the [README](README.md#is-it-for-my-car)). The key hold, which keeps the controller out of iDrive's menu, knows one HMI version. Another one needs its own addresses in `app/rhmiapp_id4/idrive_key_hold.hpp` |
 | 6WB instrument cluster | Nobody has reported from one yet |
 | Day / night, Automatic | The values of the car's lights are not known. They are in the menu entry's log |
-| 1.5 beta and 1.6 pre-release | Only tested on a PC |
-| Sound over CarPlay by cable | Goes over Bluetooth so far |
-| Menu in other languages | It is English everywhere (`app/rhmiapp_id4/make_db.py`) |
+| What is new in 1.7 beta | Only tested on a PC |
+| CarPlay's own sound and calls by cable | New in 1.7, nobody has heard them in a car yet |
+| The menu's languages | Nobody who speaks them has read the translations yet. They are one table: `app/rhmiapp_id4/menu_texts.py`. Correct a text there and run the file once |
 
 [How it works](app/docs/how-it-works.md) marks everything that is still **(open)**.
 

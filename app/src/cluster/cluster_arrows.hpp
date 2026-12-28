@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 ghreyy59 and others (NOTICE.md)
 // cluster_arrows.hpp - the maneuver arrows nbt_cluster draws into the instrument cluster and the HUD, as polygons.
 //
 // One design for every display: the shapes are laid out in design units (about 100 high, the car comes in from the
@@ -5,7 +7,7 @@
 // before this, a roundabout exit straight ahead ran its arrow head past the top edge of the 6WB's plane (it showed as a
 // fork), sharp turns ran out at the bottom, and a turn to the right ended on the distance bar.
 //
-// From valinet/nbt-aacp 25baa03e and bfb9dd0b (PolyForm Noncommercial 1.0.0, see NOTICE.md; by ghreyy59 and others). Ours: the M cluster's HUD
+// Ours: the M cluster's HUD
 // (styleHud), any picture size the cluster reports on a 6WA (style6wa), only filled polygons on every 6WA, and what
 // Android Auto's numbers 29..31 and a roundabout without an exit angle look like (shapes()).
 // No MOST, no files: only geometry, so a PC can test it (test_cluster_arrows_host.cpp).

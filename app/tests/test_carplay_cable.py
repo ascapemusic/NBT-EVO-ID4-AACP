@@ -7,12 +7,14 @@ The whole way of the first connection: BMW's iPod handler holds the iPhone, the 
 another number, its CarPlay configuration, the multiplexor, "Trust" (asked three times), the TLS sessions with the pair
 record's own certificates, iAP2, and AirPlay over the iPhone's USB network. The iPhone's end of that network is this PC's own
 IPv6 (a tap interface), so nbt-carplay's network stack talks to another one. Then: unplugged, plugged in again, the iPhone
-has forgotten the car, the session ends with the cable in, the session process is killed, and so is the service.
+has forgotten the car, the session ends with the cable in, the session process is killed, and so is the service. At the end
+with --sound: music and a call over the cable, both ways, and a car that refuses the sound.
 
-  unshare -Urn python3 tests/test_carplay_cable.py NBT_CARPLAY LINK_HOST RAM_PREFIX
+  unshare -Urn python3 tests/test_carplay_cable.py NBT_CARPLAY LINK_HOST RAM_PREFIX FAKE_A2I_FOLDER
 """
 import base64
 import fcntl
+import math
 import os
 import plistlib
 import queue
@@ -29,12 +31,14 @@ import traceback
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import carplay_test as ct
 import test_carplay_wireless as w
-from carplay_test import check
+from carplay_test import check, hkdf, Cipher2, Rtsp
 from test_carplay_wireless import lines, params, prm, wait_line
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
 TAP = "iphone0"
 CAR_MAC = bytes.fromhex("02a0b0c0d0e0")     # the one the iPhone's descriptors give the car
@@ -280,7 +284,10 @@ class IPhone:
                 req = plistlib.loads(s.read(struct.unpack(">I", s.read(4))[0]))
                 name = req["Request"]
                 a, tls = {"Request": name}, False
-                if name == "GetValue":
+                if name == "GetValue" and req["Key"] == "BluetoothAddress":
+                    check("the iPhone's Bluetooth address is asked for inside TLS", s.tls is not None)
+                    a["Value"] = "02:ab:cd:00:05:a8"
+                elif name == "GetValue":
                     a["Value"] = self.key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.PKCS1)
                 elif name == "Pair":
                     a.update(self.pair(req["PairRecord"]))
@@ -381,6 +388,65 @@ class IPhone:
                 self.out("D", 0x87, b[i:i + 4096])
 
 
+def power(v, freq, rate):
+    c = sum(x * math.cos(2 * math.pi * freq * i / rate) for i, x in enumerate(v))
+    s = sum(x * math.sin(2 * math.pi * freq * i / rate) for i, x in enumerate(v))
+    return 2 * math.hypot(c, s) / max(1, len(v))
+
+
+class Sound:
+    """CarPlay's session by cable for its sound: LPCM over UDP, each stream on ports of its own"""
+
+    def __init__(self, host, port):
+        self.host = host
+        self.s = socket.create_connection((host, port))
+        self.r = Rtsp(self.s)
+        self.info = plistlib.loads(self.r.request("GET", "/info")[1])
+        self.shared = ct.pair(self.r)
+        st = self.setup({"timingPort": 9, "name": "iPhone"})
+        self.ev = socket.create_connection((host, st["eventPort"]))
+        evc = Cipher2(hkdf(self.shared, "Events-Salt", "Events-Write-Encryption-Key"), hkdf(self.shared, "Events-Salt", "Events-Read-Encryption-Key"))
+
+        def events():
+            try:
+                while evc.open(self.ev.recv(4096)) is not None:
+                    pass
+            except Exception:
+                pass
+        threading.Thread(target=events, daemon=True).start()
+
+    def setup(self, d):
+        return plistlib.loads(self.r.request("SETUP", "/1", plistlib.dumps(d, fmt=plistlib.FMT_BINARY))[1])
+
+    def stream(self, audio_type, fmt, conn, mic=None):
+        d = {"type": 100, "audioType": audio_type, "audioFormat": fmt, "streamConnectionID": conn, "framesPerPacket": 320}
+        if mic:
+            d["dataPort"] = mic.getsockname()[1]
+        a = self.setup({"streams": [d]})["streams"]
+        check(audio_type + " by cable: taken", len(a) == 1 and a[0]["dataPort"] > 0 and self.r.request("RECORD", "/1")[0] == 200)
+        return a[0]["dataPort"], *(hkdf(self.shared, "DataStream-Salt%d" % conn, "DataStream-%s-Encryption-Key" % x) for x in ("Output", "Input"))
+
+    def play(self, port, key, freq, seconds, rate, channels):
+        out = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+        to = socket.getaddrinfo(self.host, port, type=socket.SOCK_DGRAM)[0][4]
+        n, t0 = 320 if rate == 16000 else 240, time.time()
+        for i in range(int(seconds * rate / n)):
+            v = [int(8000 * math.sin(2 * math.pi * freq * k / rate)) for k in range(i * n, i * n + n) for _ in range(channels)]
+            h = struct.pack(">BBHII", 0x80, 0x60, i & 0xffff, i * n, 0)
+            nonce = struct.pack("<Q", i)
+            out.sendto(h + ChaCha20Poly1305(key).encrypt(b"\0" * 4 + nonce, struct.pack(">%dh" % len(v), *v), h[4:12]) + nonce, to)
+            time.sleep(max(0, t0 + (i + 1) * n / rate - time.time()))
+
+    def over(self, t=8):
+        self.s.settimeout(t)
+        try:
+            return self.s.recv(1) == b""
+        except ConnectionError:
+            return True
+        except socket.timeout:
+            return False
+
+
 def children(pid):
     with open("/proc/%d/task/%d/children" % (pid, pid)) as f:
         return [int(x) for x in f.read().split()]
@@ -404,7 +470,7 @@ def main():
     threading.Thread(target=bmw.wait, daemon=True).start()
 
     phone = IPhone(usb)
-    link = subprocess.Popen([sys.argv[2], str(lport)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    link = subprocess.Popen([sys.argv[2], str(lport), "sound"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     out, log = [], []
     threading.Thread(target=lines, args=(link, out), daemon=True).start()
     cmd = [sys.argv[1], "--usb", "--state", d + "/state", "--link-port", str(lport), "--nav", nav]
@@ -529,6 +595,94 @@ def main():
             except FileNotFoundError:
                 return True
         eventually("the service is killed: its session process does not stay behind", ended, 10)
+        check("without --sound: nothing about sound was asked", not any(x.startswith("sound 1") for x in out))
+
+        # ---- sound and calls over the cable ----
+        phone.unplug()
+        while not phone.iap2.empty():
+            phone.iap2.get()
+        env.update(LD_LIBRARY_PATH=sys.argv[4], A2I_DIR=d)
+        with open(d + "/mic", "w") as f:
+            f.write("6000")
+        log.clear()
+        car = subprocess.Popen(cmd + ["--sound"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=d, env=env)
+        threading.Thread(target=lines, args=(car, log), daemon=True).start()
+        time.sleep(1)
+        phone.plug(True)
+
+        def tell(what):
+            link.stdin.write(what + "\n")
+            link.stdin.flush()
+
+        def played(since):
+            with open(d + "/input_stereo_3.pcm", "rb") as f:
+                f.seek(since)
+                b = f.read()
+            return struct.unpack("<%dh" % (len(b) // 2), b)[::2]
+        p, host, port = iap2("sound: ", 90)
+        n = len(out)
+        s = Sound(host, port)
+        f = {(x["type"], x["audioType"]): x for x in s.info["audioFormats"]}
+        check("/info by cable: LPCM music, calls and the microphone, no stream 102", f[(100, "media")]["audioOutputFormats"] == 0x8800 and
+              f[(100, "telephony")]["audioInputFormats"] == 0x14 and all(k[0] != 102 for k in f))
+        wait_line(out, "up 1", 5, n)
+        check("the helper is told, and which iPhone it is", os.path.exists(ram + "sound") and open(ram + "phone").read().strip() == "02:AB:CD:00:05:A8")
+        at = os.path.getsize(d + "/input_stereo_3.pcm")
+        port_, key, _ = s.stream("media", 0x8000, 41)
+        th = threading.Thread(target=s.play, args=(port_, key, 440, 3, 48000, 2))
+        th.start()
+        n = wait_line(out, "sound 1", 3, n)
+        tell("answer 2")
+        th.join()
+        n = wait_line(out, "sound 0", 6, n)
+        v = [x for x in played(at)]
+        i = next(k for k in range(len(v)) if abs(v[k]) > 1000)
+        level = power(v[i + 24000:i + 72000], 440, 48000)
+        check("music by cable is heard: 440 Hz, level %d" % level, 7000 < level < 9000)
+        s.r.request("TEARDOWN", "/1", plistlib.dumps({"streams": [{"type": 100}]}, fmt=plistlib.FMT_BINARY))
+        ear = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+        ear.bind(("::", 0))
+        ear.settimeout(0.3)
+        at = os.path.getsize(d + "/input_stereo_3.pcm")
+        port_, key, mkey = s.stream("telephony", 0x10, 42, ear)
+        n = wait_line(out, "sound 1", 3, n)
+        tell("answer 2")
+        heard, end = b"", time.time() + 2
+        while time.time() < end:
+            try:
+                x = ear.recv(4096)
+            except socket.timeout:
+                continue
+            heard += ChaCha20Poly1305(mkey).decrypt(b"\0" * 4 + x[-8:], x[12:-8], x[4:12])
+        m = struct.unpack(">%dh" % (len(heard) // 2), heard)
+        check("a call by cable hears the driver: %.1f s, level %d" % (len(m) / 16000, power(m[8000:], 440, 16000)), 20000 < len(m) < 40000 and power(m[8000:], 440, 16000) > 4000)
+        s.play(port_, key, 1000, 2, 16000, 1)
+        level = power(played(at)[-48000 - 9600:-9600], 1000, 48000)
+        check("and is heard: 1000 Hz, level %d" % level, level > 5000)
+        s.r.request("TEARDOWN", "/1", plistlib.dumps({"streams": [{"type": 100}]}, fmt=plistlib.FMT_BINARY))
+        n = wait_line(out, "sound 0", 6, n)
+        s.stream("telephony", 0x10, 43)              # a car that refuses: this session ends, the next goes without sound
+        for _ in range(3):
+            n = wait_line(out, "sound 1", 5, n) + 1
+            tell("answer 3")
+        check("refused three times: the session ends, no flag any more", s.over() and not os.path.exists(ram + "sound") and os.path.exists(ram + "no-sound"))
+        old = children(car.pid)
+        phone.unplug()
+        eventually("the next session process", lambda: children(car.pid) not in ([], old), 20)
+        while not phone.iap2.empty():
+            phone.iap2.get()
+        phone.plug(True)
+        p, host, port = iap2("no sound: ", 60)
+        n = len(out)
+        s = Sound(host, port)
+        check("the next session leaves sound and calls to Bluetooth", "audioFormats" not in s.info)
+        wait_line(out, "up 1", 5, n)
+        check("and no flag", not os.path.exists(ram + "sound"))
+        car.terminate()
+        check("with sound it ends when told too", car.wait(12) == 0 and not os.path.exists(ram + "phone"))
+        check("no sanitizer report, with sound", not any("runtime error" in x or "Sanitizer" in x for x in log))
+        check("the iPhone's address is not in the log", not any("5a:a8" in x.lower() for x in log))
+        keep.append(s)
         keep.extend([a, b, c])
     except BaseException:       # check() leaves with SystemExit
         print("--- iPhone: %s\n--- nbt-aad:\n" % phone.log[-25:] + "\n".join(x[:150] for x in out[-10:]) +

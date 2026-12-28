@@ -25,6 +25,10 @@ SRCS = src/main.cpp \
        src/car/ccs_input.cpp \
        src/car/volume_input.cpp \
        src/car/input_activity.cpp \
+       src/car/gps.cpp \
+       src/car/geoid.cpp \
+       src/car/vehicle.cpp \
+       src/aa_mic.cpp \
        src/screenshot.cpp \
        src/crash_handler.cpp \
        src/compat_stdcxx.cpp

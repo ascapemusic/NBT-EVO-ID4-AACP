@@ -22,12 +22,18 @@ SCRIPT = PLUGINS + '/NbtAad4/aa.sh'
 HOTSPOT_COPY = PLUGINS + '/NbtAad4/ap.bak'  # there while the car's own hotspot settings are not back
 MARKER = '.installed-by-nbt-aad'            # the same as menu.sh's: only folders with it are ours
 RAM = '/dev/shmem'
+KEPT = PLUGINS + '/NbtAad4/logs'            # logs on the disk, of this start of the head unit and the two before
 SOFTWARE = '/fs/sda0/opt/sys/etc/nbt_version.txt'
-KNOWN_SOFTWARE = ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E16382A')      # head unit software this project ran on
+DISK = '/fs/sda1'                           # where DATA is
+SPARE = 1024                                # KB that stay free after copying: settings, and what iDrive writes itself
+KNOWN_SOFTWARE = ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E16202A', 'NBTevo_E16382A')      # head unit software this project ran on
 
 ENTRY = ('lib%s.so', '%s.xml', '%s_ALL_Texts.zip', '%s_ALL_Images.zip', '%s.manifest')
 # in the order in which they are switched over: iDrive looks for .manifest, so those two come last
-FILES = ['NbtAad4/nbt-aad-id4', 'NbtAad4/nbt-carplay', 'NbtAad4/aa.sh']
+FIRMWARE = ('mt7610u.bin', 'mt7662.bin', 'mt7662_rom_patch.bin', 'rtl8188eufw.bin', 'rtl8821aufw.bin', 'rtw8812a_fw.bin',
+            'rtw8814a_fw.bin', 'rtw8821c_fw.bin', 'rtw8822b_fw.bin', 'rtw8822c_fw.bin')        # app/firmware/wifi
+WIFI = ['NbtAad4/nbt-wifi'] + ['NbtAad4/wifi/' + name for name in FIRMWARE]     # for USB Wi-Fi adapters: left out when there is no room
+FILES = ['NbtAad4/nbt-aad-id4', 'NbtAad4/nbt-carplay'] + WIFI + ['NbtAad4/aa.sh']
 FILES += ['%s/%s' % (folder, name % folder) for name in ENTRY for folder in FOLDERS]
 
 
@@ -36,7 +42,7 @@ class Problem(Exception):
 
 
 def is_program(name):
-    return name.endswith(('.so', '.sh', '/nbt-aad-id4', '/nbt-carplay'))
+    return name.endswith(('.so', '.sh', '/nbt-aad-id4', '/nbt-carplay', '/nbt-wifi'))
 
 
 def load_package(folder):
@@ -199,6 +205,30 @@ def check(unit, report):
     return version
 
 
+def free_space(unit):
+    """KB free on the disk our files go to. None: the head unit did not say"""
+    found = re.search(r'^\S+\s+\d+\s+\d+\s+(\d+)\s+\d+%%\s+%s/?\s*$' % DISK, words(unit.on_omap('df -k', check=False)[1]), re.M)
+    return int(found.group(1)) if found else None
+
+
+def check_space(unit, report, amount, extra=0):
+    """amount: bytes to copy. They need room next to the old files, because those stay until all new ones are there.
+    extra: bytes of it that may be left out. True: there is room for all of it, False: only without these"""
+    free, needed = free_space(unit), amount // 1024 + 1 + SPARE
+    if free is None:
+        report.log('Note: the head unit did not say how much space is free.')
+        return True
+    report.log('Free space: %.1f MB' % (free / 1024))
+    if extra and free < needed <= free + extra // 1024:
+        return False
+    needed -= extra // 1024 if free < needed else 0
+    if free < needed:
+        raise Problem("The head unit's data disk (%s) is full: %.1f MB are free, the installation needs %.1f MB. Nothing was changed.\n"
+                      "The navigation's recorded trips can fill it, see INSTALL.md. Please ask before you delete anything there."
+                      % (DISK, free / 1024, needed / 1024))
+    return True
+
+
 def install(unit, report, package, accept_software=lambda version: False):
     """package: from load_package. accept_software(version): go on although nobody has tried this software?
     Three steps: all new files are copied next to the old ones and read back; only then are they switched over, by renaming; then
@@ -213,20 +243,29 @@ def install(unit, report, package, accept_software=lambda version: False):
     for folder in FOLDERS:
         if unit.has(PLUGINS + '/' + folder) and not unit.has('%s/%s/%s' % (PLUGINS, folder, MARKER)):
             raise Problem('The folder %s is there already, but it is not from this project. Nothing was changed.' % folder)
+    new = [name for name in FILES if unit.read(PLUGINS + '/' + name) != files[name]]
+    names = FILES
+    if new:
+        size = lambda some: sum(len(files[name]) for name in some)
+        extra = [] if unit.has(PLUGINS + '/' + WIFI[0]) else [name for name in new if name in WIFI]     # an old one must not stay
+        if not check_space(unit, report, size(new), size(extra)):
+            new, names = [name for name in new if name not in extra], [name for name in FILES if name not in extra]
+            report.log('Note: no room for the USB Wi-Fi adapter files (%.1f MB). They are left out; everything else is installed.'
+                       % (size(extra) / 1024 / 1024))
     for path in (PLUGINS, *(PLUGINS + '/' + folder for folder in FOLDERS)):
         if not unit.has(path, 'd'):
             there = shlex.quote(OMAP + path)
             unit.run('mkdir %s && echo nbt-aad > %s/%s' % (there, there, MARKER))
 
-    amount, done, new = sum(map(len, files.values())), 0, []
+    if any(name in WIFI for name in new) and not unit.has(PLUGINS + '/NbtAad4/wifi', 'd'):
+        unit.run('mkdir ' + shlex.quote(OMAP + PLUGINS + '/NbtAad4/wifi'))
+
+    amount, done = sum(len(files[name]) for name in new), 0
     try:
-        for name in FILES:
+        for name in new:
             report.progress(0.05 + 0.7 * done / amount, 'Copying ' + name.split('/')[1])
             path, data = PLUGINS + '/' + name, files[name]
             done += len(data)
-            if unit.read(path) == data:
-                continue
-            new.append(name)
             unit.write(path + '.new', data)
             if unit.read(path + '.new') != data:
                 raise Problem('A copy on the head unit is not the same as the original: %s. What was installed before is still '
@@ -238,7 +277,7 @@ def install(unit, report, package, accept_software=lambda version: False):
         except Problem:
             pass                            # no connection: the next installation writes over them
         raise
-    report.log('Copied: %d files. Already there: %d' % (len(new), len(FILES) - len(new)))
+    report.log('Copied: %d files. Already there: %d' % (len(new), len(names) - len(new)))
 
     # iDrive keeps the old library open, so it cannot be written over ("Resource busy"). Renaming works
     report.progress(0.78, 'Switching over')
@@ -247,8 +286,8 @@ def install(unit, report, package, accept_software=lambda version: False):
         unit.on_omap('mv -f %s %s' % (shlex.quote(PLUGINS + '/' + name + '.new'), path))
 
     wrong = []
-    for number, name in enumerate(FILES):
-        report.progress(0.8 + 0.18 * number / len(FILES), 'Comparing')
+    for number, name in enumerate(names):
+        report.progress(0.8 + 0.18 * number / len(names), 'Comparing')
         path = PLUGINS + '/' + name
         if is_program(name):
             unit.on_omap('chmod 755 ' + shlex.quote(path))
@@ -259,7 +298,7 @@ def install(unit, report, package, accept_software=lambda version: False):
     # an entry that once failed to start has switched itself off with these files. Now it gets a new try
     unit.remove(*('%s/%s/%s' % (PLUGINS, folder, name) for folder in FOLDERS for name in ('loading', 'crashed')))
     unit.write(PLUGINS + '/NbtAad4/VERSION', (version + '\n').encode())
-    report.log('Installed. All %d files were read back and are the same as in the package.' % len(FILES))
+    report.log('Installed. All %d files were read back and are the same as in the package.' % len(names))
 
 
 def restart(unit, report):
@@ -305,6 +344,7 @@ def uninstall(unit, report):
 PRIVATE = [
     (re.compile(rb'(?i)((?:pass(?:word|phrase)?|psk|wpa_passphrase)["\']?\s*[=:]\s*)("[^"]*"|\'[^\']*\'|[^\s,;]+)'), rb'\1***'),
     (re.compile(rb'\b(?:[0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\b'), rb'xx:xx:xx:xx:xx:\1'),     # network and Bluetooth addresses
+    (re.compile(rb'(BMW|MINI|Rolls-Royce)( ?)(?=[A-Z]*[0-9])[A-Z0-9]{5}(?![A-Za-z0-9])'), rb'\1\2*****'),      # the end of the VIN in the car's and the hotspot's name
     (re.compile(rb'\b(?:WB|WM|SC|NM|4U|5U|5Y|3M)[A-HJ-NPR-Z0-9]{15}\b'), rb'***VIN***'),
 ]
 
@@ -322,12 +362,22 @@ def save_logs(unit, report, target):
              'Installed: ' + (words(unit.read(PLUGINS + '/NbtAad4/VERSION')).strip() or 'unknown')]
     names = words(unit.run('ls ' + OMAP + RAM, check=False)[1]).split()
     names = [name for name in names if re.fullmatch(r'nbt-[\w.-]+\.(log|state)|nbt-aad-state', name)]
+    kept = []                                # the starts of the head unit before: nbt-aad --keep-logs
+    for folder in ('now', '1', '2'):
+        there = KEPT + '/' + folder
+        found = words(unit.run('ls ' + OMAP + there, check=False)[1]).split()
+        kept += ['%s/%s' % (folder, name) for name in found if re.fullmatch(r'nbt-[a-z0-9.-]+\.log(\.[ab])?', name)]
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
         saved = 0
         for name in names:
             data = unit.read(RAM + '/' + name)
             if data is not None:
                 archive.writestr(name, without_private(data))
+                saved += 1
+        for name in kept:
+            data = unit.read(KEPT + '/' + name)
+            if data is not None:
+                archive.writestr('kept/' + name, without_private(data))
                 saved += 1
         for title, command in (('Settings', 'cat %s%s/NbtAad4/settings' % (OMAP, PLUGINS)),
                                ('Files', 'ls -l %s' % ' '.join(OMAP + PLUGINS + '/' + folder for folder in FOLDERS)),

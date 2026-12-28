@@ -1,4 +1,3 @@
-/* Taken from the NBT Android Auto / CarPlay project, which has it from valinet/nbt-aacp, branch test/next */
 /* nbt_carplay: condition variables that wait on CLOCK_MONOTONIC.
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu

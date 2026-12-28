@@ -12,6 +12,7 @@
  *
  * usage: nbt-carplay --cfg FILE --state DIR [--dev /dev/nbtcp0] [--if uap0] [--port N] [--link-port 30569] [--nav FILE]
  *                    [--fps N] [--sound] [--dump FILE] [--name TEXT]
+ *        nbt-carplay --stick --cfg FILE --state DIR [--wifi-port 30571] and the others, without --if
  *        nbt-carplay --usb --state DIR [--link-port 30569] [--nav FILE] [--fps N] [--dump FILE] [--name TEXT]
  * --cfg: lines ssid= key= channel= bt= (the car's Bluetooth address) name=
  * --port: else 8082, then 80 (the firewall lets the hotspot in on 80, 8082 and 8100; nbt-aad has 8100)
@@ -21,6 +22,9 @@
  *          address of its own next to it, <network>.2 (the car gives phones .100 to .110), in RAM only and taken away at the
  *          end. When anything of this fails, everything is as without --sound.
  *          --sound-address A, --sound-port N: tests, A is there already
+ * --stick: over a USB Wi-Fi stick's network (nbt-wifi, cp_wifi.c) instead of the car's hotspot. Its name, password and channel
+ *          come from nbt-wifi, --cfg only has bt= and name=. The network is ours alone: no firewall, any port, the sound on
+ *          ports of its own; the car's network stack does not know it.
  * --address-off: takes away an address that a killed nbt-carplay left behind (aa.sh)
  */
 #include <arpa/inet.h>
@@ -50,14 +54,17 @@
 #include "psa/crypto.h"
 #include "cp.h"
 #include "cp_lockdown.h"
+#include "cp_wifi.h"
 #include "cp_wired.h"
 
 struct cp_options g_opt;
 volatile int g_stop;
 
+static volatile int g_reached;   /* the iPhone has opened an AirPlay connection */
 void cp_reached(int step)
 {
-    (void)step;
+    if (step == STOP_NET)
+        g_reached = 1;
 }
 
 #ifdef MBEDTLS_PLATFORM_MS_TIME_ALT   /* the car: Mbed TLS does not know QNX's clock */
@@ -67,17 +74,6 @@ mbedtls_ms_time_t mbedtls_ms_time(void)
 }
 #endif
 
-/* the name comes from the car's Bluetooth name (--cfg name=), so nobody asks for the VIN here */
-int car_vin5(char out[6])
-{
-    out[0] = 0;
-    return -1;
-}
-int car_vin_brand(void)
-{
-    return 0;
-}
-
 static void stopped(int s)
 {
     (void)s;
@@ -86,7 +82,7 @@ static void stopped(int s)
 
 /* ---- cp_iap2.c's stream: the Bluetooth link here, the cable's in cp_lockdown.c ---- */
 
-static int g_cable;
+static int g_cable, g_stick;
 
 struct stream {
     int fd;
@@ -278,7 +274,7 @@ static int sound_prepare(const char* name, unsigned short udp)
             return -1;
         snprintf(g_sound_ip, sizeof(g_sound_ip), "%u.%u.%u.%u", a, b, c, d == 2 ? 3 : 2);
         n = snprintf(line, sizeof(line), "%s %s\n", name, g_sound_ip);
-        file_write(ADDRESS_FILE, line, (unsigned)n);   /* first: a kill in between must not leave it unknown */
+        ram_write(ADDRESS_FILE, line, (unsigned)n);   /* first: a kill in between must not leave it unknown */
         if (alias_set(name, g_sound_ip, 1)) {
             unlink(ADDRESS_FILE);
             return -1;
@@ -301,6 +297,8 @@ static void* watch(void* arg)
 {
     (void)arg;
     while (!g_stop) {
+        if (g_stick)
+            wifi_link_poll(airplay_connected());
         if (airplay_connected())
             airplay_home_poll();
         airplay_night_poll();
@@ -310,42 +308,64 @@ static void* watch(void* arg)
     return 0;
 }
 
+/* ---- --stick: nbt-wifi's network ---- */
+
+static int stick_reached(void)
+{
+    return g_reached || airplay_connected();
+}
+
+/* until the stick's network is there: its data for the iPhone. 0, -1 = the program ends */
+static int stick_wait(struct iap2_carplay* cp)
+{
+    static const struct iap2_stick stick = {wifi_link_is_up, wifi_link_heard_ms, wifi_link_lease_ms, wifi_link_ask, stick_reached};
+    static struct wl_up up;
+    if (!wifi_link_is_up())
+        say("nbt-carplay: waiting for the USB Wi-Fi stick's network");
+    if (wifi_link_wait(&up, -1))
+        return -1;
+    memcpy(cp->bssid, up.bssid, 6);
+    cp->address = wifi_link_address();
+    cp->ssid = up.ssid;
+    cp->passphrase = up.passphrase;
+    cp->channel = up.channel;
+    cp->stick = &stick;
+    g_reached = 0;
+    return 0;
+}
+
+/* the network, the sound and AirPlay. The car's ID for the iPhone is made of its Bluetooth address, so another stick is the same
+ * car; not that address itself: told that one, an iPhone joined the Wi-Fi and never opened CarPlay (an NBT, 2026-12-17) */
+static int stick_start(unsigned wifi_port, unsigned short port)
+{
+    struct wl_up up;
+    net_use_stick();
+    if (net_init() || wifi_link_start(wifi_port))
+        return -1;
+    memcpy(g_mac_raw, g_opt.bt_mac, 6);
+    if (!g_opt.bt_address) {
+        if (wifi_link_wait(&up, -1))
+            return -1;
+        memcpy(g_mac_raw, up.bssid, 6);
+    }
+    g_mac_raw[0] = (unsigned char)((g_mac_raw[0] | 2) & 0xfe);   /* self-assigned: not the Bluetooth address itself */
+    snprintf(g_mac, sizeof(g_mac), "%02X:%02X:%02X:%02X:%02X:%02X", g_mac_raw[0], g_mac_raw[1], g_mac_raw[2], g_mac_raw[3],
+             g_mac_raw[4], g_mac_raw[5]);
+    if (g_opt.audio && audio_start()) {
+        say("nbt-carplay: no sound output for CarPlay: sound and calls stay with the car's Bluetooth");
+        audio_stop();
+        g_opt.audio = g_opt.mic = 0;
+    }
+    return airplay_start(port);
+}
+
 static int usage(void)
 {
     fprintf(stderr, "usage: nbt-carplay --cfg FILE --state DIR [--dev PATH] [--if NAME] [--port N] [--link-port N] "
                     "[--nav FILE] [--fps N] [--sound] [--dump FILE] [--name TEXT]\n"
-                    "       nbt-carplay --usb --state DIR [--link-port N] [--nav FILE] [--fps N] [--dump FILE] [--name TEXT]\n"
-                    "       nbt-carplay --chip\n");
+                    "       nbt-carplay --stick --cfg FILE --state DIR [--wifi-port N] [the others, without --if]\n"
+                    "       nbt-carplay --usb --state DIR [--link-port N] [--nav FILE] [--fps N] [--sound] [--dump FILE] [--name TEXT]\n");
     return 2;
-}
-
-/* --chip: one signature from the Apple chip, checked on the PC against the certificate; no iPhone, nothing started */
-static int chip_check(void)
-{
-    unsigned char challenge[32], sig[256];
-    const unsigned char* cert;
-    unsigned n = 0, sn = sizeof(sig), i, cn;
-    unsigned long long t;
-    if (cp_random_init() || acp_open() || acp_cert(&cert, &n)) {
-        say("chip: no answer");
-        return 1;
-    }
-    cn = acp_major() == 2 ? 20 : 32;
-    cp_random(challenge, cn);
-    t = ms_now();
-    if (acp_sign(challenge, cn, sig, &sn)) {
-        say("chip: it does not sign");
-        return 1;
-    }
-    say("chip: version %d, signature of %u bytes in %u ms", acp_major(), sn, (unsigned)(ms_now() - t));
-    printf("certificate ");
-    for (i = 0; i < n; ++i) printf("%02x", cert[i]);
-    printf("\nchallenge ");
-    for (i = 0; i < cn; ++i) printf("%02x", challenge[i]);
-    printf("\nsignature ");
-    for (i = 0; i < sn; ++i) printf("%02x", sig[i]);
-    printf("\n");
-    return 0;
 }
 
 /* into the state folder, when it is not there already (known_car) */
@@ -389,6 +409,7 @@ static int start_parts(void)
         return -1;
     }
     airplay_identity();
+    location_start();
     return 0;
 }
 
@@ -401,7 +422,7 @@ int main(int argc, char** argv)
     unsigned short port = 0, udp = 53;
     const char* address = g_ip;
     pthread_t t;
-    unsigned k;
+    unsigned k, wifi_port = 0;
     int i, n, told = 0, session = 0;
     setvbuf(stdout, 0, _IOLBF, 0);
     g_opt.width = 1280;
@@ -420,8 +441,6 @@ int main(int argc, char** argv)
         m = getenv("NBT_DRIVER_SIDE");   /* the menu's Settings page, by aa.sh; the car brand is the file car.brand (CP_FOLDER) */
         g_opt.right_hand_drive = m && !strcmp(m, "right");
     }
-    if (argc == 2 && !strcmp(argv[1], "--chip"))
-        return chip_check();
     if (argc == 2 && !strcmp(argv[1], "--address-off")) {
         address_off();
         return 0;
@@ -430,6 +449,10 @@ int main(int argc, char** argv)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : 0;
         if (!strcmp(a, "--sound")) {
             g_opt.audio = g_opt.mic = 1;
+            continue;
+        }
+        if (!strcmp(a, "--stick")) {
+            g_stick = 1;
             continue;
         }
         if (!strcmp(a, "--usb") || !strcmp(a, "--usb-session")) {
@@ -448,13 +471,14 @@ int main(int argc, char** argv)
         else if (!strcmp(a, "--sound-address")) snprintf(g_sound_ip, sizeof(g_sound_ip), "%s", v);
         else if (!strcmp(a, "--sound-port")) udp = (unsigned short)atoi(v);
         else if (!strcmp(a, "--link-port")) g_opt.link_port = (unsigned short)atoi(v);
+        else if (!strcmp(a, "--wifi-port")) wifi_port = (unsigned)atoi(v);
         else if (!strcmp(a, "--nav")) g_opt.nav_state = v;
         else if (!strcmp(a, "--fps")) g_opt.fps = atoi(v);
         else if (!strcmp(a, "--dump")) g_opt.dump = v;
         else if (!strcmp(a, "--name")) g_opt.name = v;
         else return usage();
     }
-    if ((!cfg && !g_cable) || !g_opt.state_dir || g_opt.fps < 15 || g_opt.fps > 60 || !g_opt.link_port)
+    if ((!cfg && !g_cable) || (g_cable && g_stick) || !g_opt.state_dir || g_opt.fps < 15 || g_opt.fps > 60 || !g_opt.link_port)
         return usage();
     signal(SIGTERM, stopped);
     signal(SIGINT, stopped);
@@ -463,7 +487,7 @@ int main(int argc, char** argv)
         return wired_service(argc, argv);
     say("nbt-carplay: %dx%d at %d fps, state in %s", g_opt.width, g_opt.height, g_opt.fps, g_opt.state_dir);
     if (g_cable) {
-        g_opt.audio = g_opt.mic = g_opt.wireless = 0;
+        g_opt.wireless = 0;   /* sound and calls: with --sound, as without the cable (cp_wired.c) */
         g_opt.power_ma = 100;   /* 1000 dropped the iPhone off USB on the NBT; 100 is good there */
         known_car();
         return start_parts() ? 1 : wired_session();
@@ -476,12 +500,12 @@ int main(int argc, char** argv)
         cfg_get("channel", channel, sizeof(channel));
         cfg_get("bt", g_btaddr, sizeof(g_btaddr));
         cfg_get("name", g_name, sizeof(g_name));
-        if (g_ssid[0] && g_key[0] && atoi(channel) > 0 && !interface(ifname))
+        if (g_stick ? n > 0 : g_ssid[0] && g_key[0] && atoi(channel) > 0 && !interface(ifname))
             break;
         if (g_stop)
             return 0;
         if (!told++)
-            say("nbt-carplay: waiting for the hotspot (%s, %s)", cfg, ifname);
+            say("nbt-carplay: waiting for the %s (%s, %s)", g_stick ? "Bluetooth helper" : "hotspot", cfg, g_stick ? "stick" : ifname);
         sleep_ms(500);
     }
     {
@@ -500,22 +524,26 @@ int main(int argc, char** argv)
     g_opt.device_id = g_mac;
     if (start_parts())
         return 1;
-    if (net_init())
+    if (!g_stick && net_init())
         return 1;
     address_off();
-    if (g_opt.audio && sound_prepare(ifname, udp)) {
+    if (!g_stick && g_opt.audio && sound_prepare(ifname, udp)) {
         say("nbt-carplay: sound and calls stay with the car's Bluetooth");
         audio_stop();
         g_opt.audio = g_opt.mic = 0;
         address_off();
         g_sound_ip[0] = 0;
     }
-    if (g_opt.audio)
-        address = g_sound_ip;
-    if (net_bind_to(address))
-        return 1;
-    net_share_port(1);
-    if (port)
+    if (!g_stick) {
+        if (g_opt.audio)
+            address = g_sound_ip;
+        if (net_bind_to(address))
+            return 1;
+        net_share_port(1);
+    }
+    if (g_stick)
+        n = stick_start(wifi_port, port = port ? port : AIRPLAY_PORT);
+    else if (port)
         n = airplay_start(port);
     else
         for (n = -1, k = 0; n && k < sizeof(ports) / sizeof(ports[0]); ++k)
@@ -525,7 +553,8 @@ int main(int argc, char** argv)
             address_off();
         return 1;
     }
-    say("nbt-carplay: hotspot \"%s\" channel %s, %s:%u, %s", g_ssid, channel, address, port, g_mac);
+    if (!g_stick)
+        say("nbt-carplay: hotspot \"%s\" channel %s, %s:%u, %s", log_name(g_ssid), channel, address, port, g_mac);
     memset(&cp, 0, sizeof(cp));
     cp.wireless = 1;
     cp.address = address;
@@ -539,6 +568,9 @@ int main(int argc, char** argv)
     memcpy(cp.bssid, g_mac_raw, 6);
     say("nbt-carplay: ready, waiting for an iPhone (%s)", g_opt.input);
     while (!g_stop) {
+        int goes_on;
+        if (g_stick && stick_wait(&cp))
+            break;
         g_bt.fd = link_open(g_opt.input);
         if (g_bt.fd < 0) {
             sleep_ms(200);
@@ -550,11 +582,18 @@ int main(int argc, char** argv)
         n = iap2_run(&g_bt, &cp);
         close(g_bt.fd);
         g_bt.fd = -1;
+        goes_on = airplay_connected() && (!g_stick || wifi_link_is_up());   /* without the stick's network it is just ending */
+        if (g_stick && !goes_on)
+            ram_write(CP_RAM "relink", "1\n", 2);   /* id4_bt.cpp: the iPhone is called again, for a new link */
         audio_media_resume();   /* nobody tells any more when music plays again: none of it is held back from here on */
         say("nbt-carplay: Bluetooth part over (%s)%s", n ? "failed" : "ok",
-            airplay_connected() ? ", CarPlay goes on over the hotspot" : "");
+            goes_on ? ", CarPlay goes on over the Wi-Fi" : "");
         for (k = 0; k < (n ? 25u : 5u) && !g_stop; ++k)
             sleep_ms(200);
+    }
+    if (g_stick) {   /* else the iPhone goes on with a session that is not there any more */
+        pthread_join(t, 0);
+        wifi_link_hang_up();
     }
     audio_stop();
     if (g_alias)

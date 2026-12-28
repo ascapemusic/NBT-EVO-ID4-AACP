@@ -21,7 +21,7 @@ body:
     validations: {required: true}
   - type: input
     id: version
-    attributes: {label: Version of this project, description: "In the car: menu entry > About", placeholder: "1.6 pre-release"}
+    attributes: {label: Version of this project, description: "In the car: menu entry > About", placeholder: "1.7 beta"}
     validations: {required: true}
   - type: input
     id: phone

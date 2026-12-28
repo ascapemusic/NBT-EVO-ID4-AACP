@@ -234,7 +234,6 @@ static void testBridge() {
     assert(waitSessions(1, 3.0));
     int s = sessionFd();
     assert(s >= 0);
-    assert(usb.phonePresent());
     unlink("/tmp/nbt_usbacc_dev/android01");   // from here on only oap12 says a phone is plugged in
 
     // Head unit -> phone, written in pieces that split headers: arrives byte-exact.
@@ -273,14 +272,12 @@ static void testBridge() {
     assert(waitSessions(3, 3.5));
     endSession();
     assert(!waitSessions(4, 4.5));
-    assert(!usb.phonePresent());   // out of sessions: still plugged in, but wireless may have the phone
     printf("session retries: ok\n");
 
     // Replug: the node goes away and comes back -> a fresh start.
     unlink(link);
     close(phone);
     sleep(1);
-    assert(!usb.phonePresent());   // the wireless thread may use the Bluetooth links again
     phone = openPhone(link);
     assert(waitSessions(4, 3.0));
     s = sessionFd();
@@ -304,7 +301,6 @@ static void testBridge() {
     t0 = now();
     usb.stop();
     assert(now() - t0 < 2.0);
-    assert(!usb.phonePresent());
     struct pollfd p2 = { sessionFd(), POLLIN, 0 };
     assert(poll(&p2, 1, 1000) == 1);
     assert(read(sessionFd(), &b, 1) == 0);
@@ -369,7 +365,6 @@ static void testOpenRetries() {
     assert(usb.start());
     sleep(4);   // 4 failed opens, one a second: more than the 3 sessions of a plug-in
     assert(sessions() == base);
-    assert(usb.phonePresent());
     // The driver comes up: same node name, swapped atomically so the watcher never sees it missing.
     int phone = openPhone("/tmp/nbt_usbacc_retry/tmp");
     assert(rename("/tmp/nbt_usbacc_retry/tmp", link) == 0);
@@ -408,17 +403,13 @@ static void testSwitchRetries() {
     assert(dup2(out, 1) == 1);   // stdout is unbuffered (main)
     UsbAccessory usb(&onConnect, NULL, &owner, NULL, dir);
     assert(usb.start());
-    sleep(1);
-    bool trying = usb.phonePresent();   // still being switched
-    sleep(6);
-    bool given_up = !usb.phonePresent();   // the node is still there, but USB gave up on it
+    sleep(7);
     usb.stop();
     assert(dup2(saved, 1) == 1);
     close(saved);
     close(out);
     assert(countLines(log, "android05: accessory switch failed") == 5);
     assert(countLines(log, "android05: giving up after 5 tries") == 1);
-    assert(trying && given_up);
     printf("switch retries: ok\n");
 }
 

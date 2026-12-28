@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Host test of rhmiapp_id4/idrive_key_hold.hpp against a stand-in for iDrive: its thread list, event queues with virtual
 // tables and events. Checks: turns, pushes and BACK are held back only while asked to, only from the controller's places and
-// each event once disposed of; a release goes the way of its press; other software, a list without queues and a second
+// each event once disposed of; MENU once for the phone and twice for iDrive; a release goes the way of its press; other software, a list without queues and a second
 // entry change nothing; remove() gives the queues their own tables back; the hold ends by itself.
 #define NBT_AAD4_HOST_TEST 1
 #include "../rhmiapp_id4/idrive_key_hold.hpp"
@@ -97,11 +97,18 @@ int main() {
     for (unsigned i = 0; i < 6; ++i) assert(!send(keySite, held[i], 1) && !send(keySite, held[i], 1) && !send(keySite, held[i], 0));
     for (unsigned i = 0; i < 7; ++i) assert(send(keySite, free_[i], 1) && send(keySite, free_[i], 0));
     assert(send(keySite, 50, 1));
-    g_toPhone = true;                                         // MEDIA, COM, MAP and NAV for the phone; MENU and OPTION stay
+    g_toPhone = true;                                         // MEDIA, COM, MAP and NAV for the phone; OPTION stays
     const unsigned phone[] = { 4, 5, 6, 7, 15 };
     for (unsigned i = 0; i < 5; ++i) assert(!send(keySite, phone[i], 1) && !send(keySite, phone[i], 0));
-    assert(send(keySite, 1, 1) && send(keySite, 1, 0) && send(keySite, 3, 1) && send(keySite, 3, 0));
-    g_toPhone = false;
+    assert(send(keySite, 3, 1) && send(keySite, 3, 0));
+    // MENU: the first press is the phone's, a quick second one iDrive's, from first press to last release
+    assert(!send(keySite, 1, 1) && !send(keySite, 1, 1) && !send(keySite, 1, 0));
+    g_now += 500; holdUntil(true); assert(send(keySite, 1, 1)); g_now += 1000; holdUntil(true); assert(send(keySite, 1, 1) && send(upSite, 1, 0));
+    assert(!send(keySite, 1, 1) && !send(keySite, 1, 0)); g_now += 850; holdUntil(true); assert(!send(keySite, 1, 1) && !send(keySite, 1, 0));   // too slow
+    assert(!send(keySite, 2, 1) && !send(keySite, 2, 0) && !send(keySite, 1, 1) && !send(keySite, 1, 0));                   // another key between
+    g_now += 5000; holdUntil(false); holdNavUntil(true); assert(!send(keySite, 1, 1) && !send(keySite, 1, 0));             // on iDrive's screens
+    g_now += 300; holdNavUntil(false); assert(send(keySite, 1, 1) && send(keySite, 1, 0));                                 // no phone any more
+    holdUntil(true); g_toPhone = false; assert(send(keySite, 1, 1) && send(keySite, 1, 0));
 
     // NAV alone, on iDrive's own screens; let go under the phone, and ending by itself
     holdUntil(false); holdNavUntil(true);

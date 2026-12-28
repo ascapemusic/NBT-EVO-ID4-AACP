@@ -37,6 +37,36 @@ int main() {
         w.key("MEDIA", true, 0xffffff00u, false, true); w.key("MEDIA", false, 0xffffff40u, false, true);
         assert(w.key("MEDIA", true, 0x100u, false, true) == K::kShow);
         assert(w.key(0, true, 1, false, true) == K::kPass && w.key("MAP", true, 1, false, true) == K::kPass); }
+    // MENU, with the menu app keeping it from iDrive
+    {   K k;                                                                    // in the phone's picture: once, its start screen
+        assert(k.menu(true, 1000, true, false, true) == K::kHome && k.menu(true, 1200, true, false, true) == K::kSwallow);
+        assert(k.menu(false, 1300, true, false, true) == K::kSwallow);
+        assert(k.menu(true, 1701, true, false, true) == K::kHome && k.menu(false, 1750, true, false, true) == K::kSwallow);   // too slow for a pair
+        assert(k.menu(true, 2000, true, false, true) == K::kLeave && k.menu(false, 2050, true, false, true) == K::kSwallow);
+        assert(k.menu(true, 2300, false, true, true) == K::kLeave && k.menu(false, 2350, false, true, true) == K::kSwallow);  // a third one right after
+        assert(k.menu(true, 2900, false, true, true) == K::kShowHome && k.menu(false, 2950, true, false, true) == K::kSwallow); }
+    {   K k;                                                                    // from iDrive's screens, then at once back
+        assert(k.menu(true, 1000, false, true, true) == K::kShowHome && k.menu(false, 1100, true, false, true) == K::kSwallow);
+        assert(k.menu(true, 1500, true, false, true) == K::kLeave && k.menu(false, 1600, false, true, true) == K::kSwallow); }
+    {   K k;                                                                    // another key in between: no pair
+        k.menu(true, 1000, true, false, true); k.menu(false, 1050, true, false, true); k.key("BACK", true, 1100, true, false);
+        assert(k.menu(true, 1300, true, false, true) == K::kHome); }
+    {   K k;                                                                    // the row says iDrive, no hold, no phone, camera: as before
+        assert(k.menu(true, 1000, true, false, false) == K::kPass && k.menu(false, 1050, true, false, false) == K::kPass);
+        assert(k.menu(true, 1300, true, false, false) == K::kPass && k.menu(false, 1350, true, false, false) == K::kPass);
+        assert(k.menu(true, 1500, false, false, true) == K::kPass && k.menu(false, 1550, false, false, true) == K::kPass); }
+    {   nbt::MenuTwice m;                                                       // the key hold's side: a press of iDrive's stays its own
+        assert(!m.press(1000, 800, false) && !m.press(1500, 800, true)); m.release();
+        assert(m.press(2000, 800, true)); m.release();
+        assert(!m.press(2790, 800, true) && !m.press(9000, 800, true)); m.release();   // the second one, held for long
+        assert(m.press(9100, 800, true)); m.release();
+        nbt::MenuTwice w; assert(w.press(0xffffff00u, 800, true)); w.release(); assert(!w.press(0x100u, 800, true)); }
+    {   nbt::HomeLater h;
+        assert(!h.due(1000, true)); h.ask(1000);
+        assert(!h.due(1100, false) && !h.due(1500, true) && !h.due(1700, true) && h.due(1802, true) && !h.due(2000, true));
+        h.ask(3000); assert(!h.due(3100, true) && !h.due(3300, false) && !h.due(3500, true) && h.due(3801, true));   // it went again
+        h.ask(5000); h.drop(); assert(!h.due(5100, true) && !h.due(5500, true));
+        h.ask(6000); assert(!h.due(11000, false) && !h.due(12100, true) && !h.due(12500, true)); }                  // too late
     printf("test_keys_back OK\n");
     return 0;
 }

@@ -11,6 +11,10 @@
  * Calls: these are the bare microphones, they hear the car's speakers, and nothing in the car takes that out for us (BMW's
  * hands-free program does it for its own calls only). So the far end would hear itself. While it speaks the microphone is
  * turned down, unless the driver speaks over it (struct echo; NBT_MIC_ECHO=0: off).
+ * NBT_CALL_MIC=/output_mono_MIC_Prepro (off by default, since 1.7): for calls, the microphone as the car itself has worked on
+ * it. This unit's sound router names it; whether it is open to us, and has the echo taken out, only a car can tell, so the log
+ * has its level. NBT_CALL_MIC_RATE, default 16000, one channel. Not to be opened, nothing from it for 2.5 s or silent for 5 s: the way
+ * above, within the same call.
  */
 #include <pthread.h>
 #include <stdio.h>
@@ -69,14 +73,25 @@ static double echo_gain(struct echo* e, const short* sm, size_t count, unsigned 
     return e->gain;
 }
 
+static unsigned car_mic_rate(void)
+{
+    const int r = getenv("NBT_CALL_MIC_RATE") ? atoi(getenv("NBT_CALL_MIC_RATE")) : 16000;
+    return r >= 8000 && r <= 48000 ? (unsigned)r : 16000;
+}
+
 static void* mic_thread(void* arg)
 {
     struct a2i a;
     struct a2i_config c;
     void* h = 0;
-    const char* endpoint = getenv("NBT_MIC_ENDPOINT") ? getenv("NBT_MIC_ENDPOINT") : "/output_multich_0";
-    const unsigned in_rate = getenv("NBT_MIC_RATE") ? (unsigned)atoi(getenv("NBT_MIC_RATE")) : 22050;
-    const unsigned in_ch = getenv("NBT_MIC_CHANNELS") ? (unsigned)atoi(getenv("NBT_MIC_CHANNELS")) : 4;
+    const char* const own_endpoint = getenv("NBT_MIC_ENDPOINT") ? getenv("NBT_MIC_ENDPOINT") : "/output_multich_0";
+    const unsigned own_rate = getenv("NBT_MIC_RATE") ? (unsigned)atoi(getenv("NBT_MIC_RATE")) : 22050;
+    const unsigned own_ch = getenv("NBT_MIC_CHANNELS") ? (unsigned)atoi(getenv("NBT_MIC_CHANNELS")) : 4;
+    const char* const cars = g_call ? getenv("NBT_CALL_MIC") : 0;
+    int car_mic = cars && cars[0] == '/';
+    const char* endpoint = car_mic ? cars : own_endpoint;
+    unsigned in_rate = car_mic ? car_mic_rate() : own_rate;
+    unsigned in_ch = car_mic ? 1 : own_ch;
     const int gain = getenv("NBT_MIC_GAIN") ? atoi(getenv("NBT_MIC_GAIN")) : 4;
     const unsigned per_packet = g_frames > 0 && g_codec != CODEC_OPUS ? (unsigned)g_frames : (unsigned)g_rate / 50;   /* 20 ms */
     const int echo_on = g_call && !(getenv("NBT_MIC_ECHO") && !strcmp(getenv("NBT_MIC_ECHO"), "0"));
@@ -88,9 +103,10 @@ static void* mic_thread(void* arg)
     unsigned n = 0, pos = 0, seq = 0, ts = 0;
     unsigned long long counter = 0, sent = 0;
     int prev = 0, s = -1, r, reopened = 0, came = 0;
-    long long opened_at;
+    long long opened_at, car_at = ms_now(), heard = 0;
+    unsigned long long level_sum = 0, level_n = 0;
     (void)arg;
-    if (!pkt || !wire || in_ch < 1 || in_rate < 8000 || (g_codec == CODEC_OPUS && !enc) || a2i_load(&a)) {
+    if (!pkt || !wire || own_ch < 1 || own_rate < 8000 || (g_codec == CODEC_OPUS && !enc) || a2i_load(&a)) {
         say("mic: no microphone (A2I library or memory)");
         goto out;
     }
@@ -119,7 +135,7 @@ static void* mic_thread(void* arg)
     }
     flag_set(MIC_FLAG, 0);
     say("mic: %s %u Hz %u ch -> %s %d Hz %d ch, %u frames per packet, gain %d%s", endpoint, in_rate, in_ch,
-        codec_name(g_codec), g_rate, g_channels, per_packet, gain, echo_on ? ", down while the far end speaks" : "");
+        codec_name(g_codec), g_rate, g_channels, per_packet, gain, echo_on && !car_mic ? ", down while the far end speaks" : "");
     opened_at = ms_now();
     while (!g_closing && !g_stop) {
         void* buf = 0;
@@ -127,6 +143,22 @@ static void* mic_thread(void* arg)
         const short* sm;
         size_t count, f;
         double level = gain;
+        if (car_mic && ms_now() - (heard ? heard : car_at) > (heard ? 15000 : came ? 5000 : 2500)) {
+            say("mic: %s: %s: the usual microphone instead", endpoint, came ? "silent" : "nothing came");
+            if (h) {
+                a.stop(h);
+                a.close(&h);
+            }
+            car_mic = 0;
+            c.endpoint = endpoint = own_endpoint;
+            c.rate = in_rate = own_rate;
+            c.channels = in_ch = own_ch;
+            c.interleaved = in_ch > 1;
+            h = 0;
+            pos = 0;
+            prev = came = reopened = 0;
+            opened_at = 0;   /* opened at once, below */
+        }
         if (ms_now() - opened_at > (came ? 1500 : 800) && reopened < 20) {
             /* the car's phone program had the microphone when this opened it: nothing comes then (2026-12-16); or it took
              * it in the middle, and what is not opened again stays silent to the end of the call */
@@ -164,7 +196,19 @@ static void* mic_thread(void* arg)
         reopened = 0;
         sm = (const short*)buf;
         count = size / (2 * in_ch);
-        if (echo_on)
+        if (car_mic) {
+            for (f = 0; f < count; ++f)
+                level_sum += (unsigned long long)abs(sm[f]);
+            for (f = 0; f < count && !sm[f]; ++f)
+                ;
+            if (f < count)
+                heard = ms_now();
+            level_n += count;
+            if (level_n >= 10ULL * in_rate) {
+                say("mic: %s: level %u over 10 s, the far end %d", endpoint, (unsigned)(level_sum / level_n), audio_far_level());
+                level_sum = level_n = 0;
+            }
+        } else if (echo_on)
             level = gain * echo_gain(&echo, sm, count, in_ch, ms_now());
         for (f = 0; f < count; ++f, sm += in_ch) {
             const int cur = in_ch > 1 ? (sm[0] + sm[1]) / 2 : sm[0];

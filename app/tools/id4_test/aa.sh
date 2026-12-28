@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 # Runs on an iDrive 4 unit, on hu-omap, from /dev/shmem (RAM): a restart of the unit removes everything.
-#   aa.sh start usb|wlan|bt [NBT_NAME=value ...]     aa.sh probe | stop | restore | btlog | status | clean
+#   aa.sh start usb|wlan|bt|stick [NBT_NAME=value ...]     aa.sh probe | stop | restore | btlog | status | clean
 #   aa.sh restart | later <seconds> | reboot         (the iDrive menu page: Restart, "Start with the car", Reboot)
 #   aa.sh cp-start | cp-stop | cp-restart | cp-later <seconds> | cplog      (the CarPlay menu entry)   aa.sh stop-all
 # Android Auto and CarPlay are two separate menu entries, each switched on and off alone. They share what the car has only
@@ -16,6 +16,8 @@
 # CarPlay (nbt-carplay, menu.sh install-carplay) has two processes of its own, which cannot stop Android Auto.
 # By cable: the file "connection" in an entry's own folder says wired (its Connection row). Each entry has its own, read when
 # it starts. The hotspot is only set up while an entry that is on goes without a cable.
+# Over a USB Wi-Fi stick (menu.sh install-wifi): the same file says stick. nbt-wifi makes a network of its own on the stick, for
+# cars without a Wi-Fi antenna, and the car's hotspot is left alone. It runs while an entry that is on needs it (wifilog).
 # probe: asks the car about its hotspot, changes nothing. restore: puts the hotspot back if bt could not.
 # Parked tests only. car.sh (on the PC) calls it.
 D=/dev/shmem
@@ -34,7 +36,9 @@ if [ "$BIN" != $D/nbt-aad-id4 ]; then
     APBAK=$HERE/ap.bak               # on the disk: survives a power-off mid-run
     NBT_ID4_AP_BAK=$APBAK; NBT_ID4_AP_KEY=$HERE/ap.key; export NBT_ID4_AP_BAK NBT_ID4_AP_KEY
 fi
-CPBIN=$HERE/nbt-carplay          # CarPlay: the program; without a cable also its Bluetooth link (--id4-bt carplay)
+LGPID=$D/nbt-aad-id4-logs.pid     # copies the logs to the disk, into the folder logs (src/log_keep.hpp); off: the file logs.off
+LGLOG=$D/nbt-aad-id4-logs.log
+CPBIN=$HERE/nbt-carplay          # CarPlay: the program; next to it --id4-bt: carplay = its Bluetooth link, by cable sound (sound over CarPlay)
 CPCONN=${HERE%/*}/NbtCarPlay4/connection   # says wired: CarPlay by cable
 CPSOUND=${HERE%/*}/NbtCarPlay4/sound-bluetooth   # there: music and calls over the car's Bluetooth, not over CarPlay
 CPPID=$D/nbt-aad-id4-cp.pid
@@ -42,10 +46,16 @@ CPLOG=$D/nbt-aad-id4-cp.log
 CPBTPID=$D/nbt-aad-id4-cpbt.pid
 CPBTLOG=$D/nbt-aad-id4-cpbt.log
 CPCFG=$D/nbt-aad-id4-cp.cfg      # hotspot name and password for nbt-carplay; gone after stop
-AAON=$D/nbt-aad-id4.aa-on        # Android Auto is switched on; the word in it: usb, wlan or bt
-CPON=$D/nbt-aad-id4.cp-on        # CarPlay is switched on; the word in it: usb or bt
-MODEF=$D/nbt-aad-id4.mode        # what nbt-aad was started for: usb, wlan or bt
-ANN=$D/nbt-aad-id4.announce      # there: the Bluetooth helper announces Android Auto
+AAON=$D/nbt-aad-id4.aa-on        # Android Auto is switched on; the word in it: usb, wlan, bt or stick
+CPON=$D/nbt-aad-id4.cp-on        # CarPlay is switched on; the word in it: usb, bt or stick
+WFBIN=$HERE/nbt-wifi             # the network on a USB Wi-Fi stick; its firmware in the folder wifi
+WFPID=$D/nbt-aad-id4-wifi.pid
+WFLOG=$D/nbt-aad-id4-wifi.log
+WFON=$D/nbt-aad-id4.wifi-on      # who keeps it running (start_wifi); gone = it ends
+STCFG=$D/nbt-aad-id4-stick.cfg   # the stick's network for nbt-aad, written by --id4-bt run
+RUNF=$D/nbt-aad-id4.hotspot      # what --id4-bt run was started for: 1 = with the hotspot, 0 = without
+MODEF=$D/nbt-aad-id4.mode        # what nbt-aad was started for: usb, wlan, bt or stick
+ANN=$D/nbt-aad-id4.announce      # there: the Bluetooth helper announces Android Auto (the word stick in it: while the stick's network is up)
 LOCK=$D/nbt-aad-id4.lock         # one change at a time: both entries may start with the car
 GUARD=$HERE/start.guard          # quick restarts of the head unit in a row (guard)
 GUARD1=$D/nbt-aad-id4.guard      # this start of the head unit: ok, blocked or lifted
@@ -59,7 +69,7 @@ running() {
     pid=
     [ -f ${1:-$PIDF} ] && pid=`cat ${1:-$PIDF}`
     [ -n "$pid" ] || return 1
-    case "`pidin -p $pid ar 2>/dev/null`" in *nbt-aad-id4*|*nbt-carplay*) return 0 ;; esac
+    case "`pidin -p $pid ar 2>/dev/null`" in *nbt-aad-id4*|*nbt-carplay*|*nbt-wifi*) return 0 ;; esac
     return 1
 }
 # Replaces the (sub)shell, so that $! is the program itself.
@@ -86,13 +96,21 @@ stop_bt() {
 
 have_carplay() { [ "$BIN" != $D/nbt-aad-id4 ] && [ -x $CPBIN ]; }
 cp_usb() { grep "^usb" $CPON >/dev/null 2>&1; }           # CarPlay is on, by cable
-cp_hotspot() { [ -f $CPON ] && ! cp_usb; }                # CarPlay is on, over the hotspot
+cp_stick() { grep "^stick" $CPON >/dev/null 2>&1; }       # CarPlay is on, over a USB Wi-Fi stick
+cp_hotspot() { [ -f $CPON ] && ! cp_usb && ! cp_stick; }                # CarPlay is on, over the hotspot
 cp_up() { running $CPPID && { cp_usb || running $CPBTPID; }; }
 # In $HERE: it reads the file car.brand there.
 start_carplay() {
     stop_carplay
+    rm -f $CPBTLOG
+    sound=--sound; [ -f $CPSOUND ] && sound=
     if cp_usb; then
-        ( trap - 0; trap "" 1; cd $HERE; exec $CPBIN --usb --state $HERE/carplay-state --nav $D/nbt-aad-nav.state ) </dev/null >$CPLOG 2>&1 &
+        # keeps the car's hands-free and music links to that iPhone off meanwhile; CarPlay runs without it too
+        if [ -n "$sound" ]; then
+            ( trap - 0; trap "" 1; helper sound ) </dev/null >$CPBTLOG 2>&1 &
+            echo $! > $CPBTPID
+        fi
+        ( trap - 0; trap "" 1; cd $HERE; exec $CPBIN --usb --state $HERE/carplay-state --nav $D/nbt-aad-nav.state $sound ) </dev/null >$CPLOG 2>&1 &
         echo $! > $CPPID
         sleep 1
         if cp_up; then echo "CarPlay started, by cable"; return 0; fi
@@ -100,13 +118,15 @@ start_carplay() {
         stop_carplay
         return 1
     fi
-    sound=--sound; [ -f $CPSOUND ] && sound=
+    way=; NBT_ID4_CP_STICK=0
+    if cp_stick; then way=--stick; NBT_ID4_CP_STICK=1; fi
+    export NBT_ID4_CP_STICK
     ( trap - 0; trap "" 1; helper carplay ) </dev/null >$CPBTLOG 2>&1 &
     echo $! > $CPBTPID
-    ( trap - 0; trap "" 1; cd $HERE; exec $CPBIN --cfg $CPCFG --state $HERE/carplay-state --nav $D/nbt-aad-nav.state $sound ) </dev/null >$CPLOG 2>&1 &
+    ( trap - 0; trap "" 1; cd $HERE; exec $CPBIN $way --cfg $CPCFG --state $HERE/carplay-state --nav $D/nbt-aad-nav.state $sound ) </dev/null >$CPLOG 2>&1 &
     echo $! > $CPPID
     sleep 1
-    if cp_up; then echo "CarPlay started"; return 0; fi
+    if cp_up; then echo "CarPlay started${way:+, over the USB Wi-Fi adapter}"; return 0; fi
     echo "CarPlay did not start (Android Auto is not affected): see cplog"
     stop_carplay
     return 1
@@ -126,6 +146,44 @@ stop_carplay() {
     rm -f $CPCFG $D/nbt-carplay-*       # its own files in RAM
 }
 
+# nbt-wifi, started again when it ends by itself: it does so when the unit's USB does not let go of a transfer. The token in
+# $WFON says which loop is the one in charge; without it the loop ends.
+start_wifi() {
+    if [ ! -x $WFBIN ]; then echo "nbt-wifi is not in $HERE: no USB Wi-Fi adapter"; return 1; fi
+    [ -f $WFON ] && running $WFPID && return 0
+    stop_wifi
+    rm -f $WFLOG
+    echo $$ > $WFON
+    ( trap - 0; trap "" 1; cd $HERE
+      quick=0
+      while mine; do
+          s=$SECONDS
+          $WFBIN --dir $HERE </dev/null >>$WFLOG 2>&1 &
+          w=$!
+          echo $w > $WFPID
+          mine || kill -TERM $w
+          wait $w
+          mine || break
+          quick=$((quick+1))
+          [ $((${SECONDS:-0}-${s:-0})) -gt 60 ] && quick=0
+          if [ $quick -ge 5 ]; then sleep 30; else sleep 3; fi
+      done ) </dev/null >/dev/null 2>&1 &
+    sleep 1
+    echo "USB Wi-Fi adapter: started"
+    return 0
+}
+mine() { [ "`cat $WFON 2>/dev/null`" = $$ ]; }
+stop_wifi() {
+    rm -f $WFON
+    if running $WFPID; then
+        kill -TERM $pid
+        n=0
+        while running $WFPID && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+        if running $WFPID; then echo "USB Wi-Fi adapter: no answer after $n s: killed"; kill -KILL $pid; fi
+    fi
+    rm -f $WFPID $D/nbt-wifi-ap
+}
+
 # It clears what it drew on the way out.
 stop_cluster() {
     if running $CLPID; then
@@ -137,7 +195,24 @@ stop_cluster() {
     rm -f $CLPID
 }
 
-# What nbt-aad and the helpers get. $1: usb, wlan or bt; then NBT_NAME=value, after the ones in the file settings.
+# From the first start to the last stop: what a restart of the head unit would take away.
+start_logs() {
+    [ "$BIN" != $D/nbt-aad-id4 ] && [ ! -f $HERE/logs.off ] || return 0
+    running $LGPID && return 0
+    ( trap - 0; trap "" 1; exec $BIN --keep-logs $HERE/logs ) </dev/null >$LGLOG 2>&1 &
+    echo $! > $LGPID
+}
+stop_logs() {       # it copies what is new once more
+    if running $LGPID; then
+        kill -TERM $pid
+        n=0
+        while running $LGPID && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
+        running $LGPID && kill -KILL $pid
+    fi
+    rm -f $LGPID
+}
+
+# What nbt-aad and the helpers get. $1: usb, wlan, bt or stick; then NBT_NAME=value, after the ones in the file settings.
 set_env() {
     how=$1; shift
     NBT_WIRELESS=0                  # usb, wlan: no Bluetooth service, no hotspot changes (wlan = the car calls the phone)
@@ -149,6 +224,10 @@ set_env() {
           NBT_AP_IF=uap0; NBT_AP_IP=172.16.222.1       # the hotspot
           NBT_AA_PORT=8100          # the car's firewall lets the hotspot in on this one, and nothing else uses it
           export NBT_BTSPP_DEV NBT_AP_CFG NBT_SPP_REREG_S NBT_AP_IF NBT_AP_IP NBT_AA_PORT ;;
+    stick) NBT_USB=0; NBT_WIRELESS=1; NBT_AA_STICK=1    # listens on 127.0.0.1 only: nbt-wifi hands the phone's connection on
+          NBT_BTSPP_DEV=/dev/nbtaa0; NBT_AP_CFG=$STCFG; NBT_SPP_REREG_S=0
+          NBT_AP_IP=192.168.105.1; NBT_AA_PORT=8100    # what the phone is told: nbt-wifi's
+          export NBT_AA_STICK NBT_BTSPP_DEV NBT_AP_CFG NBT_SPP_REREG_S NBT_AP_IP NBT_AA_PORT ;;
     esac
     NBT_VEHICLE=bmw
     NBT_VOL_OSD=1                   # the volume bar
@@ -165,7 +244,8 @@ set_env() {
     small) NBT_VID_DPI=120; export NBT_VID_DPI ;;        # 140 is what fits best (sdr_builder.cpp); higher = everything bigger
     large) NBT_VID_DPI=150; export NBT_VID_DPI ;;        # at 160 the microphone slid under an app icon
     esac
-    export NBT_DRIVER_SIDE
+    NBT_CALLS=0; [ -f $HERE/carplay-calls.on ] && NBT_CALLS=1    # the iPhone's calls for the cluster: nbt-carplay asks for them
+    export NBT_DRIVER_SIDE NBT_CALLS
     [ -f $HERE/settings ] && [ "$BIN" != $D/nbt-aad-id4 ] && set -- `grep '^NBT_[A-Z0-9_]*=[^ ]*$' $HERE/settings` "$@"
     for a in "$@"; do
         case "$a" in
@@ -197,7 +277,9 @@ lock() {
 }
 wanted() { [ -f $AAON ] || [ -f $CPON ]; }
 
-start_bt() {
+start_bt() {   # 1 = with the car's hotspot, 0 = without (both phones on a stick or a cable)
+    NBT_ID4_HOTSPOT=$1; export NBT_ID4_HOTSPOT
+    echo $1 > $RUNF
     ( trap - 0; trap "" 1; helper run ) </dev/null >$BTLOG 2>&1 &
     echo $! > $BTPID
     n=0
@@ -206,7 +288,10 @@ start_bt() {
         grep "Id4Bt. ready" $BTLOG >/dev/null 2>&1 && break
         running $BTPID || break
     done
-    if wanted && grep "Id4Bt. ready" $BTLOG >/dev/null 2>&1 && running $BTPID; then echo "Bluetooth and hotspot ready after $n s"; return 0; fi
+    if wanted && grep "Id4Bt. ready" $BTLOG >/dev/null 2>&1 && running $BTPID; then
+        if [ $1 = 1 ]; then echo "Bluetooth and hotspot ready after $n s"; else echo "Bluetooth ready after $n s"; fi
+        return 0
+    fi
     echo "Bluetooth start failed:"; cat $BTLOG; stop_bt; return 1
 }
 start_daemon() {
@@ -237,7 +322,11 @@ stop_all() {
     rm -f $AAON $CPON $ANN
     stop_carplay
     stop_daemon
+    stop_wifi
     stop_bt
+    rc=$?
+    stop_logs
+    return $rc
 }
 # An Android Auto phone is on right now (the last word of nbt-aad's record).
 aa_phone() {
@@ -253,13 +342,19 @@ apply() {
     if ! wanted; then stop_all; return $?; fi
     aa=
     [ -f $AAON ] && aa=`cat $AAON`
-    set_env ${aa:-bt} "$@"
+    def=bt; cp_stick && def=stick
+    set_env ${aa:-$def} "$@"
     cd $D
-    if [ "$aa" = bt ]; then echo on > $ANN; else rm -f $ANN; fi
+    start_logs
+    case "$aa" in bt) echo on > $ANN ;; stick) echo stick > $ANN ;; *) rm -f $ANN ;; esac
     [ -f $CPON ] || stop_carplay
     if running && [ "`cat $MODEF 2>/dev/null`" != $how ]; then stop_daemon; fi
-    if [ "$aa" = bt ] || cp_hotspot; then
-        running $BTPID || start_bt || return 1
+    if [ "$aa" = stick ] || cp_stick; then start_wifi || return 1; else stop_wifi; fi
+    hs=0
+    if [ "$aa" = bt ] || cp_hotspot; then hs=1; fi
+    if [ $hs = 1 ] || [ "$aa" = stick ]; then
+        if running $BTPID && [ "`cat $RUNF 2>/dev/null`" != $hs ]; then stop_bt || return 1; fi
+        running $BTPID || start_bt $hs || return 1
     else
         stop_bt || return 1
     fi
@@ -305,11 +400,14 @@ guard() {
 phone_on() { [ -f $D/nbt-aad-state ] && read st rest < $D/nbt-aad-state && [ "$st" = connected ]; }
 keep() { [ -f $GUARD1 ] && { echo $1 > $GUARD; sync; } 2>/dev/null; }   # on the disk at once, if the unit has the command
 guard_lift() { [ -f $GUARD1 ] && echo lifted > $GUARD1; return 0; }       # the driver asked for it
-aa_start() {   # usb|wlan|bt [NBT_NAME=value ...]
+aa_start() {   # usb|wlan|bt|stick [NBT_NAME=value ...]
     h=$1
-    # the menu's Connection row: the file "connection" says wired
-    if [ "$h" = bt ] && [ "$BIN" != $D/nbt-aad-id4 ] && grep "^wired" $HERE/connection >/dev/null 2>&1; then h=usb; fi
-    case "$h" in usb|wlan|bt) ;; *) echo "start usb, start wlan or start bt"; exit 2 ;; esac
+    # the menu's Connection row: the file "connection" says wired or stick
+    if [ "$h" = bt ] && [ "$BIN" != $D/nbt-aad-id4 ]; then
+        if grep "^wired" $HERE/connection >/dev/null 2>&1; then h=usb; fi
+        if grep "^stick" $HERE/connection >/dev/null 2>&1; then h=stick; fi
+    fi
+    case "$h" in usb|wlan|bt|stick) ;; *) echo "start usb, start wlan, start bt or start stick"; exit 2 ;; esac
     shift
     if [ -f $AAON ] && running; then echo "already running, pid $pid"; exit 1; fi
     echo $h > $AAON
@@ -318,7 +416,9 @@ aa_start() {   # usb|wlan|bt [NBT_NAME=value ...]
 cp_start() {
     have_carplay || { echo "nbt-carplay is not in $HERE"; exit 1; }
     if [ -f $CPON ] && running && running $CPPID; then echo "already running, pid $pid"; exit 1; fi
-    if grep "^wired" $CPCONN >/dev/null 2>&1; then echo usb > $CPON; else echo bt > $CPON; fi
+    if grep "^wired" $CPCONN >/dev/null 2>&1; then echo usb > $CPON
+    elif grep "^stick" $CPCONN >/dev/null 2>&1; then echo stick > $CPON
+    else echo bt > $CPON; fi
     apply || failed $CPON
 }
 cp_stop() { apply; }
@@ -396,24 +496,25 @@ probe|restore)
     exit $? ;;
 btlog) cat $BTLOG ;;
 clusterlog) cat $CLLOG ;;
-cplog) cp_usb || cat $CPBTLOG; cat $CPLOG ;;
+wifilog) cat $WFLOG ;;
+cplog) [ -f $CPBTLOG ] && cat $CPBTLOG; cat $CPLOG ;;
 status)
     if running; then pidin -p $pid ar; else echo "not running"; fi
     if running $BTPID; then pidin -p $pid ar; fi
-    for f in $CLPID $CPPID $CPBTPID; do running $f && pidin -p $pid ar; done
+    for f in $CLPID $CPPID $CPBTPID $LGPID $WFPID; do running $f && pidin -p $pid ar; done
     [ -f $APBAK ] && echo "the hotspot has our settings"
     pidin in
     $LM get layer 0x80000000
     ls -d /opt/aa /var/opt/aa 2>/dev/null && echo "WARNING: files outside RAM"
     ;;
 clean)
-    if running || running $BTPID || running $CLPID || running $CPPID || running $CPBTPID; then echo "still running: stop first"; exit 1; fi
+    if running || running $BTPID || running $CLPID || running $CPPID || running $CPBTPID || running $LGPID || running $WFPID; then echo "still running: stop first"; exit 1; fi
     if [ -f $APBAK ]; then echo "the hotspot settings of the car are not back: run restore first"; exit 1; fi
     # Every file name the program uses in RAM, and the files we copied.
-    rm -f $D/nbt-aad-* $D/nbt-aa-* $D/nbt-carplay-* $D/nbt-aad.log $D/aa.sh
-    echo "left in RAM:"; ls $D | while read f; do case "$f" in nbt-aa*|aa.sh) echo "$f" ;; esac; done
+    rm -f $D/nbt-aad-* $D/nbt-aa-* $D/nbt-carplay-* $D/nbt-wifi-* $D/nbt-aad.log $D/aa.sh
+    echo "left in RAM:"; ls $D | while read f; do case "$f" in nbt-aa*|nbt-wifi*|aa.sh) echo "$f" ;; esac; done
     ls -d /opt/aa /var/opt/aa 2>/dev/null && echo "WARNING: files outside RAM"
     ;;
-*)  echo "start usb|wlan|bt [NBT_NAME=value ...], restart, later <s>, cp-start, cp-stop, cp-restart, cp-later <s>, stop-all, reboot, probe, stop, restore, btlog, clusterlog, cplog, status, clean"; exit 2 ;;
+*)  echo "start usb|wlan|bt|stick [NBT_NAME=value ...], restart, later <s>, cp-start, cp-stop, cp-restart, cp-later <s>, stop-all, reboot, probe, stop, restore, btlog, clusterlog, cplog, wifilog, status, clean"; exit 2 ;;
 esac
 exit 0

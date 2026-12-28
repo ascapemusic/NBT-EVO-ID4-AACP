@@ -8,7 +8,8 @@
 // - a USB session is never replaced by a wireless connection (the phone on the cable wins; the wireless thread also
 //   leaves the Bluetooth links alone while a USB phone is plugged in, so it is not offered the Wi-Fi either);
 // - a wireless session is not interrupted by a phone being plugged in: USB waits until it ends;
-// - a wireless connection may replace a wireless session (the phone reconnected before we noticed it left).
+// - a wireless connection may replace a wireless session (the phone reconnected before we noticed it left);
+// - CarPlay keeps the screen, except when its iPhone is off the car's Bluetooth: main.cpp then ends it before it asks here.
 
 #include <pthread.h>
 

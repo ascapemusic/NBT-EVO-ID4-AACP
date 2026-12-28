@@ -97,8 +97,10 @@
 #include "phone_front.hpp"
 #include "aa_step.hpp"
 #include "cluster/screen_nav.hpp"
+#include "cluster/media_state.hpp"        // the song, for the same
 #include "cluster/nav_state_file.hpp"     // directions for --id4-cluster
 #include "id4_cluster.hpp"
+#include "log_keep.hpp"                   // the logs, on the disk (--keep-logs)
 #include "id4_bt.hpp"                     // Bluetooth service and hotspot (--id4-bt)
 #include "carplay_link.hpp"               // CarPlay: nbt-carplay's picture and keys
 #include "carplay_sound.hpp"
@@ -106,7 +108,13 @@
 #include "aa_keys.hpp"
 #include "car/ccs_config.hpp"
 #include "car/ccs_input.hpp"
+#include "aa_mic.hpp"
+#include "car/car_file.hpp"
+#include "car/gps.hpp"
+#include "car/vehicle.hpp"
 #include "car/gear.hpp"
+#include "car/car_calls.hpp"               // the iPhone's calls in the cluster and in iDrive
+#include "car/cameras.hpp"
 #include "car/volume_input.hpp"
 #include "car/input_activity.hpp"
 #include "most/client.hpp"
@@ -162,7 +170,13 @@ static nbt::most::Client g_most;             // the one MOST client, started onc
 static nbt::car::CcsInput g_ccs;             // iDrive controller and voice button: a consumer of g_most
 static nbt::car::VolumeInput g_carVolume;    // the car's volume for the bar: a consumer of g_most
 static nbt::car::InputActivity g_carInput;   // any car control the driver touched: a consumer of g_most
+static nbt::car::Cameras g_cameras;          // side view, night vision
+static nbt::car::CarCalls g_carCalls;
 static nbt::car::CarGear g_carGear;          // the car's gear: a consumer of g_most
+static nbt::car::CarFile g_carFile;          // the same for CarPlay
+static bool g_carplayOn = false;             // main thread
+static nbt::car::CarGps g_carGps;            // the car's position and heading for the phone: a consumer of g_most
+static nbt::car::CarVehicle g_carVehicle;    // its speed, gear and parking brake for the phone: a consumer of g_most
 static nbt::most::Trace g_mostTrace;         // NBT_MOST_LOG=1: logs what g_most sees
 static volatile sig_atomic_t g_mainWake = 0;   // cuts the main loop's 250 ms sleep short
 
@@ -395,6 +409,7 @@ static void writeUiState(const char* state, int overlay) {
 static void onNavStatus(uint16_t id, const uint8_t* body, size_t len, void*) {
     if (*nbt::navfile::file() && body) nbt::navfile::nav_status(id, body, len);
 }
+static void onMediaStatus(uint16_t id, const uint8_t* body, size_t len, void*) { nbt::mediafile::message(id, body, len); }
 static volatile bool g_sessionActive = false;   // a session is running (set by connect/end callbacks)
 static nbt::SessionOwner g_owner;               // which transport that session came in on (session_owner.hpp)
 static const char* sessionKind() {
@@ -403,11 +418,16 @@ static const char* sessionKind() {
 }
 static pthread_mutex_t g_connectMutex = PTHREAD_MUTEX_INITIALIZER;   // serializes the start of a session
 static bool wirelessSessionActive() { return g_owner.get() == nbt::kTransportTcp; }
+// CarPlay runs, but its iPhone is off the car's Bluetooth (the file is id4_bt.cpp's, only without the cable): an Android phone
+// gets its Wi-Fi details as without CarPlay, and takes over once it connects (startSession()).
+static bool carplayGivesWay() { return g_owner.get() == nbt::kTransportCarplay && access("/dev/shmem/nbt-carplay-alone", F_OK) == 0; }
+static void endCarplay();
 static nbt::VideoManager* g_video = NULL;       // for the session callbacks (valid between init and teardown)
 
 // Prints the Wi-Fi clients the head unit currently knows on the hotspot (ARP table), so a log shows whether the phone
 // actually joined the network it was offered.
 static void logStations(const char* tag) {
+    if (nbt::stickEnabled()) return;   // nbt-wifi's network: its log has them
     const std::string net = nbt::subnetPrefix24(nbt::hotspotIp());
     FILE* p = popen("arp -an", "r");
     if (!p) return;
@@ -447,6 +467,7 @@ static int ifaceHasIpv4(const char* ifn) {
 // Ignition off/on while the head unit stays up switches the hotspot off and on again under a daemon that keeps running:
 // the phone then takes the Wi-Fi details over Bluetooth but never connects until there is a new listening socket.
 static void recoverWifiPath(const char* why) {
+    if (nbt::stickEnabled()) return;   // the listener is on loopback: always there
     if (g_tcp) g_tcp->requestRebind(why);
     fflush(stdout);
 }
@@ -469,10 +490,10 @@ static void* wirelessThread(void*) {
     int fails = 0;              // handshakes in a row that failed
     while (g_running) {
         // Nothing to do while a session is running; re-arm after it ends.
-        if (g_sessionActive) { sleep(1); continue; }
+        if (g_sessionActive && !carplayGivesWay()) { sleep(1); continue; }
 
         // Watch the hotspot while idle (every ~2 s).
-        if ((apPoll++ % 4) == 0) {
+        if ((apPoll++ % 4) == 0 && !nbt::stickEnabled()) {
             int st = ifaceHasIpv4(ifn);
             if (st >= 0 && st != apState) {
                 if (st == 0) printf("[Wireless] %s has no IP address: the car's hotspot is off\n", ifn);
@@ -657,6 +678,8 @@ static void onCodecConfig(const uint8_t* config_data, size_t config_len, void* u
     }
 }
 
+static nbt::ScreenNav g_screenNav;       // Waze's arrows and speed limit for the cluster
+static bool screenPicture(uint8_t* y, uint8_t* uv, int w, int h, void*) { return g_video && g_video->copyPicture(y, uv, w, h); }
 static double g_sessionStartS = 0;   // upSec() of the last session's start
 static int g_shortSessions = 0;      // sessions in a row that ended within kShortSessionS of connecting
 static const double kShortSessionS = 15.0;
@@ -666,6 +689,7 @@ static void onSessionEnded(void* user_data) {
     const nbt::AASession::Outcome outcome = g_session.outcome();
     if (usb && g_owner.get() == nbt::kTransportUsb && outcome != nbt::AASession::kEstablished)
         usb->noteSessionFailed(outcome == nbt::AASession::kStale);
+    g_screenNav.stop();
     g_sessionActive = false;
     nbt::aaStep("");
     g_owner.set(nbt::kTransportNone);
@@ -684,6 +708,7 @@ static void onSessionEnded(void* user_data) {
     // cached SPS/PPS. The overlay itself is handled by the main loop.
     if (g_video) g_video->endSession();
     nbt::navfile::ended();
+    nbt::mediafile::ended();
 }
 
 // UsbAccessory: no new USB session (and no accessory switch) while a phone is already connected, and a USB bridge
@@ -693,6 +718,10 @@ static nbt::Transport sessionOwner(void*) { return g_owner.get(); }
 // The one way a session starts, for both transports (the TCP accept / connector threads and the USB watch thread
 // may call it at the same time): mayStart() decides whether `t` may take the session from its current owner.
 static void startSession(int client_fd, nbt::TcpServer* server, nbt::Transport t) {
+    if (t == nbt::kTransportTcp && !nbt::usbEnabled() && carplayGivesWay()) {   // before the lock: CarPlay's end takes it too
+        printf("[CarPlay] [%9.3f] an Android phone has connected and the iPhone is off the car's Bluetooth: Android Auto takes over\n", upSec());
+        endCarplay();
+    }
     pthread_mutex_lock(&g_connectMutex);
     nbt::Transport cur = g_owner.get();
     // By cable a phone that knows the hotspot cannot take the session.
@@ -720,7 +749,10 @@ static void startSession(int client_fd, nbt::TcpServer* server, nbt::Transport t
     nbt::aaStep("Android Auto: connecting");
     if (server) server->markSessionActive();
     if (g_video) g_video->prepareForSession();   // decoder ready before frames
+    g_session.setCable(t == nbt::kTransportUsb);
+    if (g_video) g_screenNav.start(&screenPicture, NULL, nbt::kPanelWidth, nbt::kPanelHeight, true);   // Waze's speed limit
     if (!g_session.start(client_fd)) {
+        g_screenNav.stop();
         // start() closed the fd; make sure the server does not wait for a session that never began
         g_owner.set(nbt::kTransportNone);
         g_sessionActive = false;
@@ -737,11 +769,10 @@ static void onClientConnected(int client_fd, void* user_data) {
 
 // ---- CarPlay (carplay_link.hpp, NBT_CARPLAY=1): an iPhone's session in place of an Android Auto one --------------------
 static nbt::CarplayLink g_carplay;
+static void endCarplay() { g_carplay.giveWay(); }
 static nbt::CarplaySound g_carSound;     // the car plays CarPlay's own sound (nbt-carplay --sound)
 static void carplaySoundWanted(bool on, void*) { g_carSound.want(on); g_mainWake = 1; }
 static void carplaySoundTold(nbt::CarplaySound::Answer a, void*) { g_carplay.soundAnswer(a); }
-static nbt::ScreenNav g_screenNav;       // Waze's arrows for the cluster
-static bool screenPicture(uint8_t* y, uint8_t* uv, int w, int h, void*) { return g_video && g_video->copyPicture(y, uv, w, h); }
 static bool onCarplayUp(void*) {
     pthread_mutex_lock(&g_connectMutex);
     const nbt::Transport cur = g_owner.get();
@@ -882,6 +913,7 @@ static bool keyIsIdrives(const nbt::car::CcsEvent& ev) {
 static const char* const kKeysBackFile = "/dev/shmem/nbt-aad-nav-shows";
 static volatile sig_atomic_t g_keysBackMay = 0;
 static nbt::KeysBack g_keysBack;               // the DSI callback thread's
+static nbt::HomeLater g_homeLater;             // MENU's start screen, once the picture is back
 static void keysBackMay(bool may) {
     static int s_said = -1;                    // at the start too: a killed run's file goes
     if (s_said == (may ? 1 : 0)) return;
@@ -902,12 +934,44 @@ static void backHomePoll(bool act) {
     g_session.postKeyEvent(nbt::AAK_HOME, true);
     g_session.postKeyEvent(nbt::AAK_HOME, false);
 }
+static void phoneHome(const char* why) {       // the phone's own start screen: Android Auto's and CarPlay's HOME
+    printf("[Knob] MENU: the phone's start screen%s\n", why);
+    g_session.postKeyEvent(nbt::AAK_HOME, true);
+    g_session.postKeyEvent(nbt::AAK_HOME, false);
+}
 
 // The car's gear (DSI callback thread): in reverse the picture makes room for the camera.
 static void onCarGear(int gear, void*) {
     if (gear == g_gear) return;
     g_gear = gear;
     g_mainWake = 1;
+}
+
+// What the car says about itself, for the phone's navigation (DSI callback thread).
+static void onCarLocation(const nbt::LocationFix& fix, void*) { g_session.postCarLocation(fix); g_carFile.fix(fix); }
+static void onCarSatellites(const nbt::SatelliteStatus& status, void*) { g_session.postCarSatellites(status); }
+static void onCarCompass(int32_t bearing_e6, void*) { g_session.postCarCompass(bearing_e6); }
+static void onCarSpeed(const nbt::CarSpeedSample& speed, void*) { g_session.postCarSpeed(speed); g_carFile.speed(speed); }
+static void onPhoneGear(int aaGear, void*) { g_session.postCarGear(aaGear); g_carFile.gear(aaGear); }
+static void onParkingBrake(bool on, void*) { g_session.postCarParkingBrake(on); }
+
+// The wheel's roller and phone button while the iPhone's calls are in the cluster (DSI callback thread), and its Accept / Hang up.
+static bool onWheelCalls(int fkt, uint8_t v, uint32_t now, void*) { return g_carCalls.wheel(fkt, v, now); }
+static void carCallKey(void*) {
+    if (!g_session.external()) return;
+    g_session.postKeyEvent(nbt::AAK_HEADSETHOOK, true);
+    g_session.postKeyEvent(nbt::AAK_HEADSETHOOK, false);
+}
+static void carCallsService() {
+    static uint32_t s_ms = 0;
+    static bool s_on = false;
+    if (!s_ms || monoMs() - s_ms >= 1000u) {           // the Settings row "CarPlay calls in car"
+        char w[8];
+        menuChoice("carplay-calls.on", w, sizeof w);
+        s_ms = monoMs() | 1u;
+        s_on = *w != 0;
+    }
+    g_carCalls.service(monoMs(), s_on, g_session.external() != NULL && access("/dev/shmem/nbt-carplay-sound", F_OK) == 0);
 }
 
 // The controller and the wheel's buttons (DSI callback thread).
@@ -960,7 +1024,24 @@ static void onKnobEvent(const nbt::car::CcsEvent& ev, void* user) {
         return;
     }
     if (ev.kind == 1) {
-        const nbt::KeysBack::Do k = g_keysBack.key(ev.what, ev.down != 0, monoMs(), g_inputToPhone != 0, g_keysBackMay != 0);
+        const bool menu = ev.what && !strcmp(ev.what, "MENU");
+        const nbt::KeysBack::Do k = menu ? g_keysBack.menu(ev.down != 0, monoMs(), g_inputToPhone != 0, g_keysBackMay != 0, access(kKeysPhone, F_OK) == 0)
+                                         : g_keysBack.key(ev.what, ev.down != 0, monoMs(), g_inputToPhone != 0, g_keysBackMay != 0);
+        if (ev.down && k != nbt::KeysBack::kSwallow) g_homeLater.drop();   // another key since: MENU's is over
+        if (k == nbt::KeysBack::kHome) {
+            g_backHome.other();
+            phoneHome("");
+        } else if (k == nbt::KeysBack::kShowHome) {
+            printf("[Knob] MENU on iDrive's screen: the phone's picture to the front, then its start screen\n");
+            g_homeLater.ask(monoMs());
+            g_showReq = 1;
+            g_mainWake = 1;
+        } else if (k == nbt::KeysBack::kLeave) {
+            printf("[Knob] MENU twice: iDrive's main menu\n");
+            g_showReq = 0;                        // the first press' own, not served yet
+            g_hideReq = 1;
+            g_mainWake = 1;
+        }
         if (k == nbt::KeysBack::kShow) {
             printf("[Knob] %s on iDrive's screen: the phone's picture to the front\n", ev.what);
             g_showReq = 1;
@@ -1033,6 +1114,7 @@ int main(int argc, char* argv[]) {
     // The Bluetooth service and the hotspot, and the cluster, are processes of their own (aa.sh starts them).
     if (argc > 1 && !strcmp(argv[1], "--id4-bt")) return nbt::runId4BtCommand(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "--id4-cluster")) return nbt::runId4ClusterCommand(argc, argv);
+    if (argc > 1 && !strcmp(argv[1], "--keep-logs")) return nbt::logkeep::run(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "--screenshot")) return nbt::runScreenshotCommand(argc, argv);
     if (argc > 1 && (!strcmp(argv[1], "--license") || !strcmp(argv[1], "--licence"))) {
         nbt::printNbtAadLicense();
@@ -1090,6 +1172,8 @@ int main(int argc, char* argv[]) {
     g_session.setCodecConfigCallback(&onCodecConfig, &video);
     g_session.setVideoFocusCallback(&onVideoFocusRequest, NULL);
     g_session.setNavStatusCallback(&onNavStatus, NULL);
+    g_session.setMediaStatusCallback(&onMediaStatus, NULL);
+    nbt::mic::start(g_session);
     if (!tcp_server.start()) {
         printf("[Main] Fatal: Failed to start TCP server on port %u\n", (unsigned)g_aaPort);
         return 1;
@@ -1111,7 +1195,11 @@ int main(int argc, char* argv[]) {
                                                  &onCarplayLeave, NULL };
         if (g_most.requireConsumer("CarPlay sound", g_carSound.attach(g_most, "/dev/shmem/nbt-aad-carsound", &carplaySoundTold, NULL, &g_mainWake)))
             g_carplay.setSound(&carplaySoundWanted, NULL);
+        if (g_most.requireConsumer("CarPlay calls", g_carCalls.attach(g_most, "/dev/shmem/nbt-carplay-", "/dev/shmem/nbt-aad-phone-shown",
+                                                                      &carCallKey, NULL, &g_mainWake)))
+            g_ccs.wheelTake(&onWheelCalls, NULL);
         g_carplay.start((uint16_t)NBT_CARPLAY_PORT, cb);
+        g_carplayOn = true;
     }
 
     // 5. The car's own messages: controller, wheel, volume, gear. Only listened to, iDrive keeps receiving them all.
@@ -1124,6 +1212,22 @@ int main(int argc, char* argv[]) {
         printf("[Main] car volume input failed to start.\n");
     if (!g_most.requireConsumer("gear", g_carGear.attach(g_most, &onCarGear, NULL)))
         printf("[Main] car gear failed to start.\n");
+    if (nbt::envFlag("NBT_CAMERA_ACTION") == 0) printf("[Camera] NBT_CAMERA_ACTION=0: the picture stays over the side cameras and night vision\n");
+    else if (!g_most.requireConsumer("cameras", g_cameras.attach(g_most, &g_mainWake)))
+        printf("[Main] side cameras and night vision: failed to start.\n");
+    if (!nbt::carGpsEnabled()) printf("[Main] the car's GPS is not given to the phone (NBT_CAR_GPS=0).\n");
+    else if (!g_most.requireConsumer("GPS", g_carGps.attach(g_most, nbt::car::readGpsAccuracyOverrideE3(), &onCarLocation,
+                                                           &onCarSatellites, &onCarCompass, NULL)))
+        printf("[Main] car GPS failed to start.\n");
+    if (!nbt::carSpeedEnabled()) printf("[Main] the car's speed is not given to the phone (NBT_CAR_SPEED=0).\n");
+    else {
+        nbt::car::CarVehicleCallbacks vehicle;
+        vehicle.speed = &onCarSpeed;
+        vehicle.gear = &onPhoneGear;
+        vehicle.parkingBrake = &onParkingBrake;
+        if (!g_most.requireConsumer("speed", g_carVehicle.attach(g_most, vehicle)))
+            printf("[Main] car speed failed to start.\n");
+    }
     if (nbt::envFlag("NBT_MOST_LOG") == 1 && !g_mostTrace.attach(g_most))
         printf("[Main] NBT_MOST_LOG: could not attach to the MOST client.\n");
     g_most.setRawLog(getenv("NBT_KNOB_RAW") != NULL);
@@ -1151,6 +1255,7 @@ int main(int argc, char* argv[]) {
     readPdcFile();
     readDayNightFile();
     bool was_park = false;
+    bool was_camera = false, camera_dismissed = false;   // side view or night vision, the same way
     bool park_dismissed = false;   // the menu's Open chosen while park assist is active: the phone until it ends
     // Manual gearbox: reverse -> neutral + handbrake leaves park assist (and with it iDrive's parking view) up, since only P
     // or driving off ends it. NBT_NEUTRAL_RESUME_S=<s> (default 5, 0 = off) brings the picture back after that many seconds
@@ -1186,7 +1291,7 @@ int main(int argc, char* argv[]) {
     else printf("[VolOsd] off: the car's volume is decoded but nothing is drawn\n");
     while (g_running) {
         // 250 ms tick, cut short on a wake
-        for (uint32_t t0 = monoMs(); monoMs() - t0 < 250u && !g_mainWake && g_running;) {
+        for (uint32_t t0 = monoMs(); monoMs() - t0 < (g_carCalls.busy() ? 40u : 250u) && !g_mainWake && g_running;) {
             const bool pending = video.showPending();   // on screen with the first picture
             usleep(pending ? 10000 : 25000);
             if (pending) video.service();
@@ -1197,7 +1302,9 @@ int main(int argc, char* argv[]) {
             g_most.logHealth();
         }
         g_carplay.service();
+        if (g_carplayOn) g_carFile.service();
         g_carSound.service(monoMs());
+        if (g_carplayOn) carCallsService();
         bool act = g_session.isActive();
         backHomePoll(act);
         {
@@ -1253,6 +1360,7 @@ int main(int argc, char* argv[]) {
             printf("[Focus] Open: back to the phone's picture%s\n", act ? "" : " (no phone session yet)");
             force_show = true;                           // re-assert even if we think it is up (iDrive may have reordered layers)
             if (was_park) { park_dismissed = true; printf("[Park] Android Auto chosen during park assist: kept until it ends\n"); }
+            if (was_camera) { camera_dismissed = true; printf("[Camera] the phone's picture chosen: kept until the camera closes\n"); }
         }
         bool reverse = gear_action && g_gear == gear_reverse;
         if (reverse != was_reverse) {
@@ -1288,6 +1396,13 @@ int main(int argc, char* argv[]) {
                                         : "park assist off: restoring");
             was_park = park;
         }
+        const int camera_open = g_cameras.open();
+        if (!camera_open) camera_dismissed = false;
+        const bool camera = camera_open != 0 && !camera_dismissed;
+        if (camera != was_camera) {
+            printf("[Camera] %s\n", camera ? "iDrive gets the screen for the camera" : "restoring the phone's picture");
+            was_camera = camera;
+        }
         syncVolOsdSurface(video);
         video.service();            // the picture's own surface: shown once LayerManager has made it
         // Decoder made again on the way back: frames are held until the phone's keyframe. When none comes: cycle the video
@@ -1315,9 +1430,9 @@ int main(int argc, char* argv[]) {
         if (act && !gear_ok && !reverse && (was_gear_ok || !was_active))
             printf("[Gear] no MOST connection: Android Auto waits (reverse would go unseen)\n");
         was_gear_ok = gear_ok;
-        const bool want = act && !g_userExit && !reverse && !park && gear_ok;
+        const bool want = act && !g_userExit && !reverse && !park && !camera && gear_ok;
         // No window may exist while somebody else has the screen: BMW's camera needs its video pipeline.
-        const bool blocked = (act && g_userExit) || reverse || park || !gear_ok;
+        const bool blocked = (act && g_userExit) || reverse || park || camera || !gear_ok;
         if (!blocked) video.setScreenBlocked(false);
         if (want && video.decoderParked()) {
             printf("[Main] back from iDrive: making the decoder again\n");
@@ -1350,7 +1465,8 @@ int main(int argc, char* argv[]) {
             }
         }
         g_inputToPhone = want ? 1 : 0;
-        keysBackMay(act && !want && g_userExit && !reverse && !park && access(kKeysPhone, F_OK) == 0);
+        if (g_homeLater.due(monoMs(), g_inputToPhone != 0)) phoneHome(" (its picture is back)");
+        keysBackMay(act && !want && g_userExit && !reverse && !park && !camera && access(kKeysPhone, F_OK) == 0);
         g_carplay.shown(want);
         if (want != overlay_on || (force_show && want)) {
             // The bar's surface leaves with the picture (the hide order holds neither). setShown: no bar drawn while iDrive
@@ -1409,6 +1525,7 @@ int main(int argc, char* argv[]) {
     printf("[Main] [%9.3f] Shutdown requested, stopping subsystems...\n", t0);
     video.setVisible(false);   // give iDrive back first: any of the stop() calls below may block
     g_carSound.release();      // and the car's own sound
+    g_carCalls.stop();         // the cluster's list closed, iDrive has the truth about its phone
     keysBackMay(false);
     g_volumeOsd.setShown(false);
     printf("[Main] [+%.2f s] picture hidden\n", upSec() - t0);
@@ -1425,6 +1542,7 @@ int main(int argc, char* argv[]) {
     usb.stop();                // no new USB session either; ends the USB bridge (and with it a USB session)
     printf("[Main] [+%.2f s] USB accessory stopped\n", upSec() - t0);
     g_session.stop();
+    nbt::mic::stop();
     printf("[Main] [+%.2f s] session stopped\n", upSec() - t0);
     g_video = NULL;
     video.stop();
@@ -1432,6 +1550,7 @@ int main(int argc, char* argv[]) {
 
     if (g_ctlFd >= 0) close(g_ctlFd);
     unlink(kUiStateFile);
+    g_carFile.remove();
     printf("[Main] [%9.3f] nbt-aad shutdown complete (%.2f s).\n", upSec(), upSec() - t0);
     fflush(stdout);
     // Leave without running static destructors: detached threads (DSI sender loops, wireless bring-up) may still be

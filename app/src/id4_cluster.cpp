@@ -3,7 +3,7 @@
 // code of the NBT Android Auto / CarPlay project (nbt_cluster.cpp, as of 2026-12-20), on this program's MOST client.
 // What differs from there, also where the text below says otherwise: off until the menu's "Cluster" row says Automatic,
 // 6WA or 6WB (cluster.type next to the menu app; no file = off, nothing is sent); all its files are next to the menu app
-// (inDir), the directions in /dev/shmem/nbt-aad-nav.state (cluster/nav_state_file.hpp); no song line, no picture test
+// (inDir), the directions in /dev/shmem/nbt-aad-nav.state (cluster/nav_state_file.hpp); no picture test
 // tools, and no route started on the car's own navigation ("hudWake"): on a car where only the windscreen HUD shows
 // guidance, its fields exist once a route ran in iDrive since the car woke up.
 //
@@ -58,6 +58,7 @@
 #include "id4_cluster.hpp"
 #include "cluster/cluster_arrows.hpp"
 #include "cluster/sign_fade.hpp"
+#include "log_privacy.hpp"
 #include "ram_log.hpp"
 #include <errno.h>
 #include <ctype.h>
@@ -608,8 +609,7 @@ void drawLanes(const std::vector<Lane>& lanes) {
 }
 
 // ---- on-board computer: arrival time and distance to the destination -----------------------------------------------
-// From JayJay3071/nbt-android-auto 4965585f (GPL-3.0-only), his car trace of 2026-12-14 and a test in an F07 with the 6WB
-// cluster: while it guides, iDrive's navigation sends two Status messages of its FBlock 52 every 2 s. Sent straight to
+// A car trace of 2026-12-14 and a test in an F07 with the 6WB cluster: while it guides, iDrive's navigation sends two Status messages of its FBlock 52 every 2 s. Sent straight to
 // the cluster from our own device they fill "arrival time" and "distance to destination" and unlock those two fields:
 //   D10 [dist m u32][02][hour][minute][00 02]              no route: ff ff ff ff 02 fd fd 00 00
 //   467 [00 02][dist m u32][dist m u32][minutes u16][00]   no route: 00 00, then eleven ff
@@ -712,6 +712,29 @@ bool aaRunning() {
     fclose(f);
     return got && !strcmp(st, "connected") && pid > 0 && (kill(pid, 0) == 0 || errno != ESRCH);
 }
+// The menu's "Song in cluster" row (song-info.on, default off), and what the phone on the screen plays: nbt-carplay's file or
+// Android Auto's (cluster/media_state.hpp). state 1 stopped, 2 playing, 3 paused; seconds, -1 not known.
+struct NowPlaying { int state; long long position, duration, ageMs; std::string song, artist; };
+bool readNowPlaying(NowPlaying& np) {
+    np.state = 0; np.position = np.duration = -1; np.ageMs = 0; np.song.clear(); np.artist.clear();
+    char who[80] = "";
+    if (FILE* f = fopen(inRam("nbt-aad-state").c_str(), "r")) { if (!fgets(who, sizeof who, f)) who[0] = 0; fclose(f); }
+    FILE* f = fopen(inRam(strstr(who, " carplay") ? "nbt-carplay-media.state" : "nbt-aad-media.state").c_str(), "r");
+    if (!f) return false;
+    struct stat st;
+    if (fstat(fileno(f), &st) == 0) np.ageMs = ((long long)time(0) - st.st_mtime) * 1000;
+    char line[300];
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line, "state=", 6)) np.state = atoi(line + 6);
+        else if (!strncmp(line, "title=", 6)) np.song = line + 6;
+        else if (!strncmp(line, "artist=", 7)) np.artist = line + 7;
+        else if (!strncmp(line, "position=", 9)) np.position = atoll(line + 9);
+        else if (!strncmp(line, "duration=", 9)) np.duration = atoll(line + 9);
+    }
+    fclose(f);
+    return true;
+}
 std::string unitText(int u) {
     switch (u) { case 1: return "m"; case 2: case 3: return "km"; case 4: case 5: return "mi"; case 6: return "ft"; case 7: return "yd"; default: return ""; }
 }
@@ -729,7 +752,7 @@ std::string distFromMeters(long long m, int unit) {   // the phone's display uni
     return t;
 }
 // m / ft / yd rounded as the phone's own screen shows them: steps of 10 below 100, of 50 below 500, else of 100 (54 yd ->
-// 50, 276 yd -> 300). From biofotis/nbt-android-auto 2e32c58d (2026-12-04, his car: "54 yd", "33 yd" from the raw meters).
+// 50, 276 yd -> 300). (A car, 2026-12-04: "54 yd", "33 yd" from the raw meters.)
 // "1,100" in these units is thousands, never a decimal. Other units and anything not a plain number stay as they are.
 std::string roundShort(const std::string& in, int unit) {
     if (unit != 1 && unit != 6 && unit != 7) return in;
@@ -1231,6 +1254,10 @@ bool autoLayout(char* how, size_t n) {
     return false;
 }
 
+void songOpen(bool first); void songText(const std::string& field); void songBar(int v); void songClose();   // below
+}  // namespace
+#include "cluster/song_progress.hpp"
+namespace {
 // HUD and 6WA: the picture is a double buffer (g_hudFront shown, g_hudBack hidden), presented by 20E
 bool twoBuffers() { return g_hud || g_6wa; }
 const long long k6waRefreshMs = 10000;
@@ -1243,6 +1270,54 @@ void hideGuidance() {
     visible(kBar, false); visible(kArea, false);
     // the old IC's pictures as iDrive's navigation leaves them: 6 shown, 5 hidden
     if (g_6wa && !g_6waHud) { visible(kDraw, false); visible(kOther, true); }
+}
+
+// ---- the song (song_progress.hpp): its name in the street line, the bar where the arrow / the lanes are else ----
+void songOpen(bool first) {
+    if (first) {
+        // 6WA with the HUD's fields: only the text line and the picture; the other fields bring the distance bar up (car 2026-12-16)
+        groups6wa(false);
+        if (twoBuffers()) { clearInst(kDraw); clearInst(kOther); g_hudFront = kOther; g_hudBack = kDraw; }
+        else { clearInst(kDraw); clearInst(kLanes); }
+    }
+    visible(kArea, true); visible(kStreet, true);
+    if (!twoBuffers()) visible(kLanes, true);
+}
+void songText(const std::string& field) { textField(kStreet, field); }
+void songRect(double x0, double y0, double x1, double y1) {
+    std::vector<Pt> p;
+    p.push_back(P(x0, y0)); p.push_back(P(x1, y0)); p.push_back(P(x1, y1)); p.push_back(P(x0, y1));
+    polyline(p, 3);
+}
+// a frame, and v of kSteps of it filled from the left; -1 none. Two buffers: drawn into the hidden one, as the arrow
+void songBar(int v) {
+    const unsigned buf = twoBuffers() ? g_hudBack : kLanes;
+    if (!buf) return;
+    double x0 = 5, x1 = 278, y0 = 12, y1 = 28, line = 3;                    // 6WB: the flat strip, 283 x 40
+    if (g_6wa) { x0 = g_box.x0; x1 = g_box.x1; y0 = (g_box.y0 + g_box.y1) / 2 - 6; y1 = y0 + 12; line = 2; }
+    else if (g_hud) { x0 = 62; x1 = 170; y0 = 84; y1 = 102; line = 3; }     // the box polyline() scales into the HUD's picture
+    clearInst(buf);
+    if (v >= 0) {
+        g_inst = buf; g_item = 0x80;
+        colour(buf, g_6wa ? k6waWhite : kColour); lineWidth(buf, 0);
+        songRect(x0, y0, x1, y0 + line); songRect(x0, y1 - line, x1, y1);
+        songRect(x0, y0 + line, x0 + line, y1 - line); songRect(x1 - line, y0 + line, x1, y1 - line);
+        const double w = (x1 - x0 - 2 * line) * v / songbar::kSteps;
+        if (w >= 1) songRect(x0 + line, y0 + line, x0 + line + w, y1 - line);
+        g_inst = kDraw;
+    }
+    if (!twoBuffers()) return;
+    switchVis(g_hudFront, buf);
+    if (g_hud) {                                                            // as after the arrow: 205, then the text again
+        std::vector<uint8_t> b; put16(b, kArea); b.push_back(1); send(0x205, b);
+        visible(kStreet, true);
+    }
+    g_hudBack = g_hudFront; g_hudFront = buf;
+    clearInst(g_hudBack);
+}
+void songClose() {
+    if (twoBuffers()) { clearInst(kDraw); clearInst(kOther); } else { clearInst(kLanes); visible(kLanes, false); }
+    text(kStreet, ""); visible(kStreet, false); visible(kArea, false);
 }
 
 }
@@ -1308,6 +1383,13 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
     long long etaAt = -2000, etaSeen = 0;            // on-board computer: last look, last values
     long long nextRefresh = 0, nextAutoBmw = 0; int asks6wa = 0; unsigned autoBmw = 0;
     long long nextKombi = 0; int asksKombi = 0;
+    // The song while no navigation uses the area: 6WB, HUD and 6WA with the HUD's fields. The old 6WA fields have no line for a
+    // text alone (PR 96), nothing is tried there.
+    songbar::Clock songClock;
+    songbar::Show song;
+    std::string songTitle, songArtist, songKey;
+    long long songLength = -1, nextTrackRead = 0;
+    bool songPlays = false;
     std::vector<std::string> parts(1); std::string partsRoad; long long partsSince = 0;   // 6WA: roadParts(n.road)
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
         nbt::ramlog::startAgain();
@@ -1349,8 +1431,8 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
             const std::string ct = readClusterType();
             if (ct != clusterType) {
                 printf("[cluster] instrument cluster changed in the iDrive menu: %s\n", clusterName(ct));
-                if (shown && !bmw) hideGuidance();
-                shown = false;
+                if ((shown || song.on) && !bmw) hideGuidance();
+                shown = false; song.forget();
                 clusterType = ct;
                 asks6wa = 0; asksKombi = 0;
                 if (ct.empty()) layoutOk = false;
@@ -1369,8 +1451,8 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
             const unsigned before = g_kombi;
             ++asksKombi;
             if (findKombi() && g_kombi != before) {
-                if (shown) hideGuidance();   // what the same cluster still shows from before
-                shown = false; asks6wa = 0; asksKombi = 0;
+                if (shown || song.on) hideGuidance();   // what the same cluster still shows from before
+                shown = false; song.forget(); asks6wa = 0; asksKombi = 0;
                 if (clusterType != "6wb" && clusterType != "auto") { use6wa(clusterType); layoutOk = true; nextResolve = nowMs() + 20000; }
                 else { set6wb(); layoutOk = false; nextResolve = 0; }
             }
@@ -1381,16 +1463,16 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
         if (g_6wa && !g_6waSure && !bmw && asks6wa < 20 && t >= nextResolve && (demo || aaRunning())) {
             bool hud = false;
             ++asks6wa;
-            if (clusterType == "auto" && oldIc()) { if (shown) hideGuidance(); shown = false; use6wa(true, false); autoKeep("6wa ic"); }
+            if (clusterType == "auto" && oldIc()) { if (shown || song.on) hideGuidance(); shown = false; song.forget(); use6wa(true, false); autoKeep("6wa ic"); }
             else if (clusterType == "auto" && newerCluster()) {   // taken for a 6WA (as found before) and it is none
                 char how[120] = "";
-                if (shown) hideGuidance();
-                shown = false;
+                if (shown || song.on) hideGuidance();
+                shown = false; song.forget();
                 layoutOk = autoLayout(how, sizeof(how));
                 printf("[cluster] layout: %s\n", how);
             } else if (ask6wa(1, hud)) {
-                if (shown) hideGuidance();               // with the old fields
-                shown = false;
+                if (shown || song.on) hideGuidance();    // with the old fields
+                shown = false; song.forget();
                 use6wa(true, hud);
                 if (clusterType == "auto") autoKeep(hud ? "6wa hud" : "6wa ic");
             }
@@ -1412,6 +1494,7 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
         const bool want = !clusterType.empty() && layoutOk && !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || aaRunning());
         if (want && !shown) {
             printf("[cluster] show (AA navigation active)\n");
+            song.forget();                                // the guidance takes the area over; the song shows again after it
             clearInst(kDraw); if (twoBuffers()) clearInst(kOther);
             visible(kLanesAlt, false); clearInst(kLanes);
             visible(kArea, true); visible(kLanes, true);
@@ -1436,7 +1519,7 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
             const int sign = fadePic.shown, signLevel = fadePic.level;
             if (big != drawn || ang != drawnAngle || n.exit != drawnExit || n.exits != drawnExits || sign != drawnSign || signLevel != drawnLevel) {
                 if (drawn != -1000 || !g_6waHud)          // not the 10 s refresh
-                    printf("[cluster] big arrow: type %d (%lld m) exit %d, next: type %d '%s'\n", big, n.dist, n.exit, n.type2, n.road2.c_str());
+                    printf("[cluster] big arrow: type %d (%lld m) exit %d, next: type %d '%s'\n", big, n.dist, n.exit, n.type2, logRoad(n.road2).c_str());
                 const unsigned buf = twoBuffers() ? g_hudBack : kDraw;   // HUD, 6WA: draw into the hidden buffer, then swap it in
                 g_inst = buf;
                 clearInst(buf); g_item = 0x80;
@@ -1526,7 +1609,7 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
                 distField.clear();
             }
             if (street != shownStreet) {
-                if (shownStreet != "\x01" && (!g_6wa || t - partsSince < 1000)) printf("[cluster] street '%s', distance '%s'\n", fieldLog(street).c_str(), (g_hud ? unitField : distField).c_str());
+                if (shownStreet != "\x01" && (!g_6wa || t - partsSince < 1000)) printf("[cluster] street '%s', distance '%s'\n", logRoad(fieldLog(street)).c_str(), (g_hud ? unitField : distField).c_str());
                 textField(kStreet, street); shownStreet = street;
             }
             if (distField != shownDist) { number(kDist, distField); shownDist = distField; }
@@ -1565,9 +1648,31 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
                 else { printf("[cluster] on-board computer: cleared\n"); clearEta(); }
             }
         }
+        const bool songFits = !g_6wa || g_6waHud;
+        if (songFits && !demo && !shown && t >= nextTrackRead) {
+            nextTrackRead = t + 1000;
+            const bool songOn = access(inDir("song-info.on").c_str(), F_OK) == 0 && layoutOk && !clusterType.empty();
+            NowPlaying np;
+            const bool playing = songOn && readNowPlaying(np) && np.state == 2 && !np.song.empty() && aaRunning();
+            if (playing) {
+                songClock.update(np.song, true, np.position, np.ageMs, t);
+                songLength = access(inDir("song-bar.off").c_str(), F_OK) != 0 ? np.duration : -1;
+                songTitle = streetField(np.song);
+                songArtist = np.artist.empty() ? "" : streetField(np.artist);
+                if (np.song + "\x01" + np.artist != songKey) {
+                    songKey = np.song + "\x01" + np.artist;
+                    printf("[cluster] a song: shown, %s\n", songLength > 0 ? "with its bar" : "no bar");   // never its name
+                }
+            } else if (songClock.known) songClock.update(songClock.title, false, np.song == songClock.title ? np.position : songClock.phone, 0, t);
+            songPlays = playing;
+            if (!songOn && !bmw) song.hide();            // switched off while a song shows
+        }
+        if (bmw) song.forget();                          // iDrive's own navigation took over: its street text is already there
+        else if (songFits && !demo && !shown)
+            song.step(songPlays, songTitle, songArtist, layoutOk ? songbar::value(songClock.played(t), songLength) : -1, t);
         usleep(250000);
     }
-    if (shown && !(nowMs() < g_bmwUntil)) {
+    if ((shown || song.on) && !(nowMs() < g_bmwUntil)) {
         hideGuidance();
         usleep(300000);
     }

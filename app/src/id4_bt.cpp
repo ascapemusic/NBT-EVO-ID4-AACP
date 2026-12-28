@@ -5,6 +5,7 @@
 
 #include "gcf_client.hpp"
 #include "hotspot.hpp"
+#include "log_privacy.hpp"
 #include "ram_log.hpp"
 #include "spp_rereg.hpp"
 
@@ -185,6 +186,22 @@ std::string id4ApCfgText(const std::string& ssid, const std::string& pass) {
     return "[WiFi]\nSSID=" + ssid + "\nPassphrase=" + pass + "\nSecurityType=WPA2\n";
 }
 
+std::string id4StickCfgText(const std::string& ap) {
+    const std::string t = "\n" + ap;
+    std::string v[3];
+    static const char* const kKeys[] = { "\nssid=", "\nkey=", "\nbssid=" };
+    for (int i = 0; i < 3; ++i) {
+        const size_t a = t.find(kKeys[i]);
+        if (a == std::string::npos) return "";
+        const size_t s = a + strlen(kKeys[i]);
+        v[i] = t.substr(s, t.find('\n', s) - s);
+    }
+    std::string mac;
+    for (size_t i = 0; i < v[2].size(); ++i) if (isxdigit((unsigned char)v[2][i])) mac += (char)toupper((unsigned char)v[2][i]);
+    if (v[0].empty() || v[1].size() < 8 || mac.size() != 12) return "";
+    return id4ApCfgText(v[0], v[1]) + "BSSID=" + mac + "\n";
+}
+
 // ---------------------------------------------------------------- the process
 #ifndef NBT_ID4_RAM
 #define NBT_ID4_RAM "/dev/shmem"   // the host test has its own folder
@@ -203,6 +220,12 @@ const char* backupPath() {
     return e && *e ? e : NBT_ID4_RAM "/nbt-aad-id4-ap.bak";
 }
 #define kBackup backupPath()
+
+// A USB Wi-Fi stick's network (nbt-wifi) in place of the hotspot: nbt-wifi's file is there while it is up, the last line is
+// "end". Android Auto gets the hotspot's form of it.
+const char kStickAp[] = NBT_ID4_RAM "/nbt-wifi-ap";
+const char kStickCfg[] = NBT_ID4_RAM "/nbt-aad-id4-stick.cfg";
+bool stickUp();
 
 volatile sig_atomic_t g_stop = 0;
 void onStop(int) { g_stop = 1; }
@@ -226,7 +249,7 @@ bool writePrivate(const char* path, const std::string& text) {
 
 std::string ask(GcfClient& g, const char* method, const std::string& params, int sec) {
     std::string r = g.call(method, params, sec);
-    printf("[Id4Bt] [%9.3f] %s: %s\n", up(), method, r.empty() ? "no reply" : id4Mask(r).c_str());
+    printf("[Id4Bt] [%9.3f] %s: %s\n", up(), method, r.empty() ? "no reply" : logName(id4Mask(r)).c_str());
     return r;
 }
 
@@ -356,9 +379,30 @@ bool startHotspot(GcfClient& g, int channel) {
     if (g_stop || !set(g, "IEEE80211_setRF", "rf_on=1", 30)) return false;
     if (id4Int(nws(g, "IEEE80211_getRF"), "rf_on") != 1) { printf("[Id4Bt] the hotspot did not go on\n"); return false; }
     if (!writePrivate(kApCfg, id4ApCfgText(ssid, pass))) { printf("[Id4Bt] cannot write %s\n", kApCfg); return false; }
-    printf("[Id4Bt] hotspot '%s' is on (%s)\n", ssid.c_str(), kIf);
+    printf("[Id4Bt] hotspot '%s' is on (%s)\n", logName(ssid).c_str(), kIf);
     return true;
 }
+
+std::string cfgLine(const std::string& text, const char* key);
+
+bool g_stickCfg = false;   // `run`: this process writes nbt-aad's file
+
+bool stickUp() {
+    static std::string last;
+    std::string text, cfg;
+    if (readWholeFile(kStickAp, text) && text.size() > 4 && text.compare(text.size() - 5, 5, "\nend\n") == 0) cfg = id4StickCfgText(text);
+    if (cfg == last) return !cfg.empty();
+    last = cfg;
+    if (cfg.empty()) {
+        if (g_stickCfg) unlink(kStickCfg);
+        printf("[Id4Bt] [%9.3f] the USB Wi-Fi stick's network is gone\n", up());
+        return false;
+    }
+    if (g_stickCfg && !writePrivate(kStickCfg, cfg)) { printf("[Id4Bt] cannot write %s\n", kStickCfg); last.clear(); return false; }
+    printf("[Id4Bt] [%9.3f] the USB Wi-Fi stick's network '%s' is up, channel %s\n", up(), cfgLine(text, "ssid").c_str(), cfgLine(text, "channel").c_str());
+    return true;
+}
+bool envOn(const char* name) { const char* e = getenv(name); return e && *e == '1'; }
 
 bool announce(GcfClient& g);
 
@@ -374,10 +418,14 @@ bool registerService(GcfClient& g) {
 }
 
 // Android Auto and CarPlay are switched on and off separately (aa.sh), the hotspot is for both: Android Auto is only
-// announced while this file is there. No name given: always.
+// announced while this file is there. No name given: always. The word "stick" in it: over a USB Wi-Fi stick, so only while
+// its network is there.
 bool aaWanted() {
     const char* f = getenv("NBT_ID4_AA_FLAG");
-    return !f || !*f || access(f, F_OK) == 0;
+    std::string s;
+    if (!f || !*f) return true;
+    if (access(f, F_OK) != 0) return false;
+    return !readWholeFile(f, s) || s.compare(0, 5, "stick") != 0 || stickUp();
 }
 
 bool withdraw(GcfClient& g) { return id4BtOk(ask(g, "BSS_GAP_SppUuidDeregister", std::string("name='") + kService + "'", 20)); }
@@ -466,11 +514,16 @@ int run(GcfClient& g, int channel) {
     const bool gapOnly = how && !strcmp(how, "gap");
     int tries = 0;
     bool registered = false;
-    bool ok = startHotspot(g, channel);
+    // NBT_ID4_HOTSPOT=0: both phones use a USB Wi-Fi stick or a cable; the car's hotspot is left alone then
+    const char* hs = getenv("NBT_ID4_HOTSPOT");
+    const bool hotspot = !hs || *hs != '0';
+    bool ok = hotspot ? startHotspot(g, channel) : access(kBackup, F_OK) != 0 || restoreHotspot(g);
+    g_stickCfg = true;
+    unlink(kStickCfg);
     if (ok && !g_stop) ok = registerService(g);
     if (ok && !g_stop && aaWanted()) ok = registered = announce(g);
     if (registered) printf("[Id4Bt] ready: Android Auto is announced over Bluetooth, waiting for the phone\n");
-    else if (ok) printf("[Id4Bt] ready: the hotspot is on, Android Auto is off\n");
+    else if (ok) printf("[Id4Bt] ready: %s\n", hotspot ? "the hotspot is on, Android Auto is off" : "Android Auto is announced when the USB Wi-Fi stick's network is up");
     // A phone that is connected for calls and music does not look for new services by itself: it opens the link only
     // when the service is announced while it is connected (spp_rereg.hpp).
     // So: announced again every few seconds until the phone asks.
@@ -561,6 +614,7 @@ int run(GcfClient& g, int channel) {
         if (!withdraw(g)) ok = false;
     }
     unlink(kApCfg);
+    unlink(kStickCfg);
     if (access(kBackup, F_OK) == 0 && !restoreHotspot(g)) ok = false;
     printf("[Id4Bt] ended %s\n", ok ? "cleanly" : "with errors, see above");
     return ok ? 0 : 1;
@@ -589,7 +643,7 @@ const char kCpCfg[] = NBT_ID4_RAM "/nbt-aad-id4-cp.cfg";   // for nbt-carplay; h
 #endif
 #define CP_NODE NBT_ID4_DEV "/" NBT_ID4_CARPLAY_INSTANCE
 
-std::string cfgLine(const std::string& text, const char* key) {
+std::string cfgLine(const std::string& text, const char* key) {   // also stickUp()'s
     const std::string k = std::string("\n") + key + "=";
     const std::string t = "\n" + text;
     const size_t a = t.find(k);
@@ -642,10 +696,13 @@ const double kHoldS = 8, kTooSoonS = 20;
 // car's hands-free and music links to the same iPhone would take the calls and the microphone, so they are closed while such
 // a session runs, again whenever they come back, and asked for again after it. The iAP2 link stays with us all that time:
 // BMW's music program needs it for Bluetooth music only, and the iPhone tells song and route over it.
+const char kRelink[] = NBT_ID4_RAM "/nbt-carplay-relink";   // nbt-carplay over a stick asks for a new link
 const char kSoundFlag[] = NBT_ID4_RAM "/nbt-carplay-sound";
+const char kTelFile[] = NBT_ID4_RAM "/nbt-carplay-tel-phone";
 class PhoneSound {
 public:
-    PhoneSound() : next_(0), over_(0), tries_(0), closed_(0) {}
+    PhoneSound() : next_(0), over_(0), tries_(0), closed_(0), told_(false) {}
+    ~PhoneSound() { file(false); }
     bool off() const { return !off_.empty(); }
     void pass(GcfClient& g, bool wanted, const std::string& phone) {
         if (wanted) {
@@ -653,12 +710,15 @@ public:
             tries_ = 0;
             if (phone.empty() || up() < next_) return;
             phone_ = phone;
-            const std::vector<std::string> on = id4PhoneSound(g.call("BSS_GAP_ServiceListGet", "address='" + phone_ + "'", 10));
-            for (size_t i = 0; i < on.size(); ++i) close(g, on[i]);
+            const std::string list = g.call("BSS_GAP_ServiceListGet", "address='" + phone_ + "'", 10);
+            const std::vector<std::string> on = id4PhoneSound(list);
+            bool tel = false;
+            for (size_t i = 0; i < on.size(); ++i) { close(g, on[i]); tel = tel || on[i][0] == 'H'; }
+            if (!tel && id4BtOk(list)) file(true);
             next_ = up() + (on.empty() ? 3 : closed_ < 20 ? 1 : 10);
             return;
         }
-        if (off_.empty()) return;
+        if (off_.empty()) { file(false); return; }
         if (over_ == 0) { over_ = up(); next_ = up() + 4; }   // another session may follow at once
         if (up() < next_) return;
         next_ = up() + 8;
@@ -677,10 +737,19 @@ public:
         reopen(g);
     }
     void reopen(GcfClient& g) {
+        file(false);
         for (size_t i = 0; i < off_.size(); ++i) ask(g, "BSS_GAP_ServiceConnect", args(off_[i], true), 8);
     }
 
 private:
+    // The iPhone's address, there while the car's telephone link to it is off for CarPlay: nbt-aad then shows it as connected in
+    // iDrive (car/phone_show.hpp), if the driver wants that.
+    void file(bool on) {
+        if (on == told_) return;
+        told_ = on;
+        if (!on) unlink(kTelFile);
+        else if (!writePrivate(kTelFile, phone_ + "\n")) told_ = false;
+    }
     // the forms of BMW's own programs: hands-free belongs to PhoneCtrl, music to MediaCtrl; second try without them
     std::string args(const std::string& service, bool full) const {
         const bool music = service.compare(0, 4, "A2DP") == 0;
@@ -700,20 +769,60 @@ private:
     std::vector<std::string> off_;
     double next_, over_;
     int tries_, closed_;
+    bool told_;
+};
+
+// The iPhone of the running CarPlay session has left the car's Bluetooth (its owner switched it off, or walks away): the file
+// says so to nbt-aad, which then lets an Android phone that connects take over (since 1.7, as the NBT's 2.3). No iPhone at
+// all may be connected, in two answers in a row at least; an answer that is missing or an error counts for nothing.
+// With CarPlay's own sound our link is the only one left: should the iPhone close that by itself, it looks the same.
+const char kAwayFlag[] = NBT_ID4_RAM "/nbt-carplay-alone";
+class IphoneAway {
+public:
+    IphoneAway() : next_(0), since_(0), told_(false) { unlink(kAwayFlag); }
+    ~IphoneAway() { unlink(kAwayFlag); }
+    void pass(GcfClient& g, bool session, bool met) {   // met: this program has had an iPhone on Bluetooth
+        if (!session || !met) { since_ = 0; tell(false); return; }
+        if (up() < next_) return;
+        next_ = up() + 3;
+        const std::string devs = g.call("BSS_GAP_DeviceListGet", "", 10);
+        if (!id4BtOk(devs)) return;
+        const std::vector<std::string> on = id4Connected(devs);
+        bool there = false;
+        for (size_t i = 0; i < on.size() && !there; ++i)
+            there = on[i] == last_ || id4IsIphone(g.call("BSS_GAP_ServiceListGet", "address='" + on[i] + "'", 10));
+        if (there) { since_ = 0; tell(false); }
+        else if (since_ == 0) since_ = up();
+        else if (up() >= since_ + 2.5) tell(true);
+    }
+    void known(const std::string& address) { last_ = address; }
+private:
+    void tell(bool away) {
+        if (away == told_) return;
+        told_ = away;
+        if (!away) { unlink(kAwayFlag); return; }
+        const int fd = open(kAwayFlag, O_WRONLY | O_CREAT, 0600);
+        if (fd >= 0) close(fd);
+        printf("[Id4Cp] [%9.3f] the iPhone is off the car's Bluetooth: an Android phone may take over from CarPlay\n", up());
+    }
+    std::string last_;
+    double next_, since_;
+    bool told_;
 };
 
 int runCarplay(GcfClient& g) {
     std::string ap;
-    while (!g_stop && !readWholeFile(kApCfg, ap)) usleep(500000);   // `run` writes it when the hotspot is on
+    const bool stick = envOn("NBT_ID4_CP_STICK");   // over a USB Wi-Fi stick: nbt-carplay has its network from nbt-wifi
+    while (!stick && !g_stop && !readWholeFile(kApCfg, ap)) usleep(500000);   // `run` writes it when the hotspot is on
     if (g_stop) return 0;
-    const int channel = id4Int(nws(g, "IEEE80211_getChannel"), "channel");
+    const int channel = stick ? 0 : id4Int(nws(g, "IEEE80211_getChannel"), "channel");
     const std::string addr = ask(g, "BSS_GAP_LocalAddressGet", "", 10), nm = ask(g, "BSS_GAP_LocalNameGet", "", 10);
     std::string bt, name;
     gcfField(addr, "address", bt);
     gcfField(nm, "name", name);
-    const std::string cfg = "ssid=" + cfgLine(ap, "SSID") + "\nkey=" + cfgLine(ap, "Passphrase") + "\nchannel=" +
-                            num(channel) + "\nbt=" + gcfUnquote(bt) + "\nname=" + gcfUnquote(name) + "\n";
-    if (channel <= 0 || !writePrivate(kCpCfg, cfg)) {
+    const std::string cfg = (stick ? std::string() : "ssid=" + cfgLine(ap, "SSID") + "\nkey=" + cfgLine(ap, "Passphrase") + "\nchannel=" +
+                            num(channel) + "\n") + "bt=" + gcfUnquote(bt) + "\nname=" + gcfUnquote(name) + "\n";
+    if ((!stick && channel <= 0) || !writePrivate(kCpCfg, cfg)) {
         printf("[Id4Cp] cannot write %s (channel %d)\n", kCpCfg, channel);
         return 1;
     }
@@ -730,6 +839,7 @@ int runCarplay(GcfClient& g) {
     double next = up() + 4, grace = 0, since = 0, handedAt = 0, hold = 0;
     int bmwTries = 0;
     PhoneSound sound;
+    IphoneAway away;
     while (!g_stop) {
         ramlog::startAgain();
         std::string m;
@@ -742,6 +852,8 @@ int runCarplay(GcfClient& g) {
                 if (id4IsIphone(g.call("BSS_GAP_ServiceListGet", "address='" + on[i] + "'", 10))) phone = on[i];
         }
         sound.pass(g, own, phone);
+        away.known(phone);
+        away.pass(g, session == 1, !phone.empty());
         if (session == 1) { if (since == 0) since = up(); }
         else {
             if (since > 0 && handedAt > 0 && hold == 0 && up() < handedAt + kTooSoonS) {
@@ -771,6 +883,14 @@ int runCarplay(GcfClient& g) {
             }
         }
         if (session && next < up() + 10) next = up() + 10;   // a phone is in use: nobody is called, and not at once after it
+        if (linked && stick && session != 1 && access(kRelink, F_OK) == 0) {   // the start did not work, or the network went: from the start
+            unlink(kRelink);
+            const bool ok = id4BtOk(ask(g, "BSS_USPP_Disconnect", "handle=" + (handle.empty() ? std::string("0") : handle), 10));
+            printf("[Id4Cp] [%9.3f] CarPlay starts again: the iPhone's link %s\n", up(), ok ? "closed" : "could NOT be closed");
+            linked = seen = false;
+            handle.clear();
+            next = up() + 3;
+        }
         if (linked) {
             if (access(CP_NODE, F_OK) == 0) seen = true;
             else if (seen || up() >= grace) {
@@ -785,6 +905,7 @@ int runCarplay(GcfClient& g) {
         if (got && id4ParseEvent(m, ev)) {
             if (ev.name == "BSS_GAP_SERVICE_REQUEST" && ev.service == kCpService && !ev.address.empty()) {
                 const double t = up();
+                unlink(kRelink);
                 const std::string r = g.call("BSS_USPP_Connect", "instance='" NBT_ID4_CARPLAY_INSTANCE "' address='" + ev.address +
                                                                      "' uuid='" + kCpUuid + "'", 5);
                 printf("[Id4Cp] [%9.3f] the iPhone calls: accepted in %.1f ms: %s\n", up(), (up() - t) * 1000,
@@ -796,7 +917,7 @@ int runCarplay(GcfClient& g) {
             }
             continue;
         }
-        if (linked || up() < next) continue;
+        if (linked || up() < next || (stick && !stickUp())) continue;   // no network yet: nobody is called
         next = up() + (refused < 4 ? 5 : 30);
         const std::string devs = g.call("BSS_GAP_DeviceListGet", "", 10);
         const std::vector<std::string> on = id4Connected(devs);
@@ -804,6 +925,7 @@ int runCarplay(GcfClient& g) {
             const std::string list = g.call("BSS_GAP_ServiceListGet", "address='" + on[i] + "'", 10);
             if (!id4IsIphone(list)) continue;
             if (list != lastList) { lastList = list; printf("[Id4Cp] an iPhone is connected: %s\n", list.c_str()); }
+            unlink(kRelink);
             const std::string r = callPhone(g, on[i], list);
             if (id4BtOk(r)) {
                 linked = true; seen = false; grace = up() + 10; phone = on[i]; refused = 0;
@@ -825,14 +947,51 @@ int runCarplay(GcfClient& g) {
     return 0;
 }
 
+// CarPlay by cable with its own sound (since 1.7): no hotspot, no service, nobody is called. Only the car's hands-free and
+// music links to that iPhone are closed for the time, as above. nbt-carplay asked the iPhone for its Bluetooth address
+// (cp_lockdown.c); without an answer it can only be told if one iPhone alone is connected.
+std::string cablePhone(GcfClient& g) {
+    std::string own;
+    readWholeFile(NBT_ID4_RAM "/nbt-carplay-phone", own);
+    while (!own.empty() && (own[own.size() - 1] == '\n' || own[own.size() - 1] == ' ')) own.erase(own.size() - 1);
+    const std::vector<std::string> on = id4Connected(g.call("BSS_GAP_DeviceListGet", "", 10));
+    if (!own.empty()) return std::find(on.begin(), on.end(), own) == on.end() ? "" : own;
+    std::string only;
+    int n = 0;
+    for (size_t i = 0; i < on.size(); ++i)
+        if (id4IsIphone(g.call("BSS_GAP_ServiceListGet", "address='" + on[i] + "'", 10))) { only = on[i]; ++n; }
+    if (n > 1) printf("[Id4Cp] [%9.3f] %d iPhones are connected and the one on the cable did not say who it is: their links stay\n", up(), n);
+    return n == 1 ? only : "";
+}
+int runSound(GcfClient& g) {
+    PhoneSound sound;
+    std::string phone;
+    double next = 0;
+    printf("[Id4Cp] CarPlay by cable with its own sound: ready\n");
+    while (!g_stop) {
+        ramlog::startAgain();
+        usleep(500000);
+        const bool session = sessionUp() == 1, own = session && access(kSoundFlag, F_OK) == 0;
+        if (!session) { phone.clear(); next = 0; }
+        else if (own && phone.empty() && up() >= next) {   // it may connect to the car's Bluetooth later
+            phone = cablePhone(g);
+            next = up() + 5;
+        }
+        sound.pass(g, own, phone);
+    }
+    if (sound.off()) sound.reopen(g);
+    printf("[Id4Cp] ended\n");
+    return 0;
+}
+
 } // namespace
 
 int runId4BtCommand(int argc, char** argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     const std::string what = argc > 2 ? argv[2] : "";
-    if (what != "probe" && what != "run" && what != "restore" && what != "carplay" &&
+    if (what != "probe" && what != "run" && what != "restore" && what != "carplay" && what != "sound" &&
         !(what == "ask" && argc > 3)) {
-        printf("--id4-bt probe | run | restore | carplay | ask METHOD [PARAMETERS] [METHOD PARAMETERS ...]\n");
+        printf("--id4-bt probe | run | restore | carplay | sound | ask METHOD [PARAMETERS] [METHOD PARAMETERS ...]\n");
         return 2;
     }
     signal(SIGTERM, onStop);
@@ -842,7 +1001,7 @@ int runId4BtCommand(int argc, char** argv) {
     if (what == "run" || what == "carplay") hurry();   // before the reply reader starts: it inherits this
     GcfClient g;
     std::string why;
-    if (!g.open(what == "carplay" ? "nbtcp_id4" : "nbtaad_id4", why)) {
+    if (!g.open(what == "carplay" || what == "sound" ? "nbtcp_id4" : "nbtaad_id4", why)) {
         printf("[Id4Bt] cannot talk to the car's connection services: %s\n", why.c_str());
         fflush(stdout);
         _exit(1);
@@ -852,6 +1011,7 @@ int runId4BtCommand(int argc, char** argv) {
     else if (what == "ask")   // for looking into things on the car: single questions, the answers with passwords hidden
         for (int i = 3; i < argc && !g_stop; i += 2) ask(g, argv[i], i + 1 < argc ? argv[i + 1] : "", 20);
     else if (what == "carplay") rc = runCarplay(g);
+    else if (what == "sound") rc = runSound(g);
     else if (what == "restore") rc = restoreHotspot(g) ? 0 : 1;
     else {
         const char* c = getenv("NBT_ID4_CHANNEL");

@@ -8,6 +8,7 @@
  *   V      one picture, Annex B                              S  0 / 1: iDrive / CarPlay has the screen
  *   X      the iPhone gives iDrive the screen                N  Android Auto is running: no CarPlay now
  *   A  1 / 0: the car plays CarPlay's sound / no longer       A  1 off, 2 on, 3 refused, 4 another source was chosen
+ *                                                            D  end the session: an Android phone takes over
  */
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -133,7 +134,10 @@ static void* link_thread(void* arg)
                 g_hidden = d[0] == 0;
             else if (h[0] == LINK_SOUND && n && d[0] >= LINK_SOUND_OFF && d[0] <= LINK_SOUND_LEFT)
                 audio_link(d[0]);
-            else if (h[0] == LINK_REFUSED)
+            else if (h[0] == LINK_DROP) {
+                say("link: an Android phone takes over, the iPhone is off the car's Bluetooth: this session ends");
+                airplay_drop();
+            } else if (h[0] == LINK_REFUSED)
                 say("link: Android Auto is running: the CarPlay picture is not shown");
         }
         pthread_mutex_lock(&g_m);

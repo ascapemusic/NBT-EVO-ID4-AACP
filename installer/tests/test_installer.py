@@ -44,10 +44,18 @@ sys.exit(channel.recv_exit_status())
 '''
 SHELL = r'C:\Program Files\Git\usr\bin\sh.exe' if sys.platform == 'win32' else '/bin/sh'
 KEY = paramiko.RSAKey.generate(2048)
+# df -k as an NBT Evo prints it: long names are cut, and one that is mounted below /fs/sda1 comes after it
+DF = '''/dev/hd0t177           138596336  42038740  96557596      31%%  /mnt/data/      
+/dev/sda0t177             204768     82128    122640      41%%  /fs/sda31/      
+/dev/sda0t178             503776    %6d    %6d     %3d%%  /fs/sda1/       
+/mnt/data/nav/MISC_          386       386         0     100%%  /fs/sda1/opt/nav
+/dev/sda0t179            6655968   3790072   2865896      57%%  /fs/sda0/       
+'''
 # the head unit's own commands. aa.sh is not run: its answers are in the files answer-*
 PRELUDE = '''PATH=/usr/bin:/bin:$PATH
 uname() { cat "$ROOT/uname"; }
 pidin() { echo "programs"; }
+df() { cat "$ROOT/df"; }
 on() { shift 2; "$@"; }
 sh() { echo "$2" >> "$ROOT/calls"; [ "$2" = restore ] && [ ! -f "$ROOT/stuck" ] && rm -f "${1%/*}/ap.bak"; cat "$ROOT/answer-$2" 2>/dev/null; }
 '''
@@ -86,9 +94,13 @@ class Car:
         self.path('/fs/sda0/opt/sys/etc/nbt_version.txt').write_text('version NBTevo_D15252I\n')
         (self.root / 'uname').write_text('QNX hu-jacinto 6.5.0\n')
         (self.root / 'answer-reboot').write_text('reboot: on hu-jacinto /opt/car/bin/OnOffDSICommander ecureset\n')
+        self.free(474516)
         self.door = socket.create_server(('127.0.0.1', 0))
         self.port = self.door.getsockname()[1]
         threading.Thread(target=self.serve, daemon=True).start()
+
+    def free(self, amount):
+        (self.root / 'df').write_text(DF % (503776 - amount, amount, 100 - amount * 100 // 503776))
 
     def path(self, path):
         return self.root / path.lstrip('/')
@@ -176,7 +188,9 @@ def build_output(folder, version='9.9 test', filling=b''):
             target = folder / 'daemon' / 'nbt-aad'
         elif name.endswith('/nbt-carplay'):
             target = folder / 'carplay' / 'nbt-carplay'
-        elif name.endswith('.sh'):
+        elif name.endswith('/nbt-wifi'):
+            target = folder / 'wifi' / 'nbt-wifi'
+        elif name.endswith('.sh') or '/wifi/' in name:            # these come from the repository
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         if name.endswith('_Texts.zip'):
@@ -303,10 +317,47 @@ class Install(Base):
         self.assert_installed(self.package)
 
     def test_tried_software(self):
-        for version in ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E16382A'):
+        for version in ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E16202A', 'NBTevo_E16382A'):
             self.car.path(headunit.SOFTWARE).write_text('version %s\n' % version)
             self.install(accept_software=lambda found: self.fail('asked about ' + found))
             self.assert_installed(self.package)
+
+    def test_disk_full(self):
+        self.car.free(300)
+        self.refused('0.3 MB are free.*Nothing was changed', self.install)
+        self.assertFalse(self.car.path(PLUGINS).exists())
+        self.car.free(474516)
+        self.install()
+        self.assertIn('Free space: 463.4 MB', self.report.lines)
+        self.car.free(300)
+        self.refused('0.3 MB are free', lambda: self.install(self.new_package('1.1 test', 'newer')))
+        self.install()                              # nothing to copy needs no space
+
+    def test_space_needed(self):
+        needed = sum(map(len, self.package[1].values())) // 1024 + 1 + headunit.SPARE
+        without = needed - sum(len(self.package[1][name]) for name in headunit.WIFI) // 1024
+        self.car.free(without - 2)
+        self.refused('Nothing was changed', self.install)
+        self.car.free(needed - 1)                   # room for all but the USB Wi-Fi adapter's files
+        self.install()
+        self.assertTrue([line for line in self.report.lines if 'left out' in line])
+        self.assertFalse(self.car.plugin('NbtAad4/nbt-wifi').exists() or self.car.plugin('NbtAad4/wifi').exists())
+        self.assertTrue(self.car.plugin('NbtCarPlay4/NbtCarPlay4.manifest').exists())
+        self.car.free(needed)
+        self.install()
+        self.assert_installed(self.package)
+        newer = self.new_package('1.1 test', 'newer')
+        size = sum(len(newer[1][name]) for name in FILES if self.package[1][name] != newer[1][name])
+        self.car.free(size // 1024 + headunit.SPARE)            # an old nbt-wifi does not stay next to new programs
+        self.refused('Nothing was changed', lambda: self.install(newer))
+
+    def test_space_unknown(self):
+        for answer in ('', 'df: cannot execute\n', '/dev/x 386 386 0 100% /fs/sda1/opt/nav\n'):
+            (self.car.root / 'df').write_text(answer)
+            self.assertIsNone(headunit.free_space(self.connect()))
+        self.install()
+        self.assert_installed(self.package)
+        self.assertTrue([line for line in self.report.lines if 'did not say' in line])
 
     def test_folder_of_somebody_else(self):
         self.car.plugin('NbtCarPlay4').mkdir(parents=True)
@@ -359,17 +410,22 @@ class Others(Base):
         self.install()
         ram = self.car.path('/dev/shmem')
         vin = 'WBA' + '1A' * 7
-        (ram / 'nbt-aad.log').write_text('hello psk=secret1 "password": "secret2" from 00:11:22:33:44:55 in %s\n' % vin)
+        (ram / 'nbt-aad.log').write_text('hello psk=secret1 "password": "secret2" from 00:11:22:33:44:55 in %s, hotspot Direct-BMW 1A2B3\n' % vin)
         (ram / 'nbt-aad-id4-ap.cfg').write_text('secret3')
         (ram / 'other.log').write_text('not ours')
+        kept = self.car.path(headunit.KEPT + '/now')
+        kept.mkdir(parents=True)
+        (kept / 'nbt-aad.log').write_text('before the restart psk=secret4 from 00:11:22:33:44:55\n')
+        (kept / 'notes.txt').write_text('not ours')
         target = self.folder / 'logs.zip'
         headunit.save_logs(self.connect(), self.report, target)
         with zipfile.ZipFile(target) as archive:
-            self.assertEqual(sorted(archive.namelist()), ['nbt-aad.log', 'overview.txt'])
-            text = archive.read('nbt-aad.log').decode() + archive.read('overview.txt').decode()
+            self.assertEqual(sorted(archive.namelist()), ['kept/now/nbt-aad.log', 'nbt-aad.log', 'overview.txt'])
+            text = ''.join(archive.read(name).decode() for name in archive.namelist())
         self.assertIn('hello', text)
+        self.assertIn('before the restart', text)
         self.assertIn('NBTevo_D15252I', text)
-        for private in ('secret', '00:11:22', vin):
+        for private in ('secret', '00:11:22', vin, '1A2B3'):
             self.assertNotIn(private, text)
 
 
@@ -427,6 +483,7 @@ class ByHand(Base):
         menu('install-aa', 'NbtAad4/nbt-aad-id4')
         menu('install', 'NbtCarPlay4')
         menu('install-carplay', 'NbtAad4/nbt-carplay')
+        menu('install-wifi', 'NbtAad4/nbt-wifi', 'NbtAad4/wifi')
         for name, data in self.package[1].items():
             self.assertEqual(self.car.plugin(name).read_bytes(), data, name)
         self.car.commands.clear()

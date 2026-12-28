@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// From the NBT Android Auto / CarPlay project (src/android_auto/knob/ref/most/connmaster.hpp), unchanged but for this head.
 // NBT-Project (2026-11-15): requests to the original HU_NBT's audio ConnectionMaster, FBlock 0x03, as HmiMain3D sends them.
 #ifndef MOST_CONNMASTER_HPP
 #define MOST_CONNMASTER_HPP

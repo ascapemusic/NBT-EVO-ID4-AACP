@@ -312,6 +312,10 @@ def main():
               g[2] == b"\6" and g[4] == b"\2" and struct.unpack(">I", st[2])[0] == port and len(st[4]) == 65)
         host = g[3][:-1].decode()
         check("address %s" % host, host == "127.0.0.1")
+        t0 = time.time()
+        p.wait(0x5203, 18)
+        p.wait(0x5200)
+        check("no directions came: asked for again after %.0f s" % (time.time() - t0), time.time() - t0 > 8)
         p.send(0x5202, prm(1, b"\0\0") + prm(3, b"\2") + prm(4, b"Main Street\0"))
         p.send(0x5201, prm(1, b"\1") + prm(10, struct.pack(">I", 250)) + prm(11, b"250\0") + prm(12, b"\2") + prm(13, b"\0\0"))
         end = time.time() + 3
@@ -375,8 +379,20 @@ def main():
         link.stdin.flush()
         late = threading.Timer(3, lambda: (link.stdin.write("busy 0\n"), link.stdin.flush()))
         late.start()                                # Android Auto runs at first
-        carplay(host, port, link, out, "2: ")
+        second = carplay(host, port, link, out, "2: ")
         check("refused while Android Auto ran, then taken", any(x == "up 0" or "an iPhone waits: wireless Android Auto" in x for x in out[carplay.after:]))
+        n = len(out)
+        link.stdin.write("giveway\n")               # the iPhone's Bluetooth is off and an Android phone has connected
+        link.stdin.flush()
+        wait_line(out, "taken over" if helper else "down", 3, n)
+        second[0].settimeout(5)
+        ended = False
+        while not ended:
+            try:
+                ended = second[0].recv(4096) == b""
+            except ConnectionError:
+                ended = True
+        check("an Android phone takes over: CarPlay's session is ended", any("an Android phone takes over" in x for x in log))
         check("the password is not in the log", not any(KEY in x for x in log + btlog))
         if bth:
             check("the helper called the iPhone and saw the link end", any("took our call" in x for x in btlog) and

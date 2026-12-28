@@ -13,7 +13,6 @@ namespace nbt {
 static const char* const kNbtAadName      = "NBT-AAD";
 static const char* const kNbtAadCopyright = "Copyright (c) 2026 nanaisu";
 static const char* const kNbtAadUrl       = "https://github.com/Sq00ky/Supra-iDrive6-Android-Auto";
-static const char* const kNbtAadSpdx      = "PolyForm-Noncommercial-1.0.0";
 static const char* const kNbtAadNotice    = "Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)";
 
 static const char* const kNbtAadLicenseText[] = {

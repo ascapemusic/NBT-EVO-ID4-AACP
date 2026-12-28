@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Kordoff @ Cars Done
 """Collects what BUILDING.md builds into ../out/installer/package, the package that app.py installs.
 
-    python make_package.py [FOLDER WITH daemon, carplay AND menu, normally ../out]"""
+    python make_package.py [FOLDER WITH daemon, carplay, wifi AND menu, normally ../out]"""
 import hashlib
 import json
 import re
@@ -12,7 +12,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from headunit import FILES, load_package
+from headunit import FILES, FIRMWARE, load_package
 
 HERE = Path(__file__).resolve().parent
 PACKAGE = HERE.parent / 'out' / 'installer' / 'package'
@@ -21,7 +21,9 @@ PACKAGE = HERE.parent / 'out' / 'installer' / 'package'
 def make(built, package=PACKAGE):
     sources = {'NbtAad4/nbt-aad-id4': built / 'daemon' / 'nbt-aad',
                'NbtAad4/nbt-carplay': built / 'carplay' / 'nbt-carplay',
+               'NbtAad4/nbt-wifi': built / 'wifi' / 'nbt-wifi',
                'NbtAad4/aa.sh': HERE.parent / 'app' / 'tools' / 'id4_test' / 'aa.sh'}
+    sources.update(('NbtAad4/wifi/' + name, HERE.parent / 'app' / 'firmware' / 'wifi' / name) for name in FIRMWARE)
     files = {}
     for name in FILES:
         source = sources.get(name, built / 'menu' / name)
@@ -30,7 +32,7 @@ def make(built, package=PACKAGE):
         data = source.read_bytes()
         if name.endswith('.sh'):
             data = data.replace(b'\r\n', b'\n')             # the car's shell does not take Windows line ends
-        elif name.endswith(('.so', '/nbt-aad-id4', '/nbt-carplay')):
+        elif name.endswith(('.so', '/nbt-aad-id4', '/nbt-carplay', '/nbt-wifi')):
             if data[:4] != b'\x7fELF' or data[18:20] != b'\x28\x00':
                 raise SystemExit('Not a program for the head unit (ARM): %s' % source)
             # /home/builder/hudson is where QNX built its compiler

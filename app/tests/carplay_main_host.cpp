@@ -62,6 +62,12 @@ int main(int, char** argv) {
             int a = 0, c = 0;
             if (sscanf(l.c_str(), "key %d %d", &a, &c) == 2) g_session.postKeyEvent(a, c != 0);
             else if (sscanf(l.c_str(), "turn %d", &a) == 1) g_session.postRelativeEvent(65536, a);
+            else if (l == "giveway") {              // startSession() for an Android phone
+                endCarplay();
+                assert(g_owner.get() == nbt::kTransportNone && !g_sessionActive && !g_session.isActive());
+                g_owner.set(nbt::kTransportTcp);
+                printf("taken over\n");
+            }
             else if (l == "focus") g_session.postVideoFocus(true);
             else if (sscanf(l.c_str(), "busy %d", &a) == 1) g_owner.set(a ? nbt::kTransportTcp : nbt::kTransportNone);
         }

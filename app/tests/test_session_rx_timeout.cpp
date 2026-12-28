@@ -131,6 +131,20 @@ static void testSlowBytesStay() {
     endSession(s, sv);
 }
 
+// By cable the limit is 15 s (1.7), and NBT_RX_TIMEOUT_S is not set: a phone that is silent for 7 s stays.
+static void testCable() {
+    unsetenv("NBT_RX_TIMEOUT_S");
+    int sv[2];
+    AASession* s = new AASession();
+    s->setCable(true);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    assert(s->start(sv[0]));
+    const uint32_t took = lifetime(s, sv[1], 0, 20000);
+    printf("silent phone by cable: ended after %u ms\n", took);
+    assert(took >= 14900 && took <= 15000 + kLateMs);
+    endSession(s, sv);
+}
+
 int main() {
     signal(SIGPIPE, SIG_IGN);
     setenv("NBT_RX_TIMEOUT_S", "2", 1);
@@ -139,6 +153,7 @@ int main() {
     testSilentAfterHalfAHeader();
     testTalkingPhoneStays();
     testSlowBytesStay();
+    testCable();
     printf("test_session_rx_timeout OK\n");
     return 0;
 }

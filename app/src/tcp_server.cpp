@@ -145,7 +145,16 @@ int TcpServer::openListener() {
     bool bound = false;
     // The hotspot's address, so that a client on another interface cannot open a session. The hotspot may not be up yet:
     // then every interface, and accepts are filtered.
-    if (nbt::wirelessEnabled()) {
+    if (nbt::wirelessEnabled() && nbt::stickEnabled()) {   // nowhere else, also when this fails
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) < 0) {
+            perror("[TcpServer] bind failed");
+            close(fd);
+            return -1;
+        }
+        printf("[TcpServer] listening on 127.0.0.1:%u for nbt-wifi (USB Wi-Fi stick)\n", (unsigned)port_);
+        bound = true;
+    } else if (nbt::wirelessEnabled()) {
         readHotspotNet();
         const char* ip = nbt::hotspotIp();
         if (inet_aton(ip, &address.sin_addr) && bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {

@@ -24,8 +24,9 @@ INSTALL WITH menu.sh (Windows: in Git Bash)
      ./menu.sh install-aa NbtAad4/nbt-aad-id4
      ./menu.sh install NbtCarPlay4
      ./menu.sh install-carplay NbtAad4/nbt-carplay
+     ./menu.sh install-wifi NbtAad4/nbt-wifi NbtAad4/wifi
 
-     Without Apple CarPlay, leave out the last two.
+     Without Apple CarPlay, leave out the third and the fourth. The last one is only for USB Wi-Fi adapters.
 
   3. Restart the head unit the way you normally do. Never use /sbin/shutdown on it.
 
@@ -37,7 +38,7 @@ COPY WITH ANOTHER PROGRAM
   Then make the programs executable:
 
      P=/fs/sda1/opt/hmi/data/ID4/Plugins
-     on -f /net/hu-omap chmod 755 $P/NbtAad4/nbt-aad-id4 $P/NbtAad4/nbt-carplay $P/NbtAad4/aa.sh
+     on -f /net/hu-omap chmod 755 $P/NbtAad4/nbt-aad-id4 $P/NbtAad4/nbt-carplay $P/NbtAad4/nbt-wifi $P/NbtAad4/aa.sh
      on -f /net/hu-omap chmod 755 $P/NbtAad4/libNbtAad4.so $P/NbtCarPlay4/libNbtCarPlay4.so
 
   This is for a first installation. For an update use menu.sh or the installer: files that are in use cannot be written over.

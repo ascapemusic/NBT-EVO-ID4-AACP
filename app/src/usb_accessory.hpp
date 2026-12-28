@@ -37,12 +37,6 @@ public:
     bool start();
     void stop();   // ends the bridge too, which ends a USB session
 
-    // A phone on the cable that USB still means to connect: a session runs, or an aoap-switch or accessory node is
-    // still to be switched or opened. A node USB gave up on, or left to another client, does not count, so it does
-    // not keep wireless off until the phone is unplugged. The wireless thread leaves the Bluetooth links alone while
-    // this is true. Updated every scan (500 ms).
-    bool phonePresent() const { return flag(phone_present_); }
-
     // Any thread: a USB session ended without a frame from the phone being decrypted. stale: it sent frames we could
     // not decrypt, so it is still in an earlier session; else it stayed silent, which a phone that is still starting
     // Android Auto does too. The phone is reset (NBT_USB_DIRECT; through /dev/oap* it can only be tried again).
@@ -73,8 +67,6 @@ private:
     BridgeResult startBridge(const std::string& node);   // node: an oap* name, or a UsbDirect key
     bool reapBridge(bool force);   // false: a stuck bridge was abandoned (force only)
     AccessoryNode* findNode(const std::string& name);
-    bool usbWantsPhone(const std::vector<std::string>& androids, const std::vector<std::string>& accs,
-                       bool accessory_waiting, double now);
     void handleFailedSession();
     bool resetPhone(const std::string& key, const char* why);   // false: not reset (logged), carry on without it
 
@@ -87,10 +79,9 @@ private:
     OwnerCallback owner_;
     void* owner_data_;
 
-    pthread_mutex_t flag_mutex_;   // guards is_running_, phone_present_, session_failed_, session_stale_
+    pthread_mutex_t flag_mutex_;   // guards is_running_, session_failed_, session_stale_
     pthread_t watch_thread_;
     bool is_running_;
-    bool phone_present_;
     bool session_failed_;          // noteSessionFailed(): for the watch thread
     bool session_stale_;
 

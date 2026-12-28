@@ -46,6 +46,13 @@ inline const char* hotspotIp() {
     return e && *e ? e : "172.16.222.1";
 }
 
+// Over a USB Wi-Fi stick instead of the hotspot (aa.sh: Connection = Wi-Fi adapter): the phone's connection ends in nbt-wifi,
+// which hands it on to us over loopback. Nothing else may connect then.
+inline bool stickEnabled() {
+    const char* e = getenv("NBT_AA_STICK");
+    return e && *e == '1';
+}
+
 // The interface's own IPv4 address (`ifconfig <if>` -> "inet 172.16.222.1 netmask ...").
 inline bool parseIfconfigIpv4(const std::string& text, std::string& ip) {
     size_t pos = 0;
@@ -96,6 +103,7 @@ inline std::string subnetPrefix24(const char* ip) {
 // not known, on the network of the address the connection arrived on. A client on Ethernet, USB or OBD is refused, and
 // loopback is never a phone.
 inline bool peerAllowed(unsigned peer, unsigned hotspotNet, unsigned local) {
+    if (stickEnabled()) return peer == 0x7f000001u && local == 0x7f000001u;
     if (hotspotNet) return sameSubnet(peer, hotspotNet);
     if ((local & 0xff000000u) == 0x7f000000u || (peer & 0xff000000u) == 0x7f000000u || local == 0) return false;
     return sameSubnet(peer, local);

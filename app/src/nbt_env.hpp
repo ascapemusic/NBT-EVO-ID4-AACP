@@ -29,6 +29,11 @@ inline bool wirelessEnabled() {
     return envFlag("NBT_WIRELESS") != 0;   // unset stays on
 }
 
+// The car's position, heading, speed, gear and parking brake for the phone (car/gps, car/vehicle): only what the car's own
+// programs send each other is read. NBT_CAR_GPS=0 / NBT_CAR_SPEED=0: off, the phone then has its own only.
+inline bool carGpsEnabled() { return envFlag("NBT_CAR_GPS") != 0; }
+inline bool carSpeedEnabled() { return envFlag("NBT_CAR_SPEED") != 0; }
+
 // Maximum queued video frames. Default is a 15-frame cap
 inline size_t videoQueueCapacity() {
     const char* e = getenv("NBT_VIDEO_QUEUE");

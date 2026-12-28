@@ -261,8 +261,6 @@ static void* screen_thread(void* arg)
             last_frames = g_frames;
             bytes = 0;
         }
-        if (g_opt.stop_after == STOP_VIDEO && g_frames >= 60)
-            cp_reached(STOP_VIDEO);
     }
     say("screen: stream ended after %llu frames", g_frames);
     free(body);

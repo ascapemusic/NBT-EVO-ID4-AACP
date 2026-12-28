@@ -137,7 +137,7 @@ bool loadHotspotConfig(const char* path, ApInfo& out, bool quiet) {
     fclose(f);
     if (!quiet)
         printf("[Wireless] hotspot config: ssid='%s' passphrase=%s bssid='%s' security=%d\n",
-               out.ssid.c_str(), haveKey ? "(read)" : "(missing)", out.bssid.c_str(), out.security);
+               logName(out.ssid).c_str(), haveKey ? "(read)" : "(missing)", out.bssid.c_str(), out.security);
     return haveSsid && haveKey;
 }
 
@@ -319,7 +319,7 @@ static int handleMsg(int fd, uint16_t id, const std::vector<uint8_t>& pl, const 
     if (id == wpp::kWifiInfoRequest) {
         std::vector<uint8_t> resp = wpp::buildInfoResponse(ap);
         printf("[Wireless] TX WifiInfoResponse ssid='%s' bssid='%s' security=%d\n",
-               ap.ssid.c_str(), ap.bssid.c_str(), ap.security);
+               logName(ap.ssid).c_str(), ap.bssid.c_str(), ap.security);
         if (!writeAll(fd, resp)) return -1;
         sentInfo = true;
     } else if (id == wpp::kWifiStartResponse) {
@@ -384,7 +384,7 @@ bool runWirelessHandshake(int fd, const ApInfo& ap, uint16_t port, int timeout_m
     bool sentInfo = false;
     if (mode == 2) {
         printf("[Wireless] TX WifiInfoResponse (proactive) ssid='%s' bssid='%s' security=%d\n",
-               ap.ssid.c_str(), ap.bssid.c_str(), ap.security);
+               logName(ap.ssid).c_str(), ap.bssid.c_str(), ap.security);
         if (!writeAll(fd, info)) return false;
         sentInfo = true;
     }

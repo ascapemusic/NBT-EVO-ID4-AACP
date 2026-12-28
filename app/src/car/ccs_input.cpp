@@ -32,7 +32,7 @@ CcsEvent makeMflCcsEvent(const MflEvent& e) {
 } // namespace
 
 CcsInput::CcsInput()
-    : pttAssistant_(false), wheelSongs_(false), cb_(NULL), user_(NULL),
+    : pttAssistant_(false), wheelSongs_(false), take_(NULL), takeUser_(NULL), cb_(NULL), user_(NULL),
       statusLogged_(0), ccsLogged_(0) {}
 
 bool CcsInput::attach(most::Client& client, const CcsConfig& cfg, CcsEventCb cb, void* user) {
@@ -112,6 +112,7 @@ void CcsInput::onPtt(const most::View& m) {
 // function the block carries once, so the mapping can be read off a single drive (car/mfl.hpp).
 void CcsInput::onMfl(const most::View& m) {
     if (m.fkt == kFktPttButton1) return;   // pttTramp owns it
+    if (take_ && m.len && m.op == most::kOpStatus && take_(m.fkt, m.data[0], m.rxMs, takeUser_)) return;   // the calls' list in the cluster
     // C30, C31 as next, previous and play / pause, and the phone button (wheel_songs.hpp): the daemon decides who gets them.
     if (const uint32_t song = m.len && cb_ ? songs_.feed(m.fkt, m.data[0], m.rxMs) : 0) {
         CcsEvent s;

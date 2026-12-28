@@ -41,7 +41,7 @@ const char* linkStateName(LinkState s) {
 }
 
 Client::Client()
-    : nKeys_(0), nListeners_(0), nRegListeners_(0), nSendKeys_(0), unitBlock_(-1), tap_(NULL), tapUser_(NULL), infoTap_(NULL), infoTapUser_(NULL), started_(false), requiredOk_(true), rawLog_(false), stage_(0), routedNonNormalLogged_(0), identityEpoch_(0), state_(kDetached),
+    : nKeys_(0), nListeners_(0), nRegListeners_(0), nSendKeys_(0), unitBlock_(-1), nExact_(0), tap_(NULL), tapUser_(NULL), infoTap_(NULL), infoTapUser_(NULL), started_(false), requiredOk_(true), rawLog_(false), stage_(0), routedNonNormalLogged_(0), state_(kDetached),
       attached_(false), answered_(false), clientId_(kClientRefused), deviceId_(0), haveComm_(false), comm_(0),
       commOkSeen_(false), longestWindowMs_(0), lastHealthMs_(0) {
     name_[0] = 0;
@@ -106,6 +106,13 @@ bool Client::allowHeadUnit(uint8_t fblock, uint16_t fktA, uint16_t fktB) {
     unitBlock_ = fblock;
     unitFkts_[0] = fktA;
     unitFkts_[1] = fktB;
+    return true;
+}
+
+bool Client::allowExact(uint8_t fblock, uint8_t inst, uint16_t fkt, uint8_t op, uint16_t dstLo, uint16_t dstHi) {
+    if (started_ || nExact_ >= kMaxExact || dstLo < 0x0100 || dstHi == 0xFFFF || dstLo > dstHi) return false;
+    const Exact e = { fblock, inst, fkt, op, dstLo, dstHi };
+    exact_[nExact_++] = e;
     return true;
 }
 
@@ -209,13 +216,6 @@ bool Client::notify(DsiClient* c, uint32_t attr) {
 
 // The DSI library's comment says a send belongs on the connection thread. Sending from another thread, with one lock
 // around every send, is what tools/hud_probe did on the car, and the cluster answered every call.
-uint32_t Client::identityEpoch() const {
-    pthread_mutex_lock(&lock_);
-    uint32_t e = identityEpoch_;
-    pthread_mutex_unlock(&lock_);
-    return e;
-}
-
 bool Client::send(const Msg& m) { return sendGuarded(m, NULL, NULL); }
 
 bool Client::sendGuarded(const Msg& m, SendGuard guard, void* user) {
@@ -228,6 +228,11 @@ bool Client::sendGuarded(const Msg& m, SendGuard guard, void* user) {
     if (unitBlock_ == m.fblock && (m.fkt == unitFkts_[0] || m.fkt == unitFkts_[1]) && m.opType == kOpStartResultAck &&
         m.dst >= 0x0100 && m.dst != 0xFFFF)
         allowed = shape = true;
+    for (int i = 0; i < nExact_ && !(allowed && shape); ++i) {
+        const Exact& e = exact_[i];
+        if (e.fblock == m.fblock && e.inst == m.inst && e.fkt == m.fkt && e.op == m.opType && m.dst >= e.lo && m.dst <= e.hi)
+            allowed = shape = true;
+    }
     pthread_mutex_lock(&lock_);
     bool up = started_ && state_ == kUp && clientId_ != kClientRefused && deviceId_ != 0;
     uint32_t client = clientId_;
@@ -261,7 +266,6 @@ bool Client::sendGuarded(const Msg& m, SendGuard guard, void* user) {
 void Client::onAttached(DsiClient* c) {
     printf("[MOST] attached to %s.%s: registering client %s\n", kServerRole, kServerInterface, name_);
     pthread_mutex_lock(&lock_);
-    ++identityEpoch_;
     attached_ = true;
     answered_ = false;
     haveComm_ = false;
@@ -279,7 +283,6 @@ void Client::onDetached() {
     printf("[MOST] detached from the server\n");
     stage_ = 0;
     pthread_mutex_lock(&lock_);
-    ++identityEpoch_;
     attached_ = false;
     answered_ = false;
     haveComm_ = false;
@@ -305,7 +308,6 @@ void Client::onData(DsiClient* c, uint32_t id, const uint8_t* p, uint32_t len) {
         bool refused = client == kClientRefused;
         printf("[MOST] registered: clientId=%u deviceId=0x%04X%s\n", client, dev, refused ? "  (REGISTRATION REFUSED)" : "");
         pthread_mutex_lock(&lock_);
-        ++identityEpoch_;
         answered_ = true;
         clientId_ = client;
         deviceId_ = dev;

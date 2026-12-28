@@ -64,19 +64,47 @@ AASession::AASession()
     pthread_mutex_init(&fd_mutex_, NULL);
     pthread_mutex_init(&queue_mutex_, NULL);
     input_ready_ = false;
+    cable_ = false;
     memset(av_session_, 0, sizeof(av_session_));
     pending_focus_ = 0;
     night_state_ = -1;
     night_started_ = false;
     pending_night_ = false;
+    have_fix_ = false;
+    location_started_ = false;
+    pending_location_ = false;
+    location_sent_ = 0;
+    memset(&car_satellites_, 0, sizeof(car_satellites_));
+    have_satellites_ = false;
     satellites_started_ = false;
+    satellites_sent_ = 0;
     satellites_last_ms_ = 0;
+    satellites_last_used_ = 0;
+    car_bearing_e6_ = 0;
+    have_compass_ = false;
+    compass_started_ = false;
+    pending_compass_ = false;
+    compass_sent_ = 0;
+    compass_last_ms_ = 0;
+    memset(&car_speed_, 0, sizeof(car_speed_));
+    have_speed_ = false;
+    speed_started_ = false;
+    pending_speed_ = false;
+    speed_sent_ = 0;
+    speed_last_ms_ = 0;
+    speed_last_zero_ = false;
+    mic_cb_ = NULL;
+    mic_user_data_ = NULL;
+    mic_open_ = false;
+    mic_sent_ = 0;
     last_rx_ms_ = 0;
     pending_bye_ = false;
     pending_bye_reason_ = AA_BYE_REASON_QUIT;
     focus_cb_ = NULL;
     focus_user_data_ = NULL;
     nav_cb_ = NULL;
+    media_cb_ = NULL;
+    media_user_data_ = NULL;
     nav_user_data_ = NULL;
     aa_minor_ = 6;
     // The keys, the knob and the video focus are delivered through this pipe.
@@ -152,9 +180,108 @@ void AASession::postNightMode(bool night) {
     if (wake) wakeSessionThread();
 }
 
+void AASession::postCarLocation(const LocationFix& fix) {
+    pthread_mutex_lock(&queue_mutex_);
+    car_fix_ = fix;
+    have_fix_ = true;
+    if (location_started_) pending_location_ = true;
+    bool wake = pending_location_;
+    pthread_mutex_unlock(&queue_mutex_);
+    if (wake) wakeSessionThread();
+}
+
+void AASession::postCarSatellites(const SatelliteStatus& status) {
+    pthread_mutex_lock(&queue_mutex_);
+    car_satellites_ = status;
+    have_satellites_ = true;
+    pthread_mutex_unlock(&queue_mutex_);
+}
+
+void AASession::postCarCompass(int32_t bearing_e6) {
+    pthread_mutex_lock(&queue_mutex_);
+    car_bearing_e6_ = bearing_e6;
+    have_compass_ = true;
+    if (compass_started_) pending_compass_ = true;
+    bool wake = pending_compass_;
+    pthread_mutex_unlock(&queue_mutex_);
+    if (wake) wakeSessionThread();
+}
+
+void AASession::postCarSpeed(const CarSpeedSample& speed) {
+    pthread_mutex_lock(&queue_mutex_);
+    car_speed_ = speed;
+    have_speed_ = true;
+    if (speed_started_) pending_speed_ = true;
+    bool wake = pending_speed_;
+    pthread_mutex_unlock(&queue_mutex_);
+    if (wake) wakeSessionThread();
+}
+
+void AASession::postCarState(CarState& state, int value) {
+    pthread_mutex_lock(&queue_mutex_);
+    state.value = value;
+    state.have = true;
+    if (state.started) state.pending = true;
+    bool wake = state.pending;
+    pthread_mutex_unlock(&queue_mutex_);
+    if (wake) wakeSessionThread();
+}
+
+void AASession::postCarGear(int aaGear) { postCarState(gear_, aaGear); }
+
+void AASession::postCarParkingBrake(bool on) { postCarState(parking_brake_, on ? 1 : 0); }
+
+void AASession::startCarState(CarState& state) {
+    pthread_mutex_lock(&queue_mutex_);
+    state.started = true;
+    state.pending = false;      // the event that goes with the start carries the newest
+    pthread_mutex_unlock(&queue_mutex_);
+}
+
+void AASession::resetCarState(CarState& state) {
+    state.started = false;
+    state.pending = false;
+    state.sent = 0;
+}
+
+bool AASession::takeCarStatePending(CarState& state) {
+    const bool due = state.pending && state.started;
+    state.pending = false;
+    return due;
+}
+
 void AASession::setNavStatusCallback(NavStatusCallback cb, void* user_data) {
     nav_cb_ = cb;
     nav_user_data_ = user_data;
+}
+
+void AASession::setMediaStatusCallback(NavStatusCallback cb, void* user_data) {
+    media_cb_ = cb;
+    media_user_data_ = user_data;
+}
+
+void AASession::setMicRequestCallback(MicRequestCallback cb, void* user_data) {
+    mic_cb_ = cb;
+    mic_user_data_ = user_data;
+}
+
+void AASession::setMicOpen(bool on) {
+    pthread_mutex_lock(&queue_mutex_);
+    const bool was = mic_open_;
+    mic_open_ = on;
+    if (!on) mic_queue_.clear();
+    pthread_mutex_unlock(&queue_mutex_);
+    if (on) mic_sent_ = 0;
+    if ((on || was) && mic_cb_) mic_cb_(on, mic_user_data_);
+}
+
+void AASession::postMicData(const uint8_t* pcm, size_t len) {
+    if (!pcm || len == 0 || len > 8192) return;
+    pthread_mutex_lock(&queue_mutex_);
+    const bool ok = mic_open_ && mic_queue_.size() < 64;   // about 1 s; older sound is of no use to the Assistant
+    if (ok) mic_queue_.push_back(std::vector<uint8_t>(pcm, pcm + len));
+    pthread_mutex_unlock(&queue_mutex_);
+    if (ok) wakeSessionThread();
 }
 
 // AVInputOpenResponse 0x8006 {session=1, value=2 (0 = OK)} (aasdk / openauto).
@@ -163,6 +290,23 @@ bool AASession::sendMicOpenResponse(uint8_t channel) {
     std::vector<uint8_t> enc;
     if (!cryptor_.encrypt(plain, sizeof(plain), enc)) return false;
     return sendFrame(channel, 0x0B, &enc[0], enc.size());
+}
+
+// AV_MEDIA_WITH_TIMESTAMP_INDICATION 0x0000: 8-byte big-endian timestamp (us, monotonic) + PCM, on ch 14.
+bool AASession::sendMicFrame(const std::vector<uint8_t>& pcm) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t us = (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)(ts.tv_nsec / 1000);
+    std::vector<uint8_t>& msg = mic_message_scratch_;
+    msg.clear();
+    msg.reserve(pcm.size() + 10);
+    msg.push_back(0x00);
+    msg.push_back(0x00);
+    for (int i = 7; i >= 0; --i) msg.push_back((uint8_t)((us >> (i * 8)) & 0xFF));
+    msg.insert(msg.end(), pcm.begin(), pcm.end());
+    std::vector<uint8_t> enc;
+    if (!cryptor_.encrypt(&msg[0], msg.size(), enc)) return false;
+    return sendFrame(14, 0x0B, &enc[0], enc.size());
 }
 
 // Wall clock in ns, like the DHU's getCurrentNanos() (gettimeofday): the clock of Ack field 3.
@@ -253,10 +397,27 @@ bool AASession::start(int client_fd) {
     pending_focus_ = 0;
     night_started_ = false;
     pending_night_ = false;
+    location_started_ = false;
+    pending_location_ = false;
+    compass_started_ = false;
+    pending_compass_ = false;
+    speed_started_ = false;
+    pending_speed_ = false;
+    resetCarState(gear_);
+    resetCarState(parking_brake_);
+    mic_open_ = false;
+    mic_queue_.clear();
     pending_bye_ = false;
     pending_bye_reason_ = AA_BYE_REASON_QUIT;
     pthread_mutex_unlock(&queue_mutex_);
+    mic_sent_ = 0;
+    location_sent_ = 0;
     satellites_started_ = false;
+    satellites_sent_ = 0;
+    compass_sent_ = 0;
+    compass_last_ms_ = 0;
+    speed_sent_ = 0;
+    speed_last_zero_ = false;
     media_frames_ = 0;
     rx_seq_next_ = 0;
     rx_seq_known_ = false;
@@ -372,9 +533,9 @@ void* AASession::sessionThreadStub(void* arg) {
 
 // NBT_RX_TIMEOUT_S: seconds of total silence from the phone after which the session is
 // considered dead (wireless phones can vanish without closing the socket). 0 = off.
-uint32_t AASession::rxTimeoutMs() {
-    static uint32_t cached = 0xFFFFFFFFu;
-    if (cached == 0xFFFFFFFFu) {
+uint32_t AASession::rxTimeoutMs() const {
+    static uint32_t cached[2] = {0xFFFFFFFFu, 0xFFFFFFFFu};
+    if (cached[cable_] == 0xFFFFFFFFu) {
         const char* e = getenv("NBT_RX_TIMEOUT_S");
         // Default 5 s (PR #66; 2 s since v1.6.6, 6 s before): on a slower head unit (F22, NBTevo_N18032I) 2 s ended
         // sessions on brief wireless gaps. The phone pings exactly once a second (car log 2026-10-24: 78 pings, max gap
@@ -382,10 +543,12 @@ uint32_t AASession::rxTimeoutMs() {
         // Wi-Fi link is gone: without a timeout a sudden drop never ended the session (no RST arrives) and the last
         // frame stayed on screen. It is checked each time select returns, at least once a second, so the real cut-off
         // is 5-6 s.
+        // By cable 15 s, as the NBT's 2.3: a pulled cable ends the session at once by itself, so silence there is only a
+        // slow phone, and 5 s ended sessions that would have gone on.
         // NBT_RX_TIMEOUT_S=0 disables.
-        cached = (e && *e) ? (uint32_t)atoi(e) * 1000u : 5000u;
+        cached[cable_] = (e && *e) ? (uint32_t)atoi(e) * 1000u : cable_ ? 15000u : 5000u;
     }
-    return cached;
+    return cached[cable_];
 }
 
 bool AASession::readExact(uint8_t* buffer, size_t length) {
@@ -432,7 +595,7 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
                 while (read(wake_pipe_[0], junk, sizeof(junk)) > 0) { }
                 drainQueue();
             }
-            if (r == 0 || woke) drainSatellites();
+            if (r == 0 || woke) drainPeriodic();
             if (!readable) continue;
         }
         ssize_t n = recv(fd, buffer + total, length - total, 0);
@@ -519,6 +682,16 @@ void AASession::drainQueue() {
     pending_focus_ = 0;
     bool night = pending_night_ && night_started_;
     pending_night_ = false;
+    bool location = pending_location_ && location_started_;
+    pending_location_ = false;
+    bool compass = pending_compass_ && compass_started_;
+    pending_compass_ = false;
+    bool speed = pending_speed_ && speed_started_;
+    pending_speed_ = false;
+    bool gear = takeCarStatePending(gear_);
+    bool parking_brake = takeCarStatePending(parking_brake_);
+    std::vector<std::vector<uint8_t> > mic;
+    mic.swap(mic_queue_);
     bool bye = pending_bye_;
     const int bye_reason = pending_bye_reason_;
     pending_bye_ = false;
@@ -529,7 +702,16 @@ void AASession::drainQueue() {
                sendByeRequest(bye_reason) ? "sent" : "not sent");
         return;
     }
+    for (size_t i = 0; i < mic.size(); ++i) {
+        if (!sendMicFrame(mic[i])) { printf("[AASession] mic -> phone: SEND FAILED\n"); break; }
+        if ((mic_sent_++ % 250) == 0) printf("[AASession] mic -> phone: %u chunks sent (%u bytes each)\n", mic_sent_, (unsigned)mic[i].size());
+    }
     if (night && !sendSensorEvent(10)) printf("[AASession] NIGHT_MODE event: SEND FAILED\n");
+    if (location && !sendSensorEvent(1)) printf("[AASession] LOCATION event: SEND FAILED\n");
+    if (compass && !sendSensorEvent(2)) printf("[AASession] COMPASS event: SEND FAILED\n");
+    if (speed && !sendSensorEvent(3)) printf("[AASession] CAR_SPEED event: SEND FAILED\n");
+    if (gear && !sendSensorEvent(8)) printf("[AASession] GEAR event: SEND FAILED\n");
+    if (parking_brake && !sendSensorEvent(7)) printf("[AASession] PARKING_BRAKE event: SEND FAILED\n");
     if (focus) {
         bool ok = sendVideoFocusIndication(6, focus == 1, true);
         printf("[AASession] video focus -> phone: %s (unrequested) %s\n", focus == 1 ? "FOCUSED/projected" : "UNFOCUSED/native", ok ? "sent" : "SEND FAILED");
@@ -678,8 +860,9 @@ bool AASession::sendAudioFocusResponse(uint8_t focus_state) {
 // ---- Sensor channel (AA channel 1) -------------------------------------------
 // Wire layout (aasdk): SensorStartRequest 0x8001 {sensor_type=1 varint, min_period=2},
 // SensorStartResponse 0x8002 {status=1}, SensorEventIndication 0x8003 with repeated
-// NightMode night_mode=10 {is_night=1}, DrivingStatus driving_status=13 {status=1} and GpsSatelliteData gps_satellite=21
-// (aa_sensor_msg.hpp). The car's position, speed and gear are not sent: the phone uses its own GPS.
+// NightMode night_mode=10 {is_night=1} and DrivingStatus driving_status=13 {status=1}. LocationData location_data=1,
+// CompassData compass_data=2, CarSpeedData car_speed=3, ParkingBrakeData parking_brake=7, GearData gear=8 and
+// GpsSatelliteData gps_satellite=21 are built in aa_sensor_msg.hpp, from what the car says (car/gps, car/vehicle).
 // Env: NBT_NIGHT_MODE (0/1, default 0), NBT_DRIVING_STATUS (0=unrestricted, default 0).
 using proto::pbFirstVarint;
 
@@ -741,10 +924,81 @@ bool AASession::sendSensorEvent(uint32_t sensor_type) {
         uint8_t st = e ? (uint8_t)atoi(e) : 0;
         plain.push_back(0x6A); plain.push_back(0x02); plain.push_back(0x08); plain.push_back(st);
         printf("[AASession] >>> Sensor DRIVING_STATUS event (status=%u)\n", st);
-    } else if (sensor_type == 21) { // GPS_SATELLITE: the car's GPS is not read, so always 0
+    } else if (sensor_type == 1) { // LOCATION: the newest position (postCarLocation)
+        pthread_mutex_lock(&queue_mutex_);
+        bool have = have_fix_;
+        LocationFix f = car_fix_;
+        pthread_mutex_unlock(&queue_mutex_);
+        if (!have || !locationFresh(f, monoMs())) {
+            printf("[AASession] >>> Sensor LOCATION: no recent car GPS fix (sent when one arrives)\n");
+            return true;
+        }
+        buildLocationEvent(f, plain);
+        if (location_sent_++ % 60 == 0)
+            printf("[AASession] >>> Sensor LOCATION event #%u (%s, accuracy %.1f m, speed %.2f m/s%s, bearing %.1f%s, "
+                   "altitude %.1f m%s)\n",
+                   location_sent_, nbt::logPosition(f.lat_e7, f.lon_e7).c_str(), f.accuracy_e3 / 1000.0, f.speed_e3 / 1000.0,
+                   f.has_speed ? "" : " not sent", f.bearing_e6 / 1e6, f.has_bearing ? "" : " not sent",
+                   f.altitude_e2 / 100.0, f.has_altitude ? "" : " not sent");
+    } else if (sensor_type == 2) { // COMPASS: the newest heading (postCarCompass)
+        pthread_mutex_lock(&queue_mutex_);
+        bool have = have_compass_;
+        int32_t bearing_e6 = car_bearing_e6_;
+        pthread_mutex_unlock(&queue_mutex_);
+        if (!have) {
+            printf("[AASession] >>> Sensor COMPASS: no heading from the car yet (sent when one arrives)\n");
+            return true;
+        }
+        buildCompassEvent(bearing_e6, plain);
         // Set before sending: a failing send must not run again on every pass of the session loop.
-        satellites_last_ms_ = monoMs();
-        buildSatelliteEvent(0, plain);
+        compass_last_ms_ = monoMs();
+        if (compass_sent_++ % 60 == 0)
+            printf("[AASession] >>> Sensor COMPASS event #%u (bearing %.1f)\n", compass_sent_, bearing_e6 / 1e6);
+    } else if (sensor_type == 21) { // GPS_SATELLITE: the newest count (postCarSatellites), 0 with nothing recent
+        const uint32_t now = monoMs();
+        pthread_mutex_lock(&queue_mutex_);
+        bool have = have_satellites_;
+        SatelliteStatus s = car_satellites_;
+        pthread_mutex_unlock(&queue_mutex_);
+        uint32_t used = satellitesUsedNow(have, s, now);
+        buildSatelliteEvent(used, plain);
+        // Set before sending: a failing send must not run again on every pass of the session loop.
+        satellites_last_ms_ = now;
+        if (satellites_sent_++ % 60 == 0 || used != satellites_last_used_)
+            printf("[AASession] >>> Sensor GPS_SATELLITE event #%u (used=%u)\n", satellites_sent_, used);
+        satellites_last_used_ = used;
+    } else if (sensor_type == 3) { // CAR_SPEED: the newest wheel speed (postCarSpeed)
+        const uint32_t now = monoMs();
+        pthread_mutex_lock(&queue_mutex_);
+        bool have = have_speed_;
+        CarSpeedSample s = car_speed_;
+        pthread_mutex_unlock(&queue_mutex_);
+        if (!have || !carSpeedSendable(s, now)) {
+            printf("[AASession] >>> Sensor CAR_SPEED: no recent wheel speed (sent when one arrives)\n");
+            speed_last_zero_ = false;
+            return true;
+        }
+        buildCarSpeedEvent(s.speed_e3, plain);
+        // Set before sending: a failing send must not run again on every pass of the session loop.
+        speed_last_ms_ = now;
+        speed_last_zero_ = s.speed_e3 == 0;
+        if (speed_sent_++ % 60 == 0)
+            printf("[AASession] >>> Sensor CAR_SPEED event #%u (%.2f m/s)\n", speed_sent_, s.speed_e3 / 1000.0);
+    } else if (sensor_type == 8 || sensor_type == 7) { // GEAR, PARKING_BRAKE: the newest state (postCarGear, postCarParkingBrake)
+        CarState& state = sensor_type == 8 ? gear_ : parking_brake_;
+        const char* name = sensor_type == 8 ? "GEAR" : "PARKING_BRAKE";
+        pthread_mutex_lock(&queue_mutex_);
+        bool have = state.have;
+        int value = state.value;
+        pthread_mutex_unlock(&queue_mutex_);
+        if (!have) {
+            printf("[AASession] >>> Sensor %s: nothing from the car yet (sent when it reports)\n", name);
+            return true;
+        }
+        if (sensor_type == 8) buildGearEvent(value, plain);
+        else buildParkingBrakeEvent(value != 0, plain);
+        // Only on a change or a start, so every one is logged.
+        printf("[AASession] >>> Sensor %s event #%u (%d)\n", name, ++state.sent, value);
     } else {
         return true; // no data source for other sensors: ack only
     }
@@ -760,12 +1014,52 @@ void AASession::drainSatellites() {
     if (!sendSensorEvent(21)) printf("[AASession] GPS_SATELLITE event: SEND FAILED\n");
 }
 
-// 1 s ticks, and never past the next GPS_SATELLITE event: a phone frame just before one is due would otherwise put it off by a
+bool AASession::compassRunning() {
+    pthread_mutex_lock(&queue_mutex_);
+    const bool running = compass_started_ && have_compass_;
+    pthread_mutex_unlock(&queue_mutex_);
+    return running;
+}
+
+void AASession::drainCompass() {
+    if (!compassRepeatDue(compass_last_ms_, monoMs()) || !compassRunning()) return;
+    if (!sendSensorEvent(2)) printf("[AASession] COMPASS event: SEND FAILED\n");
+}
+
+void AASession::drainSpeed() {
+    if (!speed_last_zero_ || monoMs() - speed_last_ms_ < kCarSpeedRepeatZeroEveryMs) return;
+    if (!sendSensorEvent(3)) printf("[AASession] CAR_SPEED event: SEND FAILED\n");
+}
+
+void AASession::drainPeriodic() {
+    drainSatellites();
+    drainCompass();
+    drainSpeed();
+}
+
+static uint32_t msLeft(uint32_t last_ms, uint32_t every_ms, uint32_t now) {
+    const uint32_t elapsed = now - last_ms;
+    return elapsed >= every_ms ? 0 : every_ms - elapsed;
+}
+
+// 1 s ticks, and never past the next timed sensor event: a phone frame just before one is due would otherwise put it off by a
 // whole tick. A 0 here cannot spin, because sendSensorEvent stamps the time before it sends.
 uint32_t AASession::periodicTickMs() {
-    if (!satellites_started_) return kSatelliteSendEveryMs;
-    const uint32_t elapsed = monoMs() - satellites_last_ms_;
-    return elapsed >= kSatelliteSendEveryMs ? 0 : kSatelliteSendEveryMs - elapsed;
+    uint32_t tick = 1000u;
+    const uint32_t now = monoMs();
+    if (satellites_started_) {
+        const uint32_t left = msLeft(satellites_last_ms_, kSatelliteSendEveryMs, now);
+        if (left < tick) tick = left;
+    }
+    if (compassRunning()) {
+        const uint32_t left = msLeft(compass_last_ms_, kCompassRepeatMs, now);
+        if (left < tick) tick = left;
+    }
+    if (speed_last_zero_) {
+        const uint32_t left = msLeft(speed_last_ms_, kCarSpeedRepeatZeroEveryMs, now);
+        if (left < tick) tick = left;
+    }
+    return tick;
 }
 
 void AASession::sessionLoop() {
@@ -803,7 +1097,7 @@ void AASession::sessionLoop() {
 
     // Step 2: Read incoming frames from the phone
     while (isRunning()) {
-        drainSatellites();   // on time even while video keeps select() from ever timing out
+        drainPeriodic();   // on time even while video keeps select() from ever timing out
         uint8_t header[4];
         if (!readExact(header, 4)) {
             if (isRunning()) {
@@ -984,7 +1278,27 @@ void AASession::sessionLoop() {
                     pending_night_ = false;
                     pthread_mutex_unlock(&queue_mutex_);
                 }
+                if (st == 1) {
+                    pthread_mutex_lock(&queue_mutex_);
+                    location_started_ = true;
+                    pending_location_ = false;
+                    pthread_mutex_unlock(&queue_mutex_);
+                }
+                if (st == 2) {
+                    pthread_mutex_lock(&queue_mutex_);
+                    compass_started_ = true;
+                    pending_compass_ = false;
+                    pthread_mutex_unlock(&queue_mutex_);
+                }
                 if (st == 21) satellites_started_ = true;
+                if (st == 3) {
+                    pthread_mutex_lock(&queue_mutex_);
+                    speed_started_ = true;
+                    pending_speed_ = false;
+                    pthread_mutex_unlock(&queue_mutex_);
+                }
+                if (st == 8) startCarState(gear_);
+                if (st == 7) startCarState(parking_brake_);
                 if (st != 0xFFFFFFFFu) sendSensorEvent(st);
             } else if (channel == 14 && msg_id == 0x8005) { // AVInputOpenRequest {open=1, anc=2, ec=3, max_unacked=4}
                 uint32_t open = pbFirstVarint(frame_data, 2, 1);
@@ -992,7 +1306,8 @@ void AASession::sessionLoop() {
                 bool on = (open == 1);
                 printf("[AASession] >>> Microphone %s request (max_unacked=%d)\n", on ? "OPEN" : "CLOSE",
                        maxu == 0xFFFFFFFFu ? -1 : (int)maxu);
-                if (on) sendMicOpenResponse(channel);   // the car's microphone is not sent on this channel
+                if (on) sendMicOpenResponse(channel);
+                setMicOpen(on);
             } else if (channel == 14 && msg_id == 0x8004) { // AVMediaAck for our mic frames: nothing to do
             } else if (msg_id == 7) { // ChannelOpenRequest (sent by phone on the channel being opened!)
                 // { service_type = 1, channel_id = 2 }: the service type is the phone's own number for what it is opening.
@@ -1018,8 +1333,8 @@ void AASession::sessionLoop() {
                     nav_cb_(msg_id, frame_data.size() > 2 ? &frame_data[2] : NULL,
                             frame_data.size() > 2 ? frame_data.size() - 2 : 0, nav_user_data_);
             } else if (channel == AA_CH_MEDIA_PLAYBACK && msg_id >= 0x8000) {
-                // Media playback: 0x8001 = {state, source name, position} about once a second, 0x8003 = track and cover. Nothing
-                // here shows it. Not an AV channel, so its 0x8001 must not reach the AV start below; log the state changes.
+                // Media playback: 0x8001 = {state, source name, position} about once a second, 0x8003 = track and cover:
+                // for the cluster (media_state.hpp). Not an AV channel, so its 0x8001 must not reach the AV start below; log the state changes.
                 static uint32_t last_state = 0xFFFFFFFFu;
                 if (msg_id == 0x8001) {
                     uint32_t st = pbFirstVarint(frame_data, 2, 1);
@@ -1028,6 +1343,7 @@ void AASession::sessionLoop() {
                         printf("[AASession] media status ch12: state %u\n", st);
                     }
                 }
+                if (media_cb_ && frame_data.size() > 2) media_cb_(msg_id, &frame_data[2], frame_data.size() - 2, media_user_data_);
             } else if (channel == AA_CH_PHONE_STATUS && msg_id >= 0x8000) {
                 // Phone status: calls and their state, not used. Not an AV channel either.
             } else if (channel == AA_CH_BLUETOOTH && msg_id == 0x8001) {
@@ -1260,6 +1576,7 @@ void AASession::sessionLoop() {
 void AASession::finishSession() {
     // Only this thread closes the socket. Whether the session ended on its own or stop()
     // asked it to, release the fd here, then tell the owner if nobody requested the stop.
+    setMicOpen(false);
     bool ended_on_its_own = exchangeRunningOff();
     releaseSocket();
     if (ended_on_its_own && disconnect_cb_) {

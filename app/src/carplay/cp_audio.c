@@ -6,10 +6,7 @@
  * prompts). Each is RTP over UDP: a 12-byte header, the payload sealed with ChaCha20-Poly1305 (AAD = header bytes
  * 4..11, nonce = 4 zero bytes + the packet's last 8 bytes), big-endian LPCM. Here: decrypted, converted to 48 kHz
  * stereo and queued as "media" (100 / media) or "prompt" (everything else).
- * Outputs, as Android Auto's (aa_media_out): media and, while the car's source is ours (f6), the prompts on the main
- * output (input_stereo_1, music ducked under them); while another source plays, the prompts go to the prompt output
- * (input_stereo_3) over connection b8, which nbt_knob builds while /fs/ram3/nbt-aa-prompt exists and reports with
- * /fs/ram3/nbt-aa-prompt-ready. --audio-dump DIR: each stream also as a WAV file as it came (before conversion).
+ * One output: music, ducked under the prompts. audio_dump: each stream also as a WAV file as it came (tests).
  * Wireless: music is stream 102, AAC-LC, sent ahead and out of order, so it is put in order,
  * asked for again and covered where it is lost; Siri, directions and calls are Opus (cp_codec.c).
  * iDrive 4 (link_port): one output, open only while there is something to hear; nbt-aad builds connection b8 for that
@@ -31,9 +28,6 @@
 #include "hq_resample.h"
 
 #define RATE 48000
-#define SOURCE_FILE CP_RAM "source"
-#define PROMPT_REQUEST CP_RAM "prompt"
-#define PROMPT_READY CP_RAM "prompt-ready"
 
 int a2i_load(struct a2i* a)
 {
@@ -251,12 +245,6 @@ void audio_main_audio_active(void)
     if ((g_quiet.on == QUIET_PAUSE || g_quiet.on == QUIET_LEFT) && g_quiet.saw_paused)
         quiet_end("MainAudio active");
     pthread_mutex_unlock(&g_m);
-}
-
-void audio_track_changed(void)
-{
-    if (g_quiet.on == QUIET_SKIP)
-        say("audio: new track reported (%lld ms after the key)", ms_now() - g_quiet.since);
 }
 
 void audio_set_playing(int playing)
@@ -825,8 +813,6 @@ static int open_locked(int type, const char* audio_type, unsigned long long form
     *control_port = s->control_port;
     say("audio %d (%s): %s %u Hz, %u channel(s) -> %s, ports %u / %u", type, audio_type, codec_name(s->codec), s->rate,
         s->channels, g_q[s->queue].name, s->data_port, s->control_port);
-    if (s->queue == Q_MEDIA)
-        bt_audio_media();   /* the iPhone plays over CarPlay: the car's Bluetooth audio may come back (cp_btaddr.c) */
     return 0;
 }
 
@@ -856,15 +842,6 @@ void audio_stream_control(int type, unsigned short port)
 int audio_call_on(void)
 {
     return g_s[0].on && !strcmp(g_s[0].audio_type, "telephony");
-}
-
-int audio_media_on(void)
-{
-    int i;
-    for (i = 0; i < 3; ++i)
-        if (g_s[i].on && g_s[i].queue == Q_MEDIA)
-            return 1;
-    return 0;
 }
 
 void audio_feedback(struct bp* streams, unsigned long long ntp)
@@ -900,11 +877,11 @@ struct out {
 };
 
 static struct a2i g_a2i;
-static struct out g_main = {"main", "", 0, 0, 0, 0}, g_prompt = {"prompt", "", 0, 0, 0, 0};
-static pthread_t g_main_thread, g_prompt_thread;
-static int g_running, g_prompt_on;
+static struct out g_main = {"main", "", 0, 0, 0, 0};
+static pthread_t g_main_thread;
+static int g_running;
 static volatile int g_audio_stop;
-static int g_elsewhere, g_ready;   /* prompts to the prompt output / b8 is built; under g_m */
+static int g_ready;   /* b8 is built; under g_m */
 static double g_duck = 1.0;
 static volatile int g_far;   /* how loud a call's far end is right now (cp_mic.c) */
 
@@ -971,7 +948,7 @@ static void mix_main(short* o, unsigned frames)
     for (i = 0; i < frames; ++i) {
         int ml = 0, mr = 0, pl = 0, pr = 0, l, r;
         const int m = q_take(&g_q[Q_MEDIA], &ml, &mr) && !call;
-        const int p = !g_elsewhere && q_take_prompts(&pl, &pr);
+        const int p = q_take_prompts(&pl, &pr);
         if (p && g_duck > 0.25)
             g_duck -= 1.0 / 2400;
         else if (!p && g_duck < 1.0)
@@ -991,22 +968,6 @@ static void mix_main(short* o, unsigned frames)
 int audio_far_level(void)
 {
     return g_far;
-}
-
-static void mix_prompt(short* o, unsigned frames)
-{
-    unsigned i;
-    pthread_mutex_lock(&g_m);
-    for (i = 0; i < frames; ++i) {
-        int l = 0, r = 0;
-        if (g_elsewhere && g_ready)
-            q_take_prompts(&l, &r);
-        clamp(&l);
-        clamp(&r);
-        o[2 * i] = (short)l;
-        o[2 * i + 1] = (short)r;
-    }
-    pthread_mutex_unlock(&g_m);
 }
 
 static void mix_link(short* o, unsigned frames)   /* iDrive 4: silence until the car has switched */
@@ -1060,37 +1021,6 @@ static void raise_priority(void)
     pthread_setschedparam(pthread_self(), SCHED_RR, &p);
 }
 
-/* This project's sound path instead of the A2I input (NBT_AA_AUDIO_FIFO, set by native_service): the FIFO that the
- * service's sound program reads (nbt_aa_wms = "iPod over Bluetooth", or nbt_a2i_play), 48 kHz stereo as for Android
- * Auto. Frames go out as they come and nothing while the iPhone is silent; what the reader does not take is dropped,
- * as oneplus_native does. One write stays below PIPE_BUF, so it is taken whole or not at all. */
-static const char* g_fifo_path;
-static int g_fifo = -1;
-
-static void fifo_pump(void)
-{
-    static short b[2 * 960];
-    unsigned n;
-    pthread_mutex_lock(&g_m);
-    n = g_q[Q_MEDIA].count > g_q[Q_PROMPT].count ? g_q[Q_MEDIA].count : g_q[Q_PROMPT].count;
-    if (g_q[Q_VOICE].count > n)
-        n = g_q[Q_VOICE].count;
-    pthread_mutex_unlock(&g_m);
-    if (!n) {
-        sleep_ms(5);
-        return;
-    }
-    if (n > 960)
-        n = 960;
-    mix_main(b, n);
-    if (g_fifo < 0)
-        g_fifo = open(g_fifo_path, O_WRONLY | O_NONBLOCK);   /* fails while nobody reads */
-    if (g_fifo >= 0 && write(g_fifo, b, n * 4) < 0 && errno != EAGAIN) {
-        close(g_fifo);
-        g_fifo = -1;
-    }
-}
-
 /* ---- iDrive 4 ----
  * CarPlay is no source of iDrive's. Its sound goes to the browser's input (input_stereo_3) over the browser's connection
  * b8, which nbt-aad has the car build (carplay_sound.hpp): the source that plays is muted for that time and comes back
@@ -1099,7 +1029,7 @@ static void fifo_pump(void)
  * queues. Answers (audio_link): the car switched / it is off / it refuses / the driver chose another source in iDrive.
  * The last one pauses the iPhone, and its music stays unheard until it is played again. Three refusals in a row: no more
  * CarPlay sound in this run; the session ends, and the iPhone's next one leaves sound and calls to the car's Bluetooth. */
-#define SOUND_FLAG CP_RAM "sound"   /* a session with CarPlay sound: nbt-aad --id4-bt carplay keeps the car's phone link off */
+#define SOUND_FLAG CP_RAM "sound"   /* a session with CarPlay sound: nbt-aad --id4-bt carplay (by cable: sound) keeps the car's phone link off */
 enum { HEAR_MS = 3000, ANSWER_MS = 2500, REFUSED_MAX = 3 };
 static volatile int g_link_answer;   /* the latest answer, 0 = none new */
 static volatile int g_link_anew;     /* nbt-aad came (back): it knows nothing of what was asked */
@@ -1145,6 +1075,8 @@ static void sound_refused(const char* why, long long now)
     g_not_before = now + 1000;
     if (g_refused >= REFUSED_MAX) {
         say("audio: no CarPlay sound in this car now: the next session leaves sound and calls to Bluetooth");
+        if (!g_opt.wireless)
+            flag_set(NO_SOUND_FILE, 0);   /* by cable the next session is a program of its own */
         g_opt.audio = 0;
         g_audio_stop = 1;
         audio_session(0);
@@ -1218,9 +1150,7 @@ static void* main_thread(void* arg)
     (void)arg;
     raise_priority();
     while (!g_audio_stop) {
-        if (g_fifo_path)
-            fifo_pump();
-        else if (g_opt.link_port)
+        if (g_opt.link_port)
             link_pump();
         else
             pump(&g_main, mix_main);
@@ -1238,102 +1168,11 @@ static void* main_thread(void* arg)
     return 0;
 }
 
-/* the car's main source from nbt_knob: -1 unknown, -2 none */
-static int car_source(void)
-{
-    char b[16];
-    const int n = file_read(SOURCE_FILE, b, sizeof(b) - 1);
-    if (n <= 0)
-        return -1;
-    b[n] = 0;
-    if (!strncmp(b, "none", 4))
-        return -2;
-    return (int)strtoul(b, 0, 16);
-}
-
-static void* prompt_thread(void* arg)
-{
-    int requested = 0, gave_up = 0;
-    long long requested_at = 0, last_prompt = 0, next = 0;
-    (void)arg;
-    raise_priority();
-    while (!g_audio_stop) {
-        const long long now = ms_now();
-        if (now >= next) {
-            const int src = car_source();
-            const int ours = src == -1 || src == (int)g_opt.aux_source;
-            int pending, want;
-            next = now + 50;
-            pthread_mutex_lock(&g_m);
-            pending = g_q[Q_PROMPT].count || now - g_q[Q_PROMPT].last_in < 300 || g_q[Q_VOICE].count ||
-                      now - g_q[Q_VOICE].last_in < 300;
-            if (pending)
-                last_prompt = now;
-            if (!pending && !requested && now - last_prompt >= 800) {
-                g_elsewhere = !ours;   /* decided between prompts only */
-                gave_up = 0;
-            }
-            want = g_elsewhere && !gave_up && (pending || now - last_prompt < 800);
-            pthread_mutex_unlock(&g_m);
-            if (want && !requested) {
-                flag_set(PROMPT_REQUEST, 0);
-                requested = 1;
-                requested_at = now;
-                say("audio: prompt while source %02x plays: b8 requested", src < 0 ? 0xff : src);
-                if (!g_prompt.h)
-                    out_open(&g_prompt);
-            }
-            if (requested) {
-                const int ready = access(PROMPT_READY, F_OK) == 0;
-                pthread_mutex_lock(&g_m);
-                if (ready && !g_ready)
-                    say("audio: b8 built after %lld ms", now - requested_at);
-                g_ready = ready && g_prompt.h;
-                if (!ready && now - requested_at > 2500 && !gave_up) {
-                    gave_up = 1;
-                    g_elsewhere = 0;
-                    say("audio: b8 not built within 2.5 s: prompts on the main output");
-                }
-                pthread_mutex_unlock(&g_m);
-            }
-            if (requested && !want) {
-                flag_clear(PROMPT_REQUEST);
-                requested = 0;
-                pthread_mutex_lock(&g_m);
-                g_ready = 0;
-                pthread_mutex_unlock(&g_m);
-                out_close(&g_prompt);
-                say("audio: prompt over, b8 released");
-            }
-        }
-        if (g_prompt.h)
-            pump(&g_prompt, mix_prompt);
-        else
-            sleep_ms(20);
-    }
-    if (requested)
-        flag_clear(PROMPT_REQUEST);
-    out_close(&g_prompt);
-    return 0;
-}
-
 int audio_start(void)
 {
     if (g_running)
         return 0;
     g_hqrs_off = access(HQRS_OFF_FILE, F_OK) == 0;
-    g_fifo_path = getenv("NBT_AA_AUDIO_FIFO");
-    if (g_fifo_path) {   /* no reserve: the reader of the FIFO buffers; prompts are mixed in (g_elsewhere stays 0) */
-        q_init(&g_q[Q_MEDIA], "media", RATE * 2, 0);
-        q_init(&g_q[Q_PROMPT], "prompts", RATE * 3, 0);
-        q_init(&g_q[Q_VOICE], "voice", RATE * 3, 0);
-        say("audio: main output into %s (the service's sound program)", g_fifo_path);
-        g_audio_stop = 0;
-        if (pthread_create(&g_main_thread, 0, main_thread, 0))
-            return -1;
-        g_running = 1;
-        return 0;
-    }
     /* wireless: a quarter of a second against the gaps of Wi-Fi, and room for what the iPhone sends ahead */
     q_init(&g_q[Q_MEDIA], "media", RATE * (g_opt.wireless ? 4 : 2), g_opt.wireless ? RATE / 4 : RATE / 10);
     q_init(&g_q[Q_PROMPT], "prompts", RATE * 3, RATE / 20);
@@ -1356,11 +1195,6 @@ int audio_start(void)
         out_close(&g_main);
         return -1;
     }
-    if (g_opt.prompt_out && g_opt.prompt_out[0]) {
-        snprintf(g_prompt.endpoint, sizeof(g_prompt.endpoint), "%s", g_opt.prompt_out);
-        flag_clear(PROMPT_REQUEST);
-        g_prompt_on = !pthread_create(&g_prompt_thread, 0, prompt_thread, 0);
-    }
     g_running = 1;
     return 0;
 }
@@ -1373,13 +1207,8 @@ void audio_stop(void)
         return;
     g_audio_stop = 1;
     pthread_join(g_main_thread, 0);
-    if (g_prompt_on)
-        pthread_join(g_prompt_thread, 0);
     if (g_opt.link_port && g_main.h)
         link_send(LINK_SOUND, "\0", 1);
     out_close(&g_main);
-    if (g_fifo >= 0)
-        close(g_fifo);
-    g_fifo = -1;
     g_running = 0;
 }

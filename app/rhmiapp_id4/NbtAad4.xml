@@ -3,8 +3,8 @@
      on iDrive 4 (TerminalUIApp, SecurityMenu): the row is an hmiAction, iDrive opens the page by itself, and the app has
      exactly one top page (an hmiState without parentId). With more than one, iDrive never showed the second (car
      2026-12-15). The page: Open / Restart / Stop Android Auto, "Start with the car", "Reboot head unit" and a status
-     line (raDataModel 44, with the icon, not selectable, as SecurityMenu's state 16). Icon 55001 from the NBT Android
-     Auto / CarPlay project's menu entry. Texts: make_db.py. -->
+     line (model 44, with the icon, not selectable, as SecurityMenu's state 16). The rows whose text changes are
+     textIdModels too: the app sets another text number while it runs, as BMW's SecurityMenu does (its InfoText). Texts: make_db.py. -->
 <pluginApps>
   <pluginApp applicationType="Multimedia" applicationWeight="200" text="Android Auto">
     <comment/>
@@ -30,6 +30,9 @@
       <raAction id="106"/>
       <raAction id="107"/>
       <raAction id="108"/>
+      <raAction id="109"/>
+      <raAction id="130"/>
+      <raAction id="133"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -70,18 +73,21 @@
       </textIdModel>
       <imageIdModel id="4" imageId="55001"/>
       <imageIdModel id="12" imageId="55001"/>
-      <raDataModel id="44" modelType="Richtext"/>
+      <textIdModel id="44" textId="111"><synonyms/></textIdModel>
       <raBoolModel id="45"/>
-      <raDataModel id="48" modelType="Richtext"/>
-      <raDataModel id="49" modelType="Richtext"/>
-      <raDataModel id="50" modelType="Richtext"/>
-      <raDataModel id="112" modelType="Richtext"/>
-      <raDataModel id="113" modelType="Richtext"/>
-      <raDataModel id="114" modelType="Richtext"/>
-      <raDataModel id="115" modelType="Richtext"/>
-      <raDataModel id="116" modelType="Richtext"/>
-      <raDataModel id="117" modelType="Richtext"/>
-      <raDataModel id="118" modelType="Richtext"/>
+      <textIdModel id="48" textId="200"><synonyms/></textIdModel>
+      <textIdModel id="49" textId="220"><synonyms/></textIdModel>
+      <textIdModel id="50" textId="210"><synonyms/></textIdModel>
+      <textIdModel id="112" textId="240"><synonyms/></textIdModel>
+      <textIdModel id="113" textId="250"><synonyms/></textIdModel>
+      <textIdModel id="114" textId="260"><synonyms/></textIdModel>
+      <textIdModel id="115" textId="273"><synonyms/></textIdModel>
+      <textIdModel id="116" textId="280"><synonyms/></textIdModel>
+      <textIdModel id="117" textId="290"><synonyms/></textIdModel>
+      <textIdModel id="118" textId="300"><synonyms/></textIdModel>
+      <textIdModel id="119" textId="310"><synonyms/></textIdModel>
+      <textIdModel id="131" textId="321"><synonyms/></textIdModel>
+      <textIdModel id="134" textId="331"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="10"/>
@@ -266,6 +272,9 @@
           </label>
           <separator id="121"/>
           <button action="102" id="122" model="112" text="Speed limit sign"/>
+          <button action="109" id="129" model="119" text="Arrival time"/>
+          <button action="130" id="132" model="131" text="Song in cluster"/>
+          <button action="133" id="135" model="134" text="CarPlay calls in car"/>
           <button action="103" id="123" model="113" text="Driver's side"/>
           <button action="104" id="124" model="114" text="Car brand"/>
           <button action="105" id="125" model="115" text="Picture size"/>

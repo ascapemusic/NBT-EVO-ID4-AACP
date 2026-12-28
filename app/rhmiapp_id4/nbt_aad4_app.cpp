@@ -14,7 +14,7 @@
 // Restart and Stop Android Auto, and "Start with the car". Open / Restart / Stop run aa.sh from this app's folder
 // (menu.sh install-aa puts it and the program there); "Start with the car" is the file <plugin dir>/autostart: then
 // aa.sh starts Android Auto 20 s after iDrive (aa.sh later 20). aa.sh's own output: /dev/shmem/nbt-aad4-run.log.
-// "Connection: Wireless / Wired": the file connection with the word wired; aa.sh reads it at the next start. Each entry
+// "Connection: Wireless / Wired / Wi-Fi adapter": the file connection with the word wired or stick; aa.sh reads it at the next start. Each entry
 // has its own.
 // "Directions in cluster: Off / Automatic / 6WA / 6WB": which instrument cluster the car has (cluster.type, id4_cluster.cpp).
 // "Reboot head unit": the first press only asks for a second within 10 s; refused while a gear is engaged (CDS
@@ -35,11 +35,13 @@
 // iDrive does not get the knob, its push and tilts and BACK at all while a phone's picture is on screen
 // (idrive_key_hold.hpp; the first of the two entries to see a picture does it for both). Parking stays: it is what iDrive
 // shows when the phone leaves, and the only thing on an iDrive software the key hold does not know.
-// "MEDIA, TEL, NAV keys: Phone / iDrive" (1.2 beta; Phone unless chosen otherwise since 1.3, as on the original NBT): with Phone the key hold keeps these too, and nbt-aad sends them to the
+// "MENU, MEDIA, TEL, NAV: Phone / iDrive" (1.2 beta, MENU since 1.7; Phone unless chosen otherwise since 1.3, as on the original NBT): with Phone the key hold keeps these too, and nbt-aad sends them to the
 // phone (its music, phone and map app) instead of stepping aside. Only while the hold is in: the file kKeysFile says so to
 // nbt-aad. Without the hold iDrive would open that screen behind the picture. iDrive's: the file <NbtAad4's dir>/keys-idrive.
+// MENU opens the phone's own start screen, also from iDrive's screens; the second of two quick presses goes to iDrive and
+// opens its main menu while nbt-aad takes the picture away.
 // With Phone, NAV or MEDIA twice on iDrive's own screens brings the picture back (nbt-aad, keys_back.hpp). While its file
-// NBT_AAD4_NAV_FILE is there, NAV is kept from iDrive there too.
+// NBT_AAD4_NAV_FILE is there, NAV and MENU are kept from iDrive there too.
 // <NbtAad4's dir>/no-key-hold: without it. <NbtAad4's dir>/keyhold-crashed: iDrive went down twice within 20 s of putting it in;
 // off until that file is deleted.
 //
@@ -110,6 +112,12 @@ public:
 private:
     T* m_data;
 };
+class TextID {                   // a text of the menu's own files, in iDrive's language
+public:
+    explicit TextID(unsigned id);       // _ZN3bmw6TextIDC1Ej: two words, the number and its kind
+private:
+    unsigned m_storage[4];
+};
 template <typename R, typename A1, typename A2, typename A3, typename A4>
 struct Delegate {
     void* object;
@@ -124,7 +132,7 @@ public:
     void addHandler(unsigned actionId, const ActionDelegate& handler);
     void addHandler(unsigned id, unsigned kind, const ActionDelegate& handler);   // kind 1: FOCUS of a state
     void triggerEvent(unsigned eventId);                                        // fires an <events> entry
-    void updateModel(unsigned modelId, const BasicString<char>& text);          // raDataModel (the status line)
+    void updateModel(unsigned modelId, const TextID& text);                     // textIdModel (rows and status line)
     void updateModel(unsigned modelId, bool value);                             // raBoolModel (a checkbox)
     void post(Runnable* runnable, unsigned delayMs);    // runnable->run() on iDrive's plug-in thread after delayMs
     // Car data; the value arrives as UTF-16 text (JSON). Same call and signature in iDrive 4's libAppFramework.
@@ -163,6 +171,9 @@ extern char** environ;
 #endif
 #ifndef NBT_AAD4_OPEN_FILE
 #define NBT_AAD4_OPEN_FILE "/dev/shmem/nbt-aad-open-asked"   // Open was pressed with no phone there: the next one comes to the front (phone_front.hpp)
+#endif
+#ifndef NBT_AAD4_STICK_FILE   // there while the network on the USB Wi-Fi adapter is up (nbt-wifi)
+#define NBT_AAD4_STICK_FILE "/dev/shmem/nbt-wifi-ap"
 #endif
 #ifndef NBT_AAD4_STEP_FILE   // what the connection is doing, "<ms> <text>" (cp_util.c, main.cpp)
 #define NBT_AAD4_STEP_FILE (kCarplay ? "/dev/shmem/nbt-carplay-step" : "/dev/shmem/nbt-aad-step")
@@ -223,22 +234,22 @@ const unsigned kChildState = 15;    // <hmiState id="15" parentId="10">: an empt
 const unsigned kEvChild = 55;       // <focusEvent id="55" target="15"/>
 const unsigned kActOpen = 32, kActRestart = 34, kActStop = 36, kActAutostart = 37, kActReboot = 38;   // its rows
 const unsigned kActConnection = 30; // <raAction id="30"/>: the Connection row
-const unsigned kConnectionModel = 49;   // <raDataModel id="49">: its text
+const unsigned kConnectionModel = 49;   // <textIdModel id="49">: its text
 const unsigned kActSound = 35;      // <raAction id="35"/>: the Sound and calls row, in CarPlay's page only (make_db.py)
-const unsigned kSoundModel = 51;    // <raDataModel id="51">: its text
+const unsigned kSoundModel = 51;    // <textIdModel id="51">: its text
 const unsigned kActCluster = 31;    // <raAction id="31"/>: the Cluster row
-const unsigned kClusterModel = 48;  // <raDataModel id="48">: its text
+const unsigned kClusterModel = 48;  // <textIdModel id="48">: its text
 const unsigned kActKeys = 33;       // <raAction id="33"/>: the keys row
-const unsigned kKeysModel = 50;     // <raDataModel id="50">: its text
+const unsigned kKeysModel = 50;     // <textIdModel id="50">: its text
 const unsigned kActAbout = 39;      // <raAction id="39"/>: the About row
 const unsigned kEvSettings = 310, kEvSettingsN = 10;   // <focusEvent id="310".."319" target="17"/>: the Settings page
 const unsigned kSettingsState = 17; // <hmiState id="17" parentId="10">
 const unsigned kActSettings = 101, kActLimit = 102, kActSide = 103, kActBrand = 104, kActSize = 105;   // its row on the page, its own rows
 const unsigned kLimitModel = 112, kSideModel = 113, kBrandModel = 114, kSizeModel = 115;    // their texts; 105 / 115 in Android Auto's page only
 // Settings, since 1.5 (one choice for both entries, taken at once)
-const unsigned kActNight = 106, kActFront = 107, kActVoice = 108;
-const unsigned kNightModel = 116, kFrontModel = 117, kVoiceModel = 118;
-const unsigned kStatusModel = 44;   // <raDataModel id="44">: the status line
+const unsigned kActNight = 106, kActFront = 107, kActVoice = 108, kActEta = 109, kActSong = 130, kActCalls = 133;       // Arrival time and song: since 1.7
+const unsigned kNightModel = 116, kFrontModel = 117, kVoiceModel = 118, kEtaModel = 119, kSongModel = 131, kCallsModel = 134;
+const unsigned kStatusModel = 44;   // <textIdModel id="44">: the status line
 const unsigned kAutostartModel = 45;   // <raBoolModel id="45">: "Start with the car"
 const char kRunLog[] = "/dev/shmem/" NBT_ID4_RAM_NAME "-run.log";   // aa.sh's own output
 const unsigned kHandlerFocus = 1;   // addHandler(state, kind 1): the state's FOCUS (Parcel bool)
@@ -475,6 +486,7 @@ void keyholdTick(bool onScreen, bool connected) {
 }
 
 void refreshStatus(bool force);
+unsigned textId(const char* en);
 void showAutostart();
 void showCluster();
 void showConnection();
@@ -761,13 +773,16 @@ void note(const char* text, unsigned ms) {
     g_noteUntilMs = (nowMs() + ms) | 1u;
 }
 
-// It runs for the cable (the Connection row may already say something else for the next start).
-bool runsWired() {
+// What it runs for (the Connection row may already say something else for the next start): "usb" the cable, "stick" the USB
+// Wi-Fi adapter.
+bool runsFor(const char* word) {
     char w[8] = "";
     FILE* f = fopen(kOnFile, "r");
     if (f) { if (fscanf(f, "%7s", w) != 1) w[0] = 0; fclose(f); }
-    return !strcmp(w, "usb");
+    return !strcmp(w, word);
 }
+bool runsWired() { return runsFor("usb"); }
+bool adapterMissing() { return runsFor("stick") && access(NBT_AAD4_STICK_FILE, F_OK) != 0; }
 
 // "Start with the car" was left out in this start of the head unit (aa.sh's restart guard): until the next press of Open.
 bool startGuardBlocked() {
@@ -790,9 +805,25 @@ bool stepText(char* out, size_t cap) {
     if (text == b || *text != ' ' || (uint32_t)(nowMs() - at) > 60000u) return false;
     ++text;
     text[strcspn(text, "\r\n")] = 0;
-    if (!*text) return false;
+    if (!textId(text)) return false;   // also an empty one
     snprintf(out, cap, "%s", text);
     return true;
+}
+
+// A row's or the status line's text, by its English words: iDrive shows it in the driver's language (menu_texts.py).
+struct MenuText { unsigned id; const char* en; };
+const MenuText kTexts[] = {
+#include "menu_texts.h"
+};
+unsigned textId(const char* en) {
+    for (size_t i = 0; i < sizeof kTexts / sizeof kTexts[0]; ++i)
+        if (!strcmp(kTexts[i].en, en)) return kTexts[i].id;
+    return 0;
+}
+void setText(unsigned model, const char* en) {
+    const unsigned id = textId(en);
+    if (!id) alog("no text number for '%s'", en);
+    else if (g_app) g_app->updateModel(model, bmw::TextID(id));
 }
 
 void refreshStatus(bool force) {
@@ -805,8 +836,9 @@ void refreshStatus(bool force) {
     const bool alive = serviceAlive() || (d.connected && d.mine);   // never "off" with its phone connected
     const bool recent = g_runMs && (int32_t)(nowMs() - g_runMs) < 100000;
     if (g_run == kRunStop && recent && (changing() || (int32_t)(nowMs() - g_runMs) < 1500)) snprintf(now, sizeof now, "Stopping...");
-    else if (alive && d.connected && !d.mine) snprintf(now, sizeof now, "Waiting: %s is in use", kOtherName);
+    else if (alive && d.connected && !d.mine) snprintf(now, sizeof now, "Waiting: {other} is in use");
     else if (alive && !(kCarplay && d.connected) && access(NBT_AAD4_TRUST_FILE, F_OK) != 0 && stepText(now, sizeof now)) {}
+    else if (alive && !d.connected && adapterMissing()) snprintf(now, sizeof now, "Waiting for the Wi-Fi adapter");
     else if (alive && kCarplay) snprintf(now, sizeof now, "%s", d.connected ? "iPhone connected" :
                  !runsWired() ? "Waiting for the iPhone" :
                  access(NBT_AAD4_TRUST_FILE, F_OK) == 0 ? "Tap Trust on the iPhone" : "Plug in the iPhone");
@@ -820,11 +852,11 @@ void refreshStatus(bool force) {
     } else if (g_run == kRunStart && recent) snprintf(now, sizeof now, "Starting...");
     else if (!haveScript()) snprintf(now, sizeof now, "Not installed in this folder");
     else if (startGuardBlocked()) snprintf(now, sizeof now, "Not started: 3 quick restarts in a row");
-    else snprintf(now, sizeof now, "%s is off", kAppName);
+    else snprintf(now, sizeof now, "{app} is off");
     }
     if (!force && !strcmp(now, last)) return;
     snprintf(last, sizeof last, "%s", now);
-    if (g_app) g_app->updateModel(kStatusModel, bmw::BasicString<char>(now));
+    setText(kStatusModel, now);
 }
 
 void showAutostart() {
@@ -848,9 +880,7 @@ bool onOpen(void*, const bmw::Parcel&) {
     }
     const DaemonState d = readDaemonState();
     if (d.connected && !d.mine) {
-        char t[64];
-        snprintf(t, sizeof t, "%s is in use: stop it first", kOtherName);
-        note(t, 10000);
+        note("{other} is in use: stop it first", 10000);
         refreshStatus(true);
         return true;
     }
@@ -889,8 +919,8 @@ const char* clusterType() {
 }
 void showCluster() {
     const char* t = clusterType();
-    if (g_app) g_app->updateModel(kClusterModel, bmw::BasicString<char>(!*t ? "Directions in cluster: Off" :
-                                  *t == 'a' ? "Directions in cluster: Automatic" : t[2] == 'a' ? "Directions in cluster: 6WA" : "Directions in cluster: 6WB"));
+    setText(kClusterModel, !*t ? "Directions in cluster: Off" :
+                                  *t == 'a' ? "Directions in cluster: Automatic" : t[2] == 'a' ? "Directions in cluster: 6WA" : "Directions in cluster: 6WB");
 }
 bool onCluster(void*, const bmw::Parcel&) {
     if (underAndroidAuto("cluster")) return true;
@@ -905,7 +935,7 @@ bool onCluster(void*, const bmw::Parcel&) {
     return true;
 }
 void showKeys() {
-    if (g_app) g_app->updateModel(kKeysModel, bmw::BasicString<char>(keysToPhone() && !keysImpossible() ? "MEDIA, TEL, NAV keys: Phone" : "MEDIA, TEL, NAV keys: iDrive"));
+    setText(kKeysModel, keysToPhone() && !keysImpossible() ? "MENU, MEDIA, TEL, NAV: Phone" : "MENU, MEDIA, TEL, NAV: iDrive");
 }
 bool onKeys(void*, const bmw::Parcel&) {
     if (underAndroidAuto("keys")) return true;
@@ -925,7 +955,8 @@ bool onKeys(void*, const bmw::Parcel&) {
 // driver.right, car.brand (mini, rr; none: BMW) and picture.size (smallest, small, medium, large; none: normal). aa.sh and
 // nbt-carplay read those three when they start: each phone's own Restart brings them. Since 1.5 also, taken at once: day.night
 // (day, night; none: by the car's lights, nightTick()), phone.front (start, never; none: always; phone_front.hpp) and
-// voice-button.car (a held voice button is not sent to the phone; main.cpp).
+// voice-button.car (a held voice button is not sent to the phone; main.cpp). Since 1.7 cluster.noeta, as the NBT's: no arrival
+// time and distance in the on-board computer (id4_cluster.cpp looks every 2 s).
 bool progHas(const char* name) { char p[200]; progPath(p, sizeof p, name); return access(p, F_OK) == 0; }
 void progWord(const char* name, char* w, size_t n) {
     char p[200];
@@ -945,18 +976,21 @@ void progPut(const char* name, const char* word) {   // "": the file goes
 void showSettings() {
     if (!g_app) return;
     char w[16];
-    g_app->updateModel(kLimitModel, bmw::BasicString<char>(progHas("speed-limit.off") ? "Speed limit in cluster: Off" : "Speed limit in cluster: On"));
-    g_app->updateModel(kSideModel, bmw::BasicString<char>(progHas("driver.right") ? "Driver's side: Right" : "Driver's side: Left"));
+    setText(kLimitModel, progHas("speed-limit.off") ? "Speed limit in cluster: Off" : "Speed limit in cluster: On");
+    setText(kSideModel, progHas("driver.right") ? "Driver's side: Right" : "Driver's side: Left");
     progWord("car.brand", w, sizeof w);
-    g_app->updateModel(kBrandModel, bmw::BasicString<char>(!strcmp(w, "mini") ? "Car brand: MINI" : !strcmp(w, "rr") ? "Car brand: Rolls-Royce" : "Car brand: BMW"));
+    setText(kBrandModel, !strcmp(w, "mini") ? "Car brand: MINI" : !strcmp(w, "rr") ? "Car brand: Rolls-Royce" : "Car brand: BMW");
     progWord("picture.size", w, sizeof w);
-    if (!kCarplay) g_app->updateModel(kSizeModel, bmw::BasicString<char>(!strcmp(w, "smallest") ? "Picture size: Smallest" : !strcmp(w, "small") ? "Picture size: Small" :
-                                      !strcmp(w, "medium") ? "Picture size: Medium" : !strcmp(w, "large") ? "Picture size: Large" : "Picture size: Normal"));
+    if (!kCarplay) setText(kSizeModel, !strcmp(w, "smallest") ? "Picture size: Smallest" : !strcmp(w, "small") ? "Picture size: Small" :
+                                      !strcmp(w, "medium") ? "Picture size: Medium" : !strcmp(w, "large") ? "Picture size: Large" : "Picture size: Normal");
     progWord("day.night", w, sizeof w);
-    g_app->updateModel(kNightModel, bmw::BasicString<char>(!strcmp(w, "day") ? "Day / night: Day" : !strcmp(w, "night") ? "Day / night: Night" : "Day / night: Automatic"));
+    setText(kNightModel, !strcmp(w, "day") ? "Day / night: Day" : !strcmp(w, "night") ? "Day / night: Night" : "Day / night: Automatic");
     progWord("phone.front", w, sizeof w);
-    g_app->updateModel(kFrontModel, bmw::BasicString<char>(!strcmp(w, "start") ? "Phone to front: At start" : !strcmp(w, "never") ? "Phone to front: Never" : "Phone to front: Always"));
-    g_app->updateModel(kVoiceModel, bmw::BasicString<char>(progHas("voice-button.car") ? "Voice button held: Car" : "Voice button held: Phone"));
+    setText(kFrontModel, !strcmp(w, "start") ? "Phone to front: At start" : !strcmp(w, "never") ? "Phone to front: Never" : "Phone to front: Always");
+    setText(kVoiceModel, progHas("voice-button.car") ? "Voice button held: Car" : "Voice button held: Phone");
+    setText(kEtaModel, progHas("cluster.noeta") ? "Arrival time: Off" : "Arrival time: On");
+    setText(kSongModel, progHas("song-info.on") ? "Song in cluster: On" : "Song in cluster: Off");
+    setText(kCallsModel, progHas("carplay-calls.on") ? "CarPlay calls in car: On" : "CarPlay calls in car: Off");
 }
 bool onSettings(void*, const bmw::Parcel&) {
     if (!underAndroidAuto("settings")) g_settingsAsked = true;
@@ -998,35 +1032,38 @@ bool onFront(void*, const bmw::Parcel&) {
     return setTo("phone.front", !strcmp(w, "start") ? "never" : !strcmp(w, "never") ? "" : "start");
 }
 bool onVoice(void*, const bmw::Parcel&) { return underAndroidAuto("voice button") || setTo("voice-button.car", progHas("voice-button.car") ? "" : "car"); }
-// Connection: Wireless (Bluetooth + the car's hotspot) or Wired (USB cable). Taken by aa.sh at the next start.
-bool wired() {
+bool onEta(void*, const bmw::Parcel&) { return underAndroidAuto("arrival time") || setTo("cluster.noeta", progHas("cluster.noeta") ? "" : "off"); }
+bool onSong(void*, const bmw::Parcel&) { return underAndroidAuto("song in cluster") || setTo("song-info.on", progHas("song-info.on") ? "" : "on"); }
+// The iPhone's recent calls and its call in the cluster, the iPhone shown as connected (src/car/car_calls.hpp); CarPlay's next Restart
+bool onCalls(void*, const bmw::Parcel&) { return underAndroidAuto("carplay calls") || setTo("carplay-calls.on", progHas("carplay-calls.on") ? "" : "on"); }
+// Connection: Wireless (Bluetooth + the car's hotspot), Wired (USB cable) or Wi-Fi adapter (Bluetooth + a USB Wi-Fi stick, for
+// cars without a Wi-Fi antenna; only with its program installed). Taken by aa.sh at the next start.
+enum { kWireless, kWired, kAdapter };
+int connection() {
     char p[160], w[16] = "";
     path(p, sizeof p, "connection");
     FILE* f = fopen(p, "r");
     if (f) { if (fscanf(f, "%15s", w) != 1) w[0] = 0; fclose(f); }
-    return !strcmp(w, "wired");
+    return !strcmp(w, "wired") ? kWired : !strcmp(w, "stick") ? kAdapter : kWireless;
 }
 void showConnection() {
-    if (g_app) g_app->updateModel(kConnectionModel, bmw::BasicString<char>(wired() ? "Connection: Wired (USB)" : "Connection: Wireless"));
+    setText(kConnectionModel, connection() == kWired ? "Connection: Wired (USB)" :
+            connection() == kAdapter ? "Connection: Wi-Fi adapter (USB)" : "Connection: Wireless");
 }
 // Sound and calls (CarPlay): over CarPlay itself, or over the car's Bluetooth as with Android Auto (the file sound-bluetooth;
-// aa.sh reads it at the next start). By cable it is always Bluetooth.
+// aa.sh reads it at the next start). The same by cable since 1.7.
 void showSound() {
-    if (g_app && kCarplay) g_app->updateModel(kSoundModel, bmw::BasicString<char>(
-        wired() || exists("sound-bluetooth") ? "Sound and calls: Bluetooth" : "Sound and calls: CarPlay"));
+    if (g_app && kCarplay) setText(kSoundModel,
+        exists("sound-bluetooth") ? "Sound and calls: Bluetooth" : "Sound and calls: CarPlay");
 }
 bool onSound(void*, const bmw::Parcel&) {
     if (underAndroidAuto("sound")) return true;
-    char p[160], t[64];
+    char p[160];
     path(p, sizeof p, "sound-bluetooth");
-    if (wired()) note("With the USB cable: always Bluetooth", 10000);
-    else {
-        if (exists("sound-bluetooth")) unlink(p);
-        else { FILE* f = fopen(p, "w"); if (f) { fputs("bluetooth\n", f); fclose(f); } }
-        alog("sound and calls: %s", exists("sound-bluetooth") ? "Bluetooth" : "CarPlay");
-        snprintf(t, sizeof t, "Press Restart %s to switch", kAppName);
-        if (serviceAlive()) note(t, 10000);
-    }
+    if (exists("sound-bluetooth")) unlink(p);
+    else { FILE* f = fopen(p, "w"); if (f) { fputs("bluetooth\n", f); fclose(f); } }
+    alog("sound and calls: %s", exists("sound-bluetooth") ? "Bluetooth" : "CarPlay");
+    if (serviceAlive()) note("Press Restart {app} to switch", 10000);
     showSound();
     refreshStatus(true);
     return true;
@@ -1035,16 +1072,13 @@ bool onConnection(void*, const bmw::Parcel&) {
     if (underAndroidAuto("connection")) return true;
     char p[160];
     path(p, sizeof p, "connection");
-    if (wired()) unlink(p);
-    else { FILE* f = fopen(p, "w"); if (f) { fputs("wired\n", f); fclose(f); } }
-    alog("connection: %s", wired() ? "wired" : "wireless");
+    const int was = connection();
+    const char* word = was == kWireless ? "wired\n" : was == kWired && progHas("nbt-wifi") ? "stick\n" : NULL;
+    if (!word) unlink(p);
+    else { FILE* f = fopen(p, "w"); if (f) { fputs(word, f); fclose(f); } }
+    alog("connection: %s", connection() == kWired ? "wired" : connection() == kAdapter ? "USB Wi-Fi adapter" : "wireless");
     showConnection();
-    showSound();
-    if (serviceAlive()) {
-        char t[64];
-        snprintf(t, sizeof t, "Press Restart %s to switch", kAppName);
-        note(t, 10000);
-    }
+    if (serviceAlive()) note("Press Restart {app} to switch", 10000);
     refreshStatus(true);
     return true;
 }
@@ -1146,6 +1180,9 @@ bool appOnInit(void* self) {
     addAction(self, kActNight, &onNight);
     addAction(self, kActFront, &onFront);
     addAction(self, kActVoice, &onVoice);
+    addAction(self, kActEta, &onEta);
+    addAction(self, kActSong, &onSong);
+    addAction(self, kActCalls, &onCalls);
     g_child = exists("hold-child");
     g_onPage = g_onChild = false;
     addFocus(self, kPageState, &onPageFocus);

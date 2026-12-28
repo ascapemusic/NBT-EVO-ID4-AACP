@@ -22,7 +22,7 @@ struct usbd_urb { uint32_t status, actual, n; unsigned char* b; };
 struct usbd_pipe { int dummy; };
 struct usb_pipe {
     struct usbd_urb* urb; struct usbd_pipe* pipe; unsigned char* buf; unsigned size, status, actual;
-    int in, interrupt, pending, done; pthread_mutex_t m; pthread_cond_t c;
+    int in, interrupt, pending, done; pthread_mutex_t m; pthread_cond_t c; unsigned packet, max_in;
 };
 static volatile int g_closing, g_gone;
 static struct usb_pipe* g_mux_out;

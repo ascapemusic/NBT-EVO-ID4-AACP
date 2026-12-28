@@ -2,6 +2,7 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // Host test for hotspot.hpp: the hotspot's address, who may connect, and the end of the VIN. All values are made up.
 #include "hotspot.hpp"
+#include "log_privacy.hpp"
 
 #include <assert.h>
 #include <stdio.h>
@@ -35,6 +36,13 @@ static void testPeer() {
     assert(peerAllowed(ip("172.16.222.20"), 0, ip("172.16.222.1")));
     assert(!peerAllowed(ip("172.16.223.20"), 0, ip("172.16.222.1")));
     assert(!peerAllowed(ip("127.0.0.1"), 0, ip("127.0.0.1")) && !peerAllowed(ip("172.16.222.20"), 0, 0));
+    // Over a USB Wi-Fi stick: only nbt-wifi, over loopback; nobody on the car's own networks.
+    assert(!stickEnabled());
+    setenv("NBT_AA_STICK", "1", 1);
+    assert(stickEnabled() && peerAllowed(ip("127.0.0.1"), net, ip("127.0.0.1")) && peerAllowed(ip("127.0.0.1"), 0, ip("127.0.0.1")));
+    assert(!peerAllowed(ip("172.16.222.20"), net, ip("172.16.222.1")) && !peerAllowed(ip("127.0.0.1"), 0, ip("172.16.222.1")));
+    assert(!peerAllowed(ip("192.168.105.10"), 0, ip("192.168.105.1")));
+    unsetenv("NBT_AA_STICK");
 }
 
 static void testVin() {
@@ -51,7 +59,17 @@ static void testVin() {
     unsetenv("NBT_VIN");
 }
 
+static void testLogs() {   // the end of the VIN stays out of the logs
+    unsetenv("NBT_VERBOSE");
+    assert(logName("Direct-BMW 12345") == "Direct-BMW *****" && logName("ssid='BMW12345 CarPlay' x") == "ssid='BMW***** CarPlay' x");
+    assert(logName("MINI A1234") == "MINI *****" && logName("a BMW 12345, BMW 12345") == "a BMW *****, BMW *****");
+    assert(logName("BMW") == "BMW" && logName("BMW 1234") == "BMW 1234" && logName("BMW 123456") == "BMW 123456" && logName("").empty());
+    assert(logName("BMW HOTEL") == "BMW HOTEL" && logName("NBT Wi-Fi 12AB") == "NBT Wi-Fi 12AB");
+    assert(logRoad("Main St") == "(hidden)" && logRoad("").empty());
+}
+
 int main() {
+    testLogs();
     testAddress();
     testPeer();
     testVin();

@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "cp.h"
 #include "cp_lockdown.h"
@@ -43,6 +44,11 @@ static struct {
     unsigned short refused[32];    /* message numbers and (0x8000 |) parameters left out of the second identification */
     unsigned nrefused;
     int id_tries;
+    long long rg_at;               /* the directions are asked for again then, when none came (0: done; route_guidance_ask) */
+    int rg_seen, rg_tries;
+    int loc_offer, loc_less;       /* the car's position: LOC_* named in the identification; what the iPhone refused of it: 1 the speed, 2 all */
+    struct loc_link loc;           /* its request for it (fffa) */
+    long long held_at, heard_at, asked_at, first_at, last_at;   /* stick_start */
     const struct iap2_carplay* cp;
 } g_l;
 
@@ -153,7 +159,8 @@ static int csm_send(unsigned id, const unsigned char* params, unsigned n)
     put16(m + 2, n + 6);
     put16(m + 4, id);
     memcpy(m + 6, params, n);
-    say("iap2: -> %04x (%u bytes)", id, n + 6);
+    if (id != 0xfffb)   /* the car's position, every second */
+        say("iap2: -> %04x (%u bytes)", id, n + 6);
     while (off < n + 6) {
         const unsigned k = n + 6 - off < chunk ? n + 6 - off : chunk;
         if (g_l.cp->wireless) {
@@ -231,26 +238,59 @@ static const unsigned char* prm_find(const unsigned char* p, unsigned n, unsigne
     return 0;
 }
 
+#include "cp_phone.h"
+
+/* The car's position in the identification: GGA 17, RMC 18, and the speed PASCD 20 when the car gives it now (16 + the
+ * component's number in the iPhone's fffa). iOS binds an accessory's location to the first iAP2 link that names it: there is
+ * only this one. */
+static unsigned location_offer(unsigned char* b, unsigned at)
+{
+    unsigned char g[256];
+    unsigned gn;
+    if (!g_l.loc_offer)
+        return at;
+    gn = prm_u16(g, 0, 0, 0);
+    gn = prm_str(g, gn, 1, car_name());
+    gn = prm(g, gn, 17, 0, 0);
+    gn = prm(g, gn, 18, 0, 0);
+    if (g_l.loc_offer & LOC_PASCD)
+        gn = prm(g, gn, 20, 0, 0);
+    say("iap2: location: offered to the iPhone%s", g_l.loc_offer & LOC_PASCD ? ", with the speed" : "");
+    return prm(b, at, 22, g, gn);
+}
+
+static void location_offer_now(void)
+{
+    g_l.loc_offer = location_enabled() && g_l.loc_less < 2 ? LOC_GGA | LOC_RMC | (g_l.loc_less ? 0 : location_offers()) : 0;
+}
+
 /* IdentificationInformation (1D01) as the probe's (accepted on the car): identity strings, the messages we send and
  * take, power, an external accessory protocol, English, the USB host transport (the NCM control interface) and a
  * media playback HID remote */
 static int send_identification(void)
 {
     static const unsigned short sent[] = {0x5000, 0x5002, 0x5200, 0x5203, 0xae00, 0xae02, 0x4157, 0x4159,
-                                          0x4154, 0x4156, 0xae03, 0x4301, 0x6800, 0x6802, 0x6803};
+                                          0x4154, 0x4156, 0xae03, 0x4301, 0x6800, 0x6802, 0x6803, 0xfffb};
     /* 5204 = lanes; accepted with the display's lane limits by iOS 27 on the car, 2026-11-25 */
     static const unsigned short taken[] = {0xea00, 0xea01, 0x5001, 0x5201, 0x5202, 0xae01, 0x4158, 0x4155, 0x4300,
-                                           0x6801, 0x5204};
+                                           0x6801, 0x5204, 0xfffa, 0xfffc};   /* the last one / two: the position */
     unsigned char b[2048], g[256];
-    unsigned at = 0, gn;
+    unsigned short s[64], t[64];
+    unsigned at = 0, gn, sn = 0, tn = 0, i;
+    location_offer_now();
+    for (i = 0; i < sizeof(sent) / sizeof(sent[0]) - (g_l.loc_offer ? 0 : 1); ++i)
+        s[sn++] = sent[i];
+    for (i = 0; i < sizeof(taken) / sizeof(taken[0]) - (g_l.loc_offer ? 0 : 2); ++i)
+        t[tn++] = taken[i];
+    phone_names(s, &sn, t, &tn);
     at = prm_str(b, at, 0, car_name());   /* what the iPhone calls the car (cp_airplay.c) */
     at = prm_str(b, at, 1, "NBT");
     at = prm_str(b, at, 2, "BMW");
     at = prm_str(b, at, 3, "nbt-android-auto");
     at = prm_str(b, at, 4, "1.0");
     at = prm_str(b, at, 5, "1.0");
-    at = prm_u16s(b, at, 6, sent, sizeof(sent) / sizeof(sent[0]));
-    at = prm_u16s(b, at, 7, taken, sizeof(taken) / sizeof(taken[0]));
+    at = prm_u16s(b, at, 6, s, sn);
+    at = prm_u16s(b, at, 7, t, tn);
     at = prm_u8(b, at, 8, 2);
     at = prm_u16(b, at, 9, 20);
     gn = prm_u8(g, 0, 0, 1);
@@ -277,6 +317,7 @@ static int send_identification(void)
     gn = prm_str(g, gn, 1, "Media Playback Remote");
     gn = prm_u8(g, gn, 2, 1);
     at = prm(b, at, 18, g, gn);
+    at = location_offer(b, at);
     {   /* a route guidance display: without one the iPhone sends no 5201 / 5202 (car 2026-11-24, iOS 27) */
         gn = prm_u16(g, 0, 0, 1);
         gn = prm_str(g, gn, 1, "Instrument Cluster");
@@ -316,19 +357,27 @@ static unsigned messages(unsigned char* b, unsigned at, unsigned id, const unsig
 static int send_identification_wireless(void)
 {
     static const unsigned short sent[] = {0xaa01, 0xaa03, 0x5000, 0x5002, 0x5200, 0x5203, 0xae00, 0xae02,
-                                          0x4157, 0x4159, 0x4154, 0x4156, 0x5703, 0x4301};
+                                          0x4157, 0x4159, 0x4154, 0x4156, 0x5703, 0x4301, 0xfffb};
     static const unsigned short taken[] = {0xaa00, 0xaa02, 0xaa04, 0xaa05, 0xea00, 0xea01, 0x5001, 0x5201, 0x5202,
-                                           0x5204, 0xae01, 0x4158, 0x4155, 0x4300, 0x4e0d, 0x4e0e, 0x5702};
+                                           0x5204, 0xae01, 0x4158, 0x4155, 0x4300, 0x4e0d, 0x4e0e, 0x5702,
+                                           0xfffa, 0xfffc};   /* the last one / two: the position */
     unsigned char b[2048], g[256];
-    unsigned at, gn;
+    unsigned short s[64], t[64];
+    unsigned at, gn, sn = 0, tn = 0, i;
+    location_offer_now();
+    for (i = 0; i < sizeof(sent) / sizeof(sent[0]) - (g_l.loc_offer ? 0 : 1); ++i)
+        s[sn++] = sent[i];
+    for (i = 0; i < sizeof(taken) / sizeof(taken[0]) - (g_l.loc_offer ? 0 : 2); ++i)
+        t[tn++] = taken[i];
+    phone_names(s, &sn, t, &tn);
     at = prm_str(b, 0, 0, car_name());
     at = prm_str(b, at, 1, "NBT Evo");
     at = prm_str(b, at, 2, "BMW");
     at = prm_str(b, at, 3, "nbt-android-auto");
     at = prm_str(b, at, 4, "1.0");
     at = prm_str(b, at, 5, "1.0");
-    at = messages(b, at, 6, sent, sizeof(sent) / sizeof(sent[0]));
-    at = messages(b, at, 7, taken, sizeof(taken) / sizeof(taken[0]));
+    at = messages(b, at, 6, s, sn);
+    at = messages(b, at, 7, t, tn);
     at = prm_u8(b, at, 8, 0);    /* no power */
     at = prm_u16(b, at, 9, 20);
     if (!refused(0x8000 | 10)) {
@@ -344,6 +393,7 @@ static int send_identification_wireless(void)
     gn = prm(g, gn, 2, 0, 0);
     gn = prm(g, gn, 3, g_opt.bt_mac, 6);
     at = prm(b, at, 17, g, gn);
+    at = location_offer(b, at);
     gn = prm_u16(g, 0, 0, 1);    /* CarPlay over the car's hotspot */
     gn = prm_str(g, gn, 1, g_l.cp->ssid);
     gn = prm(g, gn, 2, 0, 0);
@@ -404,13 +454,29 @@ static void send_wifi(void)
     at = prm_u8(b, at, 3, 2);   /* WPA / WPA2 */
     at = prm_u8(b, at, 4, cp->channel);
     g_l.wifi_sent++;
-    say("iap2: hotspot \"%s\" (channel %u) and its password for the iPhone", cp->ssid, cp->channel);
+    say("iap2: hotspot \"%s\" (channel %u) and its password for the iPhone", log_name(cp->ssid), cp->channel);
     csm_send(0x5703, b, at);
 }
 
 static const unsigned char MEDIA_REMOTE[] = {0x05, 0x0c, 0x09, 0x01, 0xa1, 0x01, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01,
                                              0x95, 0x04, 0x09, 0xb0, 0x09, 0xb1, 0x09, 0xb5, 0x09, 0xb6, 0x81, 0x02,
                                              0x75, 0x04, 0x95, 0x01, 0x81, 0x03, 0xc0};
+
+/* StartRouteGuidanceUpdate for the display named in the identification; while no guidance message came on this link,
+ * Stop and Start 15 s later, then every 30 s, 3 times in all (NBT 2.3) */
+static void route_guidance_ask(void)
+{
+    unsigned char b[16];
+    unsigned at;
+    if (g_l.rg_tries) {
+        at = prm_u16(b, 0, 0, 1);
+        csm_send(0x5203, b, at);
+    }
+    at = prm_u16(b, 0, 0, 1);
+    csm_send(0x5200, b, at);
+    say("iap2: directions asked for%s", g_l.rg_tries ? ", after a stop: none came yet" : "");
+    g_l.rg_at = ms_now() + (g_l.rg_tries ? 30000 : 15000);
+}
 
 /* after authentication: power, subscriptions, the HID media remote (as xcertplay's wired control client) */
 static void start_control(void)
@@ -439,28 +505,23 @@ static void start_control(void)
     gn = prm(g, gn, 7, 0, 0);
     at = prm(b, at, 1, g, gn);
     csm_send(0x5000, b, at);
-    at = prm_u16(b, 0, 0, 1);   /* route guidance for the display named in the identification */
-    csm_send(0x5200, b, at);
+    route_guidance_ask();
     at = prm(b, 0, 4, 0, 0);
     at = prm(b, at, 5, 0, 0);
     at = prm(b, at, 6, 0, 0);
     csm_send(0xae00, b, at);
-    /* --no-call-updates (test 2026-12-10): an accessory that follows the calls itself (call state, communications)
-     * may be one that shows its own call screen; the Mini's incoming calls did not show on CarPlay */
-    if (!g_opt.no_call_updates) {
-        at = prm(b, 0, 0, 0, 0);
-        at = prm(b, at, 4, 0, 0);
-        at = prm(b, at, 5, 0, 0);
-        csm_send(0x4157, b, at);
-        at = prm(b, 0, 0, 0, 0);
-        at = prm(b, at, 1, 0, 0);
-        at = prm(b, at, 2, 0, 0);
-        at = prm(b, at, 3, 0, 0);
-        at = prm(b, at, 4, 0, 0);
-        at = prm(b, at, 11, 0, 0);
-        csm_send(0x4154, b, at);
-    } else
-        say("iap2: no call state / communications updates asked (--no-call-updates)");
+    at = prm(b, 0, 0, 0, 0);
+    at = prm(b, at, 4, 0, 0);
+    at = prm(b, at, 5, 0, 0);
+    csm_send(0x4157, b, at);
+    at = prm(b, 0, 0, 0, 0);
+    at = prm(b, at, 1, 0, 0);
+    at = prm(b, at, 2, 0, 0);
+    at = prm(b, at, 3, 0, 0);
+    at = prm(b, at, 4, 0, 0);
+    at = prm(b, at, 11, 0, 0);
+    csm_send(0x4154, b, at);
+    phone_start();
     g_l.started = 1;
     if (g_l.cp->wireless)   /* no HID over this link: the keys go over AirPlay */
         return;
@@ -496,6 +557,51 @@ static void carplay_start(void)
     g_l.carplay_sent++;
     cp_step(STEP_WIFI, cp->wireless ? "CarPlay: the iPhone joins the Wi-Fi" : "CarPlay: waiting for the iPhone");
     cp_reached(STOP_IAP2);
+}
+
+/* Over a USB Wi-Fi stick, as on the NBT. There, 4 of 4 sessions (2026-12-17): an iPhone that joined the stick's Wi-Fi only after
+ * CarPlayStartSession never opened a connection, also not when it was sent again; one that was on the Wi-Fi already did. So it
+ * goes out 2 s after the iPhone is heard there, without that after 15 s all the same; then again when its address came later,
+ * or after 10 s without a connection. After 45 s the link ends, and the next one begins from the start. 0, -1 = the end */
+static int stick_start(void)
+{
+    const struct iap2_stick* k = g_l.cp->stick;
+    const long long now = ms_now();
+    if (!k)
+        return 0;
+    if (!k->up()) {
+        say("iap2: the stick's network is gone");
+        return -1;
+    }
+    if (g_l.held_at && !g_l.carplay_sent) {
+        if (!g_l.heard_at && k->heard() >= g_l.held_at) {
+            g_l.heard_at = now;
+            say("iap2: the iPhone is on the stick's Wi-Fi (%lld ms after it asked)", now - g_l.held_at);
+        }
+        if (!g_l.heard_at && now - g_l.asked_at >= 500) {
+            g_l.asked_at = now;
+            k->ask();
+        }
+        if (!(g_l.heard_at && now - g_l.heard_at >= 2000) && now - g_l.held_at < 15000)
+            return 0;
+        if (!g_l.heard_at)
+            say("iap2: the iPhone is not on the stick's Wi-Fi after 15 s: CarPlayStartSession all the same");
+        g_l.first_at = g_l.last_at = now;
+        carplay_start();
+        return 0;
+    }
+    if (!g_l.carplay_sent || k->reached())
+        return 0;
+    if (now - g_l.first_at >= 45000) {
+        say("iap2: no AirPlay connection within 45 s of CarPlayStartSession: from the start again");
+        return -1;
+    }
+    if (g_l.carplay_sent < 4 && ((k->lease() > g_l.last_at && now - k->lease() >= 3000) || now - g_l.last_at >= 10000)) {
+        say("iap2: no AirPlay connection yet, %lld s after CarPlayStartSession: sent again", (now - g_l.first_at) / 1000);
+        g_l.last_at = now;
+        carplay_start();
+    }
+    return 0;
 }
 
 /* What the iPhone plays, in the file this project's displays read (the iPod entry of nbt_ipod_tap / nbt_aa_ipod, which
@@ -777,7 +883,7 @@ static void lane_guidance(const unsigned char* p, unsigned n)
     static unsigned shown;
     unsigned l, i, at = 0, len = 0;
     const unsigned char* v = prm_find(p, n, 1, &l);
-    if (shown < 8) {   /* the first ones whole: the layout is unconfirmed */
+    if (log_verbose() && shown < 8) {   /* the first ones whole: the layout is unconfirmed */
         shown++;
         hexdump("iap2: lanes", p, n < 400 ? n : 400);
     }
@@ -881,7 +987,7 @@ static void now_playing(const unsigned char* p, unsigned n)
 
 /* CallStateUpdate (4155): Status 2 as iap2_call (cp.h); Direction 3 = 1 incoming, 2 outgoing. The steering wheel's phone
  * button answers or ends over the telephony HID by it (cp_input.c). An update whose Status is empty, missing or not one of
- * the seven is ignored: the state stays as it was. The caller's number and name go nowhere, not into the log either. */
+ * the seven is ignored: the state stays as it was. The caller's number and name go to cp_phone.h only, never into the log. */
 volatile int iap2_call;
 
 static void call_state(const unsigned char* p, unsigned n)
@@ -890,13 +996,72 @@ static void call_state(const unsigned char* p, unsigned n)
     unsigned vn = 0, dn = 0;
     const unsigned char* v = prm_find(p, n, 2, &vn);
     const unsigned char* d = prm_find(p, n, 3, &dn);
-    const int dir = d && dn >= 1 ? d[0] : 0;
+    const int dir = d && dn >= 1 ? d[0] : 0, before = iap2_call;
     if (!v || vn < 1 || v[0] > 6) {
         say("iap2: call update without a status we know: ignored (the state stays %d)", iap2_call);
         return;
     }
     iap2_call = v[0];
+    phone_call(before, v[0], dir, p, n);
     say("iap2: call %s%s", names[v[0]], dir == 1 ? " (incoming)" : dir == 2 ? " (outgoing)" : "");
+}
+
+/* StartLocationInformation (fffa): its parameters' ids are the sentences asked for. An iPhone's:
+ * 0 (which component, a u16), 1, 2, 4 and 8001 (an interval; once a second whatever it says) */
+static void location_asked(const unsigned char* p, unsigned n)
+{
+    unsigned a = 0, kinds = 0, k = 0;
+    char ids[80] = "";
+    if (!g_l.loc_offer)
+        return;
+    while (a + 4 <= n) {
+        const unsigned pl = get16(p + a), id = get16(p + a + 2);
+        if (pl < 4 || a + pl > n)
+            break;
+        if (id && id < 32)
+            kinds |= 1u << id;
+        if (k + 8 < sizeof(ids))
+            k += (unsigned)snprintf(ids + k, sizeof(ids) - k, id < 32 ? " %u" : " 0x%x", id);
+        a += pl;
+    }
+    say("iap2: location: the iPhone asks for the car's position (components%s, kinds 0x%x%s)", k ? ids : " none",
+        kinds, kinds & ~(unsigned)(LOC_GGA | LOC_RMC | LOC_PASCD) ? ", some not sent" : "");
+    location_request(&g_l.loc, kinds);
+}
+
+static void location_send(void)
+{
+    char s[LOC_MAX][LOC_SENTENCE];
+    unsigned char b[LOC_SENTENCE + 8];
+    const unsigned n = location_due(&g_l.loc, s);
+    unsigned i;
+    for (i = 0; i < n && g_qn < 8; ++i)   /* wireless: an iPhone that is behind does not get this second's too */
+        csm_send(0xfffb, b, prm_str(b, 0, 0, s[i]));
+}
+
+/* IdentificationRejected (1d03): its parameters are the ones refused, the message lists 6 / 7 with the messages refused in
+ * them. 1 = the car's position is among them (22, or fffa / fffb / fffc), 0 = it is not, -1 = not said */
+static int location_refused(const unsigned char* p, unsigned n)
+{
+    unsigned a = 0, i;
+    int said = 0, vague = 0;
+    while (a + 4 <= n) {
+        const unsigned pl = get16(p + a), id = get16(p + a + 2);
+        if (pl < 4 || a + pl > n)
+            break;
+        if (id == 22)
+            return 1;
+        if (id == 6 || id == 7) {
+            if (pl < 6)
+                vague = 1;   /* a list as a whole */
+            for (i = 4; i + 2 <= pl; i += 2)
+                if (get16(p + a + i) >= 0xfffa && get16(p + a + i) <= 0xfffc)
+                    return 1;
+        }
+        said = 1;
+        a += pl;
+    }
+    return said && !vague ? 0 : -1;
 }
 
 static void on_message(unsigned id, const unsigned char* p, unsigned n)
@@ -906,6 +1071,8 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
     const unsigned char* v;
     if (id != 0x5001 && id != 0xae01 && id != 0x5201 && id != 0x5202 && id != 0x5204)
         say("iap2: <- %04x (%u bytes)", id, n + 6);
+    if (id == 0x5201 || id == 0x5202 || id == 0x5204)
+        g_l.rg_seen = 1;
     switch (id) {
     case 0x1d00:
         if (g_l.cp->wireless)
@@ -927,6 +1094,25 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
             if (l < 4)
                 break;
             a += l;
+        }
+        if (g_l.loc_offer && location_refused(p, n)) {   /* the car's position first: without the speed, then without all of it */
+            g_l.loc_less = g_l.loc_offer & LOC_PASCD ? 1 : 2;
+            say("iap2: location: identification again without %s", g_l.loc_less == 1 ? "the speed" : "it");
+            if (g_l.cp->wireless) {
+                --g_l.id_tries;   /* not one of identify_again()'s */
+                send_identification_wireless();
+            } else
+                send_identification();
+            break;
+        }
+        if (phone_refused(p, n)) {   /* then the calls for the cluster */
+            say("iap2: identification again without the calls for the cluster");
+            if (g_l.cp->wireless) {
+                --g_l.id_tries;
+                send_identification_wireless();
+            } else
+                send_identification();
+            break;
         }
         if (identify_again(p, n))
             break;
@@ -963,6 +1149,14 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
         if (!g_l.started)
             start_control();
         break;
+    case 0xfffa:
+        location_asked(p, n);
+        break;
+    case 0xfffc:
+        if (g_l.loc.on)
+            say("iap2: location: the iPhone stopped asking for the car's position");
+        g_l.loc.on = 0;
+        break;
     case 0x4e0e:   /* the iPhone's wireless CarPlay state: the hotspot without being asked, twice at most */
         hexdump("iap2: wireless CarPlay", p, n < 64 ? n : 64);
         if (g_l.cp->wireless && g_l.wifi_sent < 2)
@@ -980,6 +1174,14 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
             say("iap2: wireless CarPlay available: %s", a && l2 ? (a[0] ? "yes" : "no") : "not said");
             if (a && l2 && !a[0])
                 break;
+            if (g_l.cp->stick) {
+                if (!g_l.held_at) {
+                    g_l.held_at = ms_now();
+                    say("iap2: CarPlayStartSession waits for the iPhone to be on the stick's Wi-Fi");
+                    cp_step(STEP_WIFI, "CarPlay: the iPhone joins the Wi-Fi");
+                }
+                break;
+            }
             carplay_start();
             break;
         }
@@ -997,14 +1199,14 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
         /* Google Maps reaches the cluster, Waze not (nav.state: guiding, roads, but distance 0 and
          * manoeuvre type 0): the first ones whole, to see which parameters Waze fills */
         static unsigned dumped;
-        if (dumped++ < 25)
+        if (log_verbose() && dumped++ < 25)   /* road names are in it */
             hexdump("iap2: route guidance 5201", p, n < 400 ? n : 400);
         route_guidance(p, n);
         break;
     }
     case 0x5202: {
         static unsigned dumped;
-        if (dumped++ < 25)
+        if (log_verbose() && dumped++ < 25)   /* road names are in it */
             hexdump("iap2: manoeuvre 5202", p, n < 400 ? n : 400);
         manoeuvre(p, n);
         break;
@@ -1014,6 +1216,12 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
         break;
     case 0x4155:
         call_state(p, n);
+        break;
+    case 0x4158:
+        phone_signal(p, n);
+        break;
+    case PHONE_TAKEN:
+        phone_lists(p, n);
         break;
     default:
         break;
@@ -1143,6 +1351,7 @@ int iap2_run(struct stream* s, const struct iap2_carplay* cp)
     g_rg.state = g_rg.lanes_on = 0;
     g_nav_on = 0;
     iap2_call = 0;
+    phone_over();
     g_l.s = s;
     g_l.cp = cp;
     g_l.sent_seq = 99;
@@ -1169,7 +1378,7 @@ int iap2_run(struct stream* s, const struct iap2_carplay* cp)
                     break;
             }
         }
-        r = stream_read_some(s, b, sizeof(b), cp->wireless ? 100 : 300);
+        r = stream_read_some(s, b, sizeof(b), (unsigned)location_wait(&g_l.loc, cp->wireless ? 100 : 300));
         if (r < 0) {
             say("iap2: the carkit connection ended");
             break;
@@ -1181,13 +1390,26 @@ int iap2_run(struct stream* s, const struct iap2_carplay* cp)
             g_l.inn += (unsigned)r;
             link_in();
         }
+        location_send();
+        if (g_l.started)
+            phone_step();
         if (cp->wireless && g_l.normal && queue_run())
+            break;
+        if (stick_start())
             break;
         /* nbt_cluster shows the guidance only while nav.state is younger than 15 s; the iPhone sends nothing while
          * nothing changes (standing at a light), so the file is written again every 5 s (car 2026-11-24: the arrow
          * went on and off) */
         if (GUIDING && ms_now() - g_rg.written > 5000)
             nav_write();
+        if (g_l.rg_at && ms_now() >= g_l.rg_at) {
+            g_l.rg_at = 0;
+            if (!g_l.rg_seen && g_l.authenticated && g_l.rg_tries < 3) {
+                ++g_l.rg_tries;
+                route_guidance_ask();
+            } else if (!g_l.rg_seen)
+                say("iap2: no directions from the iPhone on this connection");
+        }
         if (!cp->wireless && !g_l.synced && !resent && ms_now() - t0 > 5000) {
             resent = 1;
             link_packet(0x80, g_l.sent_seq, 0, syn, sizeof(syn));
@@ -1202,6 +1424,7 @@ int iap2_run(struct stream* s, const struct iap2_carplay* cp)
         g_l.identified ? "accepted" : "not accepted", g_l.authenticated ? "succeeded" : "not succeeded",
         g_l.carplay_sent);
     iap2_call = 0;
+    phone_over();
     flag_clear(CP_RAM "media");
     unlink(MEDIA_STATE);
     unlink(MEDIA_COVER);

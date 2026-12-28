@@ -6,8 +6,7 @@
  * addresses on it: ours is made from the MAC address (the NCM descriptor's iMACAddress, as xcertplay uses it), and
  * we tell the iPhone that address in CarPlayStartSession. Frames travel in NTB16 transfer blocks (one Ethernet frame
  * per block from us, as xcertplay / LIVI; a block of a multiple of 512 bytes gets one pad byte so it ends with a
- * short USB packet). Incoming blocks are cut into frames and handed to lwIP. --pcap FILE writes every frame both
- * ways (Wireshark).
+ * short USB packet). Incoming blocks are cut into frames and handed to lwIP.
  */
 #include <pthread.h>
 #include <stdio.h>
@@ -30,50 +29,12 @@ static unsigned char g_mac[6];
 static ncm_send_fn g_send;
 static void* g_ctx;
 static pthread_mutex_t g_tx = PTHREAD_MUTEX_INITIALIZER;
-static unsigned g_seq, g_again, g_lost;
+static unsigned g_seq, g_again, g_lost, g_packet = 512;
 static char g_address[64];
 static unsigned char g_rx[65536 + 2048];
 static unsigned g_rxn;
 static unsigned long long g_frames_in, g_frames_out;
 static volatile int g_up;   /* the network interface exists; the readers start before it (nbt_carplay_id4.c) */
-static FILE* g_pcap;
-static pthread_mutex_t g_pcap_m = PTHREAD_MUTEX_INITIALIZER;
-
-void ncm_pcap(const char* path)
-{
-    unsigned char h[24];
-    g_pcap = fopen(path, "wb");
-    if (!g_pcap) {
-        say("ncm: %s could not be written", path);
-        return;
-    }
-    put32le(h, 0xa1b2c3d4u);
-    put16le(h + 4, 2);
-    put16le(h + 6, 4);
-    put32le(h + 8, 0);
-    put32le(h + 12, 0);
-    put32le(h + 16, 65535);
-    put32le(h + 20, 1);   /* Ethernet */
-    fwrite(h, 1, sizeof(h), g_pcap);
-    fflush(g_pcap);
-}
-
-static void pcap_frame(const unsigned char* f, unsigned n)
-{
-    unsigned char h[16];
-    const long long t = ms_now();
-    if (!g_pcap)
-        return;
-    put32le(h, (unsigned)(t / 1000));
-    put32le(h + 4, (unsigned)(t % 1000) * 1000);
-    put32le(h + 8, n);
-    put32le(h + 12, n);
-    pthread_mutex_lock(&g_pcap_m);
-    fwrite(h, 1, sizeof(h), g_pcap);
-    fwrite(f, 1, n, g_pcap);
-    fflush(g_pcap);
-    pthread_mutex_unlock(&g_pcap_m);
-}
 
 /* --- lwIP -> USB: one frame in one NTB16 block ---
  * The iPhone 18 Pro does not take USB packets with certain spots (cp_usb.c): 7 equal levels on the line, only high ones,
@@ -129,7 +90,7 @@ static int send_frame(const unsigned char* frame, unsigned n, unsigned ways, lon
         put32le(block, NTH16);
         put16le(block + 4, 12);
         put16le(block + 6, seq & 0xffff);
-        put16le(block + 8, len + (len % 512 == 0));
+        put16le(block + 8, len + (len % g_packet == 0));
         put16le(block + 10, 12);
         put32le(block + 12, NDP16);
         put16le(block + 16, 16);
@@ -145,7 +106,7 @@ static int send_frame(const unsigned char* frame, unsigned n, unsigned ways, lon
             if (line_level(block, 28 + pad) != (level ^ (int)(again & 1)))
                 block[28 + pad - 1] = 3;
         }
-        if (len % 512 == 0)
+        if (len % g_packet == 0)   /* the iPhone's read ends with a packet that is not full */
             block[len++] = 0;
         r = g_send(g_ctx, block, len);
         if (r != 1)
@@ -216,7 +177,6 @@ static err_t link_output(struct netif* netif, struct pbuf* p)
             head = 0;
     }
     pthread_mutex_lock(&g_tx);
-    pcap_frame(frame, n);
     g_ways = 0;
     t0 = ms_now();
     r = send_frame(frame, n, head ? WAYS_BIG : ways, t0 + (head ? OUT_MS : OUT_OTHER_MS));
@@ -245,9 +205,10 @@ static err_t netif_setup(struct netif* netif)
     return ERR_OK;
 }
 
-int ncm_start(const unsigned char mac[6], ncm_send_fn send, void* ctx)
+int ncm_start(const unsigned char mac[6], unsigned packet, ncm_send_fn send, void* ctx)
 {
     memcpy(g_mac, mac, 6);
+    g_packet = packet;
     g_send = send;
     g_ctx = ctx;
     LOCK_TCPIP_CORE();
@@ -291,7 +252,6 @@ static void frame_in(const unsigned char* f, unsigned n)
     struct pbuf* p;
     if (n < 14 || n > 1600)
         return;
-    pcap_frame(f, n);
     if (++g_frames_in == 1)
         say("ncm: first frame in (%u bytes, from %02x:%02x:%02x:%02x:%02x:%02x, type %04x)%s", n, f[6], f[7], f[8],
             f[9], f[10], f[11], get16(f + 12), g_up ? "" : ", before the interface: dropped");
@@ -326,7 +286,7 @@ static void block_in(const unsigned char* b, unsigned n)
     }
 }
 
-/* bytes from the bulk IN pipe (one or more blocks, maybe a pad byte after one of a multiple of 512 bytes) */
+/* bytes from the bulk IN pipe (one or more blocks, maybe a pad byte after one of whole packets: 512 bytes, 64 on a slow link) */
 void ncm_input(const unsigned char* data, unsigned n)
 {
     if (n > sizeof(g_rx) - g_rxn) {
@@ -361,7 +321,7 @@ void ncm_input(const unsigned char* data, unsigned n)
             return;
         block_in(g_rx, len);
         used = len;
-        if (len % 512 == 0 && g_rxn > len && g_rx[len] == 0)
+        if (len % 64 == 0 && g_rxn > len && g_rx[len] == 0)
             used = len + 1;   /* the short-packet pad byte */
         memmove(g_rx, g_rx + used, g_rxn - used);
         g_rxn -= used;
