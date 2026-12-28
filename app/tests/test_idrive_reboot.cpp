@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// Host test for rhmiapp/idrive_reboot.hpp: the "Restart iDrive" confirmation and its guards.
-#include "../rhmiapp/idrive_reboot.hpp"
+// Host test for rhmiapp_id4/idrive_reboot.hpp: the "Restart iDrive" confirmation and its guards.
+#include "../rhmiapp_id4/idrive_reboot.hpp"
 #include <assert.h>
 #include <stdio.h>
 

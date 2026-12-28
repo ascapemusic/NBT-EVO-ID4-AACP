@@ -379,7 +379,7 @@ void usage() {
 void terminalRefused() {
     fake::reset();
     Result r = expectFail(3, "screenshot FAIL terminal", kTty);
-    assert(has(r.line, "\"/opt/aa/nbt-aad --screenshot\" > shot.png"));
+    assert(has(r.line, "--screenshot\" > shot.png"));
     assert(starts(r.fakeLine, "fake ctx -1 "));
     puts("terminal refused OK");
 }

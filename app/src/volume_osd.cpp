@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 //
-// Volume overlay: a QNX Screen window on LayerManager surface 1281 of its own, drawn full-panel with a fully
-// transparent background, so only the pill is opaque and Android Auto shows through everywhere else.
-//
-// The pill itself (layout, colours, bitmaps) is drawn by volume_pill.cpp, relative to the panel size read from the
-// projection window at runtime.
+// Volume bar: a QNX Screen window on LayerManager surface 1281 of its own, drawn full-panel with a fully transparent
+// background, so only the bar is opaque and the phone's picture shows through everywhere else.
 #include "volume_osd.hpp"
 #include "aa_volume_bar.hpp"
 
-#include <stdlib.h>
-#include <vector>
-#include <time.h>
 #include "screen_video.h"
-#include "volume.hpp"
 
 #include <errno.h>
 #include <stdio.h>
@@ -28,23 +21,19 @@ namespace {
 
 const int kHideMs = 1400;
 
-const int kNoPill = -1;
+const int kNoBar = -1;
 
-// Paints the next of the two buffers with level (pillPack, or kNoPill) and posts it; returns screen_post_window's result.
-bool g_aaBarStyle = false;   // iDrive 4: iDrive's bar look with the projection's name (VolumeOsd::setIdriveBar)
-
-volatile bool g_aaBarCarplay = false;   // ... naming Apple CarPlay (VolumeOsd::setCarplay)
-
-int postPill(screen_window_t win, void* const* bufs, void* const* ptrs, int& frame, const PillLayout& L, int level) {
-    PillCanvas cv;
+// Paints the next of the two buffers with the bar at `level` (or kNoBar: nothing) and posts it; returns
+// screen_post_window's result.
+int postBar(screen_window_t win, void* const* bufs, void* const* ptrs, int& frame, int w, int h, int level, bool carplay) {
+    BarCanvas cv;
     cv.px = (uint32_t*)ptrs[frame % 2];
-    cv.w = L.pw;
-    cv.h = L.ph;
-    cv.stride = L.pw;
-    if (level == kNoPill) pillClear(cv);
-    else if (g_aaBarStyle) aaBarPaint(cv, pillPackedPct(level), g_aaBarCarplay);
-    else pillPaint(cv, L, pillPackedPct(level), pillPackedLabel(level));
-    int rect[4] = { 0, 0, L.pw, L.ph };
+    cv.w = w;
+    cv.h = h;
+    cv.stride = w;
+    if (level == kNoBar) memset(cv.px, 0, (size_t)w * (size_t)h * sizeof(uint32_t));
+    else aaBarPaint(cv, level, carplay);
+    int rect[4] = { 0, 0, w, h };
     const int rc = screen_post_window(win, (screen_buffer_t)bufs[frame % 2], 1, rect, 0);
     ++frame;
     return rc;
@@ -52,9 +41,9 @@ int postPill(screen_window_t win, void* const* bufs, void* const* ptrs, int& fra
 
 // Surface 1281 as LayerManager creates it has an EMPTY source region and visibility 0, and is on no layer
 // (osd1281probe: "source region: x=0, y=0, w=0, h=0" until set). Give it the panel as source and destination and make it
-// visible; whether it is drawn is then decided by the Android Auto layer's render order alone (VideoManager). Returns the
+// visible; whether it is drawn is then decided by the layer's render order alone (VideoManager). Returns the
 // native surface LayerManager reports for it: <= 0 or 4294967295 = no window bound (yet), -1 = no answer.
-long long lmSetupPillSurface(int id, int w, int h) {
+long long lmSetupBarSurface(int id, int w, int h) {
     const char* const L = "/opt/sys/bin/LayerManagerControl";
     char cmd[640];
     snprintf(cmd, sizeof(cmd),
@@ -79,9 +68,8 @@ long long lmSetupPillSurface(int id, int w, int h) {
 
 const int VolumeOsd::kSurfaceId;
 
-VolumeOsd::VolumeOsd() : ctx_(0), win_(0), running_(false), ready_(false),
-                         level_(pillPack(100, kPillLabelEntertainment)), dirty_(false), aaShown_(true), idriveBar_(false),
-                         surfaceReady_(false), parent_(0), ctxParent_(0) {}
+VolumeOsd::VolumeOsd() : panelW_(1280), panelH_(480), running_(false), ready_(false), level_(100), dirty_(false),
+                         shown_(true), carplay_(false), surfaceReady_(false) {}
 
 VolumeOsd::~VolumeOsd() { stop(); }
 
@@ -90,13 +78,12 @@ void* VolumeOsd::threadThunk(void* self) {
     return 0;
 }
 
-bool VolumeOsd::start(void* ctx, void* parentWindow) {
-    // A level from before this window existed (the car reports one at start-up) must not show a pill at once.
+bool VolumeOsd::start(int panelW, int panelH) {
+    // A level from before this window existed (the car reports one at start-up) must not show a bar at once.
     dirty_ = false;
     surfaceReady_ = false;
-    ctxParent_ = ctx;
-    g_aaBarStyle = idriveBar_;
-    parent_ = parentWindow;   // used only to read the panel size; the OSD owns its own window
+    panelW_ = panelW;
+    panelH_ = panelH;
     pthread_t t;
     running_ = true;
     if (pthread_create(&t, NULL, &VolumeOsd::threadThunk, this) != 0) {
@@ -106,8 +93,8 @@ bool VolumeOsd::start(void* ctx, void* parentWindow) {
     }
     pthread_detach(t);
     for (int i = 0; i < 20 && !ready_ && running_; ++i) usleep(10 * 1000);
-    printf("[VolOsd] %s\n", ready_ ? "window up (panel-sized, transparent background, pill placed relative to the panel)"
-                                   : "no window: the OSD will not appear");
+    printf("[VolOsd] %s\n", ready_ ? "window up (panel-sized, transparent background)"
+                                   : "no window: the volume bar will not appear");
     return ready_;
 }
 
@@ -119,39 +106,24 @@ void VolumeOsd::stop() {
     usleep(20 * 1000);
 }
 
-void VolumeOsd::setLevel(int pct, PillLabel label) {
-    level_ = pillPack(volumeClampPct(pct), label);
+void VolumeOsd::setLevel(int pct) {
+    level_ = pct < 0 ? 0 : pct > 100 ? 100 : pct;
     dirty_ = true;
 }
 
-void VolumeOsd::setCarplay(bool on) { g_aaBarCarplay = on; }
+void VolumeOsd::setCarplay(bool on) { carplay_ = on; }
 
-void VolumeOsd::setShown(bool shown) { aaShown_ = shown; }
+void VolumeOsd::setShown(bool shown) { shown_ = shown; }
 
 void VolumeOsd::loop() {
-    // Panel size first: the pill is laid out relative to whatever the projection covers (0 = cannot ask).
-    int pw = 0, ph = 0;
-    if (parent_) {
-        int sz[2] = { 0, 0 };
-        if (screen_get_window_property_iv((screen_window_t)parent_, SCREEN_PROPERTY_SOURCE_SIZE, sz) == 0 &&
-            sz[0] > 0 && sz[1] > 0) {
-            pw = sz[0];
-            ph = sz[1];
-        }
-    }
-    const PillLayout L = pillLayoutFor(pw, ph);
-    printf("[VolOsd] panel %dx%d -> pill %dx%d at %d,%d (scale %.2f)\n", L.pw, L.ph, L.w, L.h, L.x, L.y, L.s);
+    const int w = panelW_, h = panelH_;
 
     // A top-level window named "1281", drawn at FULL panel size with a transparent background.
-    //   * LayerManagerService (ScreenRenderer::eventLoop -> FUN_00128d50, decompiled 2026-11-05) reads a window's id
-    //     string on its first post, finds the surface with that number or CREATES it, and binds the window to it.
-    //     Car-verified the same day with tools/osd1281probe on the Supra: surface 1281 appeared with the window bound,
-    //     and FIRST in layer 0x80000000's render order it showed over the Android Auto picture with alpha.
-    //   * Named "1280" (v1.9.08-v1.9.17) the pill took the projection's own surface: black screen with only the pill,
-    //     reverse camera left under Android Auto, and the decoder close/rebuild that worked around it gave a grey
-    //     picture. A non-numeric name ("nbtvolo") was never drawn: it names no surface.
-    //   * Panel-sized because a 384x58 buffer in a full-panel surface showed a grey wash outside the painted part.
-    // Same window recipe as the probe: no z-order and no VISIBLE property; LayerManager alone decides what is drawn.
+    //   * LayerManagerService reads a window's id string on its first post, finds the surface with that number or CREATES
+    //     it, and binds the window to it.
+    //   * Named "1280" it would take a surface that is not ours. A non-numeric name is never drawn: it names no surface.
+    //   * Panel-sized because a small buffer in a full-panel surface shows a grey wash outside the painted part.
+    // No z-order and no VISIBLE property; LayerManager alone decides what is drawn.
     screen_context_t ctx = 0;
     screen_window_t win = 0;
     if (screen_create_context(&ctx, SCREEN_APPLICATION_CONTEXT) != 0) {
@@ -173,7 +145,7 @@ void VolumeOsd::loop() {
     screen_set_window_property_iv(win, SCREEN_PROPERTY_USAGE, &usage);
     int format = SCREEN_FORMAT_RGBA8888;
     screen_set_window_property_iv(win, SCREEN_PROPERTY_FORMAT, &format);
-    int size[2] = { L.pw, L.ph };
+    int size[2] = { w, h };
     screen_set_window_property_iv(win, SCREEN_PROPERTY_SOURCE_SIZE, size);
     int pos[2] = { 0, 0 };
     screen_set_window_property_iv(win, SCREEN_PROPERTY_POSITION, pos);
@@ -210,8 +182,6 @@ void VolumeOsd::loop() {
         return;
     }
 
-    ctx_ = ctx;
-    win_ = win;
     ready_ = true;
 
     int cur = -1;
@@ -219,41 +189,41 @@ void VolumeOsd::loop() {
     uint64_t shown_at_ms = 0;
     bool shown = false;
     int ms = 0;
-    bool firstPill = true;
-    bool aaOn = true;           // what the drawing currently follows
+    bool firstBar = true;
+    bool aaOn = true;           // what the drawing follows now
 
     // An empty (transparent) frame at once: the first post is what makes LayerManager create surface 1281.
     {
-        const int rc = postPill(win, bufs, ptrs, frame, L, kNoPill);
+        const int rc = postBar(win, bufs, ptrs, frame, w, h, kNoBar, false);
         printf("[VolOsd] window \"%s\" posted an empty frame (rc=%d errno=%d): LayerManager makes surface %d from it\n",
                idstr, rc, rc ? errno : 0, kSurfaceId);
     }
     for (int tries = 0; running_ && !surfaceReady_ && tries < 10; ++tries) {
         usleep(300 * 1000);
-        const long long native = lmSetupPillSurface(kSurfaceId, L.pw, L.ph);
+        const long long native = lmSetupBarSurface(kSurfaceId, w, h);
         if (native > 0 && native != 4294967295LL) {
             surfaceReady_ = true;
-            printf("[VolOsd] LayerManager surface %d ready (native surface %lld, %dx%d, visibility 1): the pill goes on "
-                   "top of Android Auto while the picture is shown\n", kSurfaceId, native, L.pw, L.ph);
+            printf("[VolOsd] LayerManager surface %d ready (native surface %lld, %dx%d, visibility 1): the bar goes on "
+                   "top of the picture while that is shown\n", kSurfaceId, native, w, h);
         }
     }
     if (running_ && !surfaceReady_)
-        printf("[VolOsd] LayerManager made no surface %d for the pill window within 3 s: no volume pill this time\n",
+        printf("[VolOsd] LayerManager made no surface %d for the bar's window within 3 s: no volume bar this time\n",
                kSurfaceId);
 
     while (running_) {
-        const bool aa = aaShown_;
+        const bool aa = shown_;
         if (aa != aaOn) {
             aaOn = aa;
             if (!aa) {
-                // Android Auto stepped aside: its layer's hide order already took the surface away. Clear a pill that
+                // The picture stepped aside: the layer's hide order already took the surface away. Clear a bar that
                 // was up, so it is not still there when the picture comes back.
-                if (shown) postPill(win, bufs, ptrs, frame, L, kNoPill);
+                if (shown) postBar(win, bufs, ptrs, frame, w, h, kNoBar, false);
                 dirty_ = false;
                 shown = false;
                 cur = -1;
             }
-            printf("[VolOsd] %s with Android Auto\n", aa ? "back" : "hidden");
+            printf("[VolOsd] %s with the picture\n", aa ? "back" : "hidden");
         }
         if (!aaOn) {
             dirty_ = false;     // a volume change while iDrive has the screen: iDrive shows its own bar
@@ -265,26 +235,24 @@ void VolumeOsd::loop() {
         const bool want = dirty_;
         if (want) dirty_ = false;
         const int lv = level_;
-        const int pct = pillPackedPct(lv);
         if (want && lv != cur) {
-            const int rc = postPill(win, bufs, ptrs, frame, L, lv);
-            if (firstPill) {
-                firstPill = false;
-                printf("[VolOsd] first pill: %d%% posted rc=%d errno=%d (surface %d %s)\n", pct, rc, rc ? errno : 0,
+            const int rc = postBar(win, bufs, ptrs, frame, w, h, lv, carplay_);
+            if (firstBar) {
+                firstBar = false;
+                printf("[VolOsd] first bar: %d%% posted rc=%d errno=%d (surface %d %s)\n", lv, rc, rc ? errno : 0,
                        kSurfaceId, surfaceReady_ ? "ready" : "NOT ready: nothing on screen");
             }
             shown = true;
             cur = lv;
             shown_at_ms = (uint64_t)ms;
         } else if (want && shown) {
-            // The same level reported again while the pill is up: nothing to redraw, the pill stays up from now. The
-            // flag used to stay set here, and drew the pill again on the pass after it had been hidden.
+            // The same level reported again while the bar is up: nothing to redraw, it stays up from now.
             shown_at_ms = (uint64_t)ms;
         }
-        if (shown && ((uint64_t)ms - shown_at_ms) >= kHideMs) {
-            // Clear the pill with a fully transparent frame; the surface stays in the layer's order (no LayerManager
+        if (shown && ((uint64_t)ms - shown_at_ms) >= (uint64_t)kHideMs) {
+            // Clear the bar with a fully transparent frame; the surface stays in the layer's order (no LayerManager
             // call per volume change).
-            postPill(win, bufs, ptrs, frame, L, kNoPill);
+            postBar(win, bufs, ptrs, frame, w, h, kNoBar, false);
             shown = false;
             cur = -1;
         }
@@ -294,8 +262,6 @@ void VolumeOsd::loop() {
 
     surfaceReady_ = false;
     screen_destroy_window(win);
-    win_ = 0;
-    ctx_ = 0;
     ready_ = false;
 }
 } // namespace nbt

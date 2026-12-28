@@ -23,7 +23,7 @@ CcsEvent makeMflCcsEvent(const MflEvent& e) {
     ev.kind = 1;
     ev.keycode = e.keycode;
     ev.down = e.down;
-    ev.delta = e.turn;
+    ev.delta = 0;
     ev.what = e.what;
     ev.cancel = 0;
     return ev;
@@ -32,7 +32,7 @@ CcsEvent makeMflCcsEvent(const MflEvent& e) {
 } // namespace
 
 CcsInput::CcsInput()
-    : pttAssistant_(false), lastRotary_(-1), wheelLog_(false), wheelSongs_(false), cb_(NULL), user_(NULL),
+    : pttAssistant_(false), wheelSongs_(false), cb_(NULL), user_(NULL),
       statusLogged_(0), ccsLogged_(0) {}
 
 bool CcsInput::attach(most::Client& client, const CcsConfig& cfg, CcsEventCb cb, void* user) {
@@ -40,7 +40,6 @@ bool CcsInput::attach(most::Client& client, const CcsConfig& cfg, CcsEventCb cb,
     user_ = user;
     applyCcsConfig(cfg, dec_);
     pttAssistant_ = cfg.pttAssistant;
-    wheelLog_ = kombiListEnabled();      // here, not in the (static) constructor: main() sets the default first
     printf("[Knob] iDrive controller input: instance %02X (CCS35up C46/C47) or %02X (CCS C10/C20), rotary%s, keys:",
            cfg.inst, cfg.ccsInst, cfg.invert ? " inverted" : "");
     for (int s = 0; s < CCS_SLOTS; ++s) printf(" %s=%u", CcsDecoder::slotName(s), dec_.slotKey(s));
@@ -54,8 +53,7 @@ bool CcsInput::attach(most::Client& client, const CcsConfig& cfg, CcsEventCb cb,
         printf("[MFL] steering-wheel keys:");
         if (!mc.n) printf(" none mapped");
         for (int i = 0; i < mc.n; ++i) {
-            if (mc.b[i].key == kMflWheelKey) printf(" %s=%03X->cluster media selection", mc.b[i].what, mc.b[i].fkt);
-            else if (mc.b[i].value < 0) printf(" %s=%03X->%u", mc.b[i].what, mc.b[i].fkt, mc.b[i].key);
+            if (mc.b[i].value < 0) printf(" %s=%03X->%u", mc.b[i].what, mc.b[i].fkt, mc.b[i].key);
             else printf(" %s=%03X:%02X->%u", mc.b[i].what, mc.b[i].fkt, (unsigned)mc.b[i].value, mc.b[i].key);
         }
         printf(", recon log %s\n", mc.log ? "on (NBT_MFL_LOG=0 silences)" : "off");
@@ -113,27 +111,7 @@ void CcsInput::onPtt(const most::View& m) {
 // Steering-wheel buttons other than the voice one: MflDecoder maps the configured fkts to AA media keys and logs every
 // function the block carries once, so the mapping can be read off a single drive (car/mfl.hpp).
 void CcsInput::onMfl(const most::View& m) {
-    // The cluster's own list has no wheel input: the wheel goes to the head unit, so the daemon reads it here. While our
-    // pop-up is up (NBT_KOMBI_LIST) every frame of the block gets one raw line - if the C30 / C31 guess is ever wrong,
-    // the next car log names the function that really carries the turn / the press. The voice button (512) keeps its own
-    // tracker line, and nothing here is sent back on MOST: iDrive receives the same frames and still acts on them.
-    if (wheelLog_ && m.fkt != kFktPttButton1) {
-        printf("[KombiList] wheel event: fblock=0x%02X inst=0x%02X fkt=%03X op=%X len=%u data=", m.fblock, m.inst, m.fkt,
-               m.op, (unsigned)m.len);
-        for (size_t i = 0; i < m.len && i < 8; ++i) printf("%s%02x", i ? " " : "", m.data[i]);
-        printf("%s\n", m.len ? "" : "-");
-    }
     if (m.fkt == kFktPttButton1) return;   // pttTramp owns it
-    // Thumb-wheel rotation (fkt C30, rest 7f): each new value goes out as "MFL_ROTARY", delta = value - 7f. Never a key
-    // for the phone: the daemon uses it to tell which row of the cluster's track list a press means (issue #299).
-    if (m.fkt == 0xC30 && m.len >= 1 && (int)m.data[0] != lastRotary_) {
-        lastRotary_ = m.data[0];
-        if (cb_) {
-            CcsEvent r;
-            r.kind = 2; r.keycode = 0; r.down = 0; r.delta = (int)m.data[0] - 0x7F; r.what = "MFL_ROTARY"; r.cancel = 0;
-            cb_(r, user_);
-        }
-    }
     // C30, C31 as next, previous and play / pause, and the phone button (wheel_songs.hpp): the daemon decides who gets them.
     if (const uint32_t song = m.len && cb_ ? songs_.feed(m.fkt, m.data[0], m.rxMs) : 0) {
         CcsEvent s;
@@ -141,10 +119,9 @@ void CcsInput::onMfl(const most::View& m) {
         if (wheelSongs_) cb_(s, user_);
     }
     MflEvent ev[2];
-    int n = mfl_.feed(m.fkt, m.op, m.len ? m.data : NULL, m.len, ev, 2, m.rxMs);
+    int n = mfl_.feed(m.fkt, m.op, m.len ? m.data : NULL, m.len, ev, 2);
     for (int i = 0; i < n; ++i) {
-        if (ev[i].keycode == kMflWheelKey) printf("[MFL] %s %s\n", ev[i].what, ev[i].down ? "down" : "up");
-        else printf("[MFL] %s %s -> AA key %u\n", ev[i].what, ev[i].down ? "down" : "up", ev[i].keycode);
+        printf("[MFL] %s %s -> AA key %u\n", ev[i].what, ev[i].down ? "down" : "up", ev[i].keycode);
         if (cb_) cb_(makeMflCcsEvent(ev[i]), user_);
     }
 }

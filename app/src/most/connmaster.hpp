@@ -19,7 +19,6 @@ const uint8_t  kOpStartResultAck = 0x6, kOpGet = 0x1, kOpResultAck = 0xD, kOpErr
 
 // The browser audio connections (EAudioSource 0x53/0x54/0x55 -> ConnID, table 0x9879224): front, rear 1, rear 2.
 const uint16_t kConnBrowserFront = 0xB8;
-inline bool isBrowserConn(unsigned long c) { return c == 0xB8 || c == 0xB9 || c == 0xBA; }
 
 // Build (build=true) or remove a connection: StartResultAck, payload big-endian { u16 senderHandle, u16 connId }.
 // dst / inst come from the DSYSMOSTServer registry; src 0 and hdrTag 0xFFFF are filled in by Client::send.
@@ -35,16 +34,6 @@ inline Msg connectionRequest(bool build, uint16_t dst, uint8_t inst, uint16_t ha
     m.data.push_back((uint8_t)handle);
     m.data.push_back((uint8_t)(conn >> 8));
     m.data.push_back((uint8_t)conn);
-    return m;
-}
-
-// Get of the connection table (read-only).
-inline Msg tableGet(uint16_t dst, uint8_t inst) {
-    Msg m;
-    m.txType = 0; m.varTag = 1; m.varVal = 0;
-    m.dst = dst; m.src = 0;
-    m.fblock = kFBlock; m.inst = inst;
-    m.fkt = kFktTable; m.opType = kOpGet; m.hdrTag = 0xFFFFu;
     return m;
 }
 

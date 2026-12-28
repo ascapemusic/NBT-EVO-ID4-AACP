@@ -10,14 +10,13 @@
 // unnamed: "unknown" fields and *_DHU constants hold the number the DHU sends, not a claim about what it means.
 
 #include "aa_keys.hpp"
-#include "audio/channels.hpp"
 #include <stdint.h>
 #include <string>
 #include <vector>
 
 namespace nbt {
 
-// Channels from the DHU manifest. The audio sinks (AA_CH_*_AUDIO) are in audio/channels.hpp.
+// Channels from the DHU manifest.
 enum AaChannelId {
     AA_CH_SENSORS = 1,
     AA_CH_CLUSTER_VIDEO = 2,
@@ -26,15 +25,17 @@ enum AaChannelId {
     AA_CH_AUX_INPUT = 5,
     AA_CH_MAIN_VIDEO = 6,
     AA_CH_MAIN_INPUT = 7,
+    AA_CH_GUIDANCE_AUDIO = 8,
+    AA_CH_MEDIA_AUDIO = 9,      // not offered: music comes over Bluetooth
     AA_CH_NAV_STATUS = 10,
     AA_CH_PHONE_STATUS = 11,
     AA_CH_MEDIA_PLAYBACK = 12,
     AA_CH_VENDOR_EXTENSION = 13,
     AA_CH_MICROPHONE = 14,
-    AA_CH_BLUETOOTH = 15,
-    AA_CH_MEDIA_BROWSER = 17,   // probe only (NBT_AA_BROWSE=1, sdr_builder addMediaBrowserProbe)
-    AA_CH_LOCAL_MEDIA = 18      // car local media, radio tile (opt-in, radio_tile_config.hpp)
+    AA_CH_BLUETOOTH = 15
 };
+
+inline bool isAaAudioSinkChannel(unsigned ch) { return ch == AA_CH_GUIDANCE_AUDIO || ch == AA_CH_MEDIA_AUDIO; }
 
 enum AaSensorType {
     SENSOR_LOCATION = 1,
@@ -47,21 +48,18 @@ enum AaSensorType {
     SENSOR_NIGHT_MODE = 10,
     SENSOR_DRIVING_STATUS = 13,
     SENSOR_ACCELEROMETER = 19,
-    SENSOR_GYROSCOPE = 20,
-    SENSOR_GPS_SATELLITE = 21,
-    SENSOR_TOLL_CARD = 22
+    SENSOR_GPS_SATELLITE = 21
 };
 
 enum AaLocationCharacterization { LOCATION_RAW_GPS_ONLY = 256 };
-enum AaFuelType { FUEL_UNLEADED = 1, FUEL_ELECTRIC = 10 };
-enum AaEvConnector { EV_CONNECTOR_SUPERCHARGER = 8 };
+enum AaFuelType { FUEL_UNLEADED = 1 };
 enum AaDriverPosition { DRIVER_POSITION_LEFT = 0, DRIVER_POSITION_RIGHT = 1 };
 
 enum AaMediaCodec { CODEC_AUDIO_PCM = 1, CODEC_VIDEO_H264 = 3 };
-enum AaAudioType { AUDIO_TYPE_GUIDANCE = 1, AUDIO_TYPE_SYSTEM = 2, AUDIO_TYPE_MEDIA = 3 };
+enum AaAudioType { AUDIO_TYPE_SYSTEM = 2 };
 
-enum AaVideoResolution { VIDEO_800X480 = 1, VIDEO_1280X720 = 2, VIDEO_1920X1080 = 3 };
-enum AaVideoFps { VIDEO_FPS_60 = 1, VIDEO_FPS_30 = 2 };
+enum AaVideoResolution { VIDEO_800X480 = 1, VIDEO_1280X720 = 2 };
+enum AaVideoFps { VIDEO_FPS_30 = 2 };
 enum AaDisplayType { DISPLAY_MAIN = 0, DISPLAY_CLUSTER = 1, DISPLAY_AUXILIARY = 2 };
 enum AaUiTheme { UI_THEME_AUTOMATIC = 0 };
 
@@ -79,7 +77,6 @@ struct SensorService {
     std::vector<int> sensors;
     int locationCharacterization;
     std::vector<int> fuelTypes;
-    std::vector<int> evConnectors;
     SensorService() : locationCharacterization(0) {}
 };
 
@@ -171,7 +168,7 @@ struct VendorExtensionService {
 struct AaChannel {
     enum Service {
         SENSOR_SOURCE, AUDIO_SINK, VIDEO_SINK, INPUT_SOURCE, MICROPHONE, BLUETOOTH, NAV_STATUS, MEDIA_PLAYBACK,
-        PHONE_STATUS, VENDOR_EXTENSION, MEDIA_BROWSER, LOCAL_MEDIA
+        PHONE_STATUS, VENDOR_EXTENSION
     };
     int id;
     Service service;
@@ -190,11 +187,10 @@ struct AaChannel {
 struct SdrIdentity {
     std::string carMake, carModel, carYear, vehicleId;
     std::string huMake, huModel, swBuild, swVersion;
-    std::string btAdapterAddress;   // the car's Bluetooth adapter (NBT_BT_ADDR / <data dir>/bt-addr);
-                                    // empty = no Bluetooth channel: Android Auto then keeps phone calls on the handset
-    SdrIdentity();                  // Toyota / GR Supra defaults; BMW when carConfig().bmw
-    void loadEnv();                 // NBT_CAR_MAKE, NBT_CAR_MODEL, NBT_CAR_YEAR, NBT_VEHICLE_ID,
-                                    // NBT_HU_MAKE, NBT_HU_MODEL, NBT_SW_VERSION, NBT_BT_ADDR
+    std::string btAdapterAddress;   // the car's Bluetooth adapter; empty = no Bluetooth channel: Android Auto then keeps phone
+                                    // calls on the handset
+    SdrIdentity();                  // the make from NBT_VEHICLE (car_config.hpp)
+    void loadEnv();                 // NBT_BT_ADDR, else the address the head unit itself uses
 };
 
 // PingConfiguration. The DHU fills in four values whose individual meanings are not confirmed.

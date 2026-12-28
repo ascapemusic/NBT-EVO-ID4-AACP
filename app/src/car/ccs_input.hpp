@@ -17,7 +17,7 @@ namespace car {
 
 typedef void (*CcsEventCb)(const CcsEvent& ev, void* user);
 
-// iDrive controller input for the daemon (default on; NBT_KNOB=0 disables).
+// iDrive controller input for the daemon.
 // A consumer of the observe-only MOST client: it receives copies of the controller's status messages (FBlock 0xE5, any
 // instance: CcsDecoder picks its own) and of the steering wheel's block (FBlock 0x15, any instance): the voice button
 // (car/ptt.hpp) and the buttons MflDecoder turns into media keys (car/mfl.hpp, NBT_MFL_*), and decodes them. Nothing is ever sent to the controller. The HMI keeps receiving the same events.
@@ -46,8 +46,6 @@ private:
     MflDecoder mfl_;
     PttTracker ptt_;
     bool pttAssistant_;
-    int lastRotary_;        // last MFL thumb-wheel rotation value (fkt C30), -1 = none yet
-    bool wheelLog_;         // NBT_KOMBI_LIST: one raw line per steering-wheel block frame (finding the codes)
     WheelSongs songs_;
     bool wheelSongs_;       // send WHEEL_SONG and WHEEL_PHONE events (off: the daemon has not asked for them)
     CcsEventCb cb_;

@@ -99,10 +99,6 @@ int screen_post_window(screen_window_t, screen_buffer_t b, int, const int* r, in
     ++g_posts;
     return 0;
 }
-int screen_create_event(screen_event_t*) { return -1; }
-int screen_get_event(screen_context_t, screen_event_t, uint64_t) { return -1; }
-int screen_get_event_property_iv(screen_event_t, int, int*) { return -1; }
-int screen_get_event_property_pv(screen_event_t, int, void**) { return -1; }
 }
 
 // ---- LayerManagerControl ----
@@ -169,16 +165,6 @@ static void* fakeDlsym(void*, const char* n) {
 #include "../src/video/dce_player.cpp"
 #include "../src/video_manager.cpp"
 
-// The iDrive 6 path's renderer: never started here.
-namespace nbt { namespace mmr {
-bool Launcher::adopt() { return false; }
-bool Launcher::start() { abort(); }
-bool Launcher::alive() { return false; }
-void Launcher::stop() {}
-int Launcher::findRunning() { return 0; }
-int Launcher::findCarPlayHelper() { return 0; }
-} }
-
 static const uint8_t kConfig[] = { 0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 1, 0x68, 3 };
 static void frame(nbt::VideoManager& v, bool key) {
     const uint8_t d[] = { 0xAA, 0xBB, 0, 0, 0, 1, (uint8_t)(key ? 0x65 : 0x41), 0x88, 9 };
@@ -222,18 +208,18 @@ static bool closed() { return !g_windows && !g_contexts && !g_codecs && !g_engin
 int main() {
     for (int i = 0; i < 6; ++i) g_pixels[i] = (uint8_t*)malloc(4096 * 1224);
     nbt::VideoManager v;
-    assert(v.init(1280, 480, 30) && v.ownDecoder() && !v.hasWindow());
+    assert(v.init(1280, 480));
     assert(g_order == "256(0x100)," && !g_lmVisible && closed());              // the leftover is gone, nothing is open
 
     // A phone connects: decoder and window open, nothing on screen before the first picture.
     assert(v.prepareForSession() && g_windows == 1 && v.postCodecConfig(kConfig, sizeof(kConfig)));
-    v.setVisible(true); v.serviceAaSurface();
+    v.setVisible(true); v.service();
     assert(g_order == "256(0x100),");
     frame(v, true);
     assert(g_calls == 1 && g_lastInput.size() == sizeof(kConfig) + 7 && !memcmp(g_lastInput.data(), kConfig, sizeof(kConfig)));
-    g_surface = false; v.serviceAaSurface();
+    g_surface = false; v.service();
     assert(g_order == "256(0x100),");                                          // LayerManager has no surface yet
-    g_surface = true; v.serviceAaSurface();
+    g_surface = true; v.service();
     assert(g_order == "1282(0x502), 256(0x100)," && g_lmVisible);
     assert(g_lmLog.find("source region 32 24 1280 480") != std::string::npos);
     assert(g_lmLog.find("surface 256 visibility 0") == std::string::npos);
@@ -262,16 +248,16 @@ int main() {
     assert(v.prepareForSession() && v.waitingForKeyframe() && !v.decoderParked());
     frame(v, false); assert(g_calls == 51);
     frame(v, true); assert(g_calls == 52);
-    v.setVisible(true); v.serviceAaSurface();
+    v.setVisible(true); v.service();
     assert(g_order == "1282(0x502), 256(0x100),");
 
     // A damaged picture asks for a keyframe; a failed decoder is taken off the screen and rebuilt.
     g_damageNext = 1; frame(v, false);
     assert(v.keyframeWanted()); v.clearKeyframeWanted();
     g_failNext = 1; frame(v, false);
-    v.serviceAaSurface();
+    v.service();
     assert(g_order == "256(0x100)," && closed() && v.decoderParked());
-    assert(v.prepareForSession()); frame(v, true); v.serviceAaSurface();
+    assert(v.prepareForSession()); frame(v, true); v.service();
     assert(g_order == "1282(0x502), 256(0x100),");
 
     // A decoder that cannot start is given up after a few attempts, until the next session.
@@ -287,7 +273,7 @@ int main() {
 
     // An iPhone's CarPlay (480 rows) after Android Auto (720): the open decoder is for the wrong size and is rebuilt, the
     // next picture has to be a keyframe, the same part of the picture is shown; the same size again keeps the decoder.
-    v.postCodecConfig(kConfig, sizeof(kConfig)); frame(v, true); v.setVisible(true); v.serviceAaSurface();
+    v.postCodecConfig(kConfig, sizeof(kConfig)); frame(v, true); v.setVisible(true); v.service();
     assert(g_order == "1282(0x502), 256(0x100),");
     for (int turn = 0; turn < 3; ++turn) {
         v.endSession();
@@ -299,7 +285,7 @@ int main() {
         int calls = g_calls;
         frame(v, false); assert(g_calls == calls);
         g_lmLog.clear();
-        frame(v, true); frame(v, false); v.serviceAaSurface();
+        frame(v, true); frame(v, false); v.service();
         assert(g_calls == calls + 2 && g_order == "1282(0x502), 256(0x100),");
         assert(g_lmLog.find("source region") == std::string::npos || g_lmLog.find("source region 32 24 1280 480") != std::string::npos);
         assert(v.prepareForSession() && !v.waitingForKeyframe());              // nothing rebuilt
@@ -307,7 +293,7 @@ int main() {
         assert(closed() && g_order == "256(0x100),");
         v.setScreenBlocked(false);
         assert(v.prepareForSession() && v.waitingForKeyframe());
-        v.setVisible(true); frame(v, true); v.serviceAaSurface();
+        v.setVisible(true); frame(v, true); v.service();
         assert(g_order == "1282(0x502), 256(0x100),");
     }
     g_rows = 720; v.endSession(); v.setStreamHeight(0);
@@ -332,9 +318,9 @@ int main() {
     g_ilm = 1; g_order = "1282(0x502), 256(0x100),"; g_lmVisible = 1; g_lmLog.clear();
     {
         nbt::VideoManager d;
-        assert(d.init(1280, 480, 30) && g_order == "256(0x100)," && !g_lmVisible && g_ilmCalls == 2);
+        assert(d.init(1280, 480) && g_order == "256(0x100)," && !g_lmVisible && g_ilmCalls == 2);
         assert(d.prepareForSession() && d.postCodecConfig(kConfig, sizeof(kConfig)));
-        d.setVisible(true); frame(d, true); d.serviceAaSurface();
+        d.setVisible(true); frame(d, true); d.service();
         assert(g_order == "1282(0x502), 256(0x100)," && g_lmVisible && g_ilmCalls == 3);
         assert(g_lmLog.find("set ") == std::string::npos);
         // one error: the commands for that step only; three in a row: from then on
@@ -342,13 +328,13 @@ int main() {
         d.setVisible(false);
         assert(g_order == "256(0x100)," && !g_lmVisible && g_lmLog.find("visibility 0") != std::string::npos);
         g_ilmFail = 0; g_lmLog.clear();
-        d.setVisible(true); d.serviceAaSurface();
+        d.setVisible(true); d.service();
         assert(g_order == "1282(0x502), 256(0x100)," && g_lmVisible && g_ilmCalls == 4 && g_lmLog.find("set ") == std::string::npos);
         g_ilmFail = 5;
-        d.setVisible(false); d.setVisible(true); d.serviceAaSurface(); d.setVisible(false);
+        d.setVisible(false); d.setVisible(true); d.service(); d.setVisible(false);
         assert(g_order == "256(0x100)," && !g_lmVisible);
         g_ilmFail = 0;
-        d.setVisible(true); d.serviceAaSurface();
+        d.setVisible(true); d.service();
         assert(g_order == "1282(0x502), 256(0x100)," && g_lmVisible && g_ilmCalls == 4);
         d.stop();
     }

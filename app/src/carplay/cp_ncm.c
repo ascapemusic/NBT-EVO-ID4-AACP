@@ -35,7 +35,7 @@ static char g_address[64];
 static unsigned char g_rx[65536 + 2048];
 static unsigned g_rxn;
 static unsigned long long g_frames_in, g_frames_out;
-static volatile int g_up;   /* the network interface exists; the readers start before it (nbt_carplay.c) */
+static volatile int g_up;   /* the network interface exists; the readers start before it (nbt_carplay_id4.c) */
 static FILE* g_pcap;
 static pthread_mutex_t g_pcap_m = PTHREAD_MUTEX_INITIALIZER;
 

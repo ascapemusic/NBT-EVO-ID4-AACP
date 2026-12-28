@@ -87,11 +87,11 @@ gcc $F $S "${I[@]}" -o "$t/ncm" src/carplay/test_ncm_host.c src/carplay/cp_ncm.c
 "$t/ncm" | tail -3
 python3 tests/test_carplay_cable.py "$t/nbt-carplay" "$t/link" "$t/ram-" ;;
 ours)   # wireless with everything of ours: the Bluetooth helper, main.cpp's CarPlay part, VideoManager and the decoder code
-{ sed -n '/^static void onVideoFrame(/,/^}/p' src/main.cpp; sed -n '/^\/\/ ---- CarPlay on iDrive 4/,/^static void onUsbConnected/p' src/main.cpp | sed '$d'; } > "$t/carplay_main_part.inc"
+{ sed -n '/^static void onVideoFrame(/,/^}/p' src/main.cpp; sed -n '/^\/\/ ---- CarPlay (/,/^static void onUsbConnected/p' src/main.cpp | sed '$d'; } > "$t/carplay_main_part.inc"
 [ "$(grep -c '^static .*onCarplay' "$t/carplay_main_part.inc")" = 5 ]
 SAN="-fsanitize=address,undefined"
 g++ -std=gnu++0x -Wall -g $SAN -DNBT_HOST_TEST -I"$t" -Itests -Itests/qnx_stub -Isrc -Iinclude -o "$t/main" tests/carplay_main_host.cpp src/carplay_link.cpp src/most/client.cpp tests/fake_dsi_client.cpp src/cluster/screen_nav.cpp \
-    src/aa_session.cpp src/aa_cryptor.cpp src/audio/audio_acks.cpp src/crash_handler.cpp src/sdr_builder.cpp -lssl -lcrypto -lpthread -lm
+    src/aa_session.cpp src/aa_cryptor.cpp src/crash_handler.cpp src/sdr_builder.cpp -lssl -lcrypto -lpthread -lm
 mkdir "$t/ram"; H="-std=gnu++0x -Wall -DNBT_HOST_TEST -Isrc -Iinclude -DNBT_ID4_RAM=\"$t/ram\" -DNBT_ID4_DEV=\"$t/ram\""
 g++ $H -o "$t/helper" tests/test_id4_bt.cpp src/id4_bt.cpp src/wireless_setup.cpp src/gcf_client.cpp -ldl -lpthread
 g++ $H -shared -fPIC -o "$t/libsac.so" tests/fake_sac.cpp src/gcf_client.cpp -ldl -lpthread

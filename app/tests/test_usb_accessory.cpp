@@ -422,21 +422,19 @@ static void testSwitchRetries() {
     printf("switch retries: ok\n");
 }
 
-// NBT_USB vs the Settings checkbox (rhmiapp-40): a set NBT_USB decides either way, unset the flag file does.
+// The Connection row's choice: aa.sh sets NBT_USB=1 for the cable.
 static void testUsbSetting() {
-    assert(!usbSettingOn(NULL, false) && usbSettingOn(NULL, true));
-    assert(!usbSettingOn("", false) && usbSettingOn("", true));           // empty = unset
-    const char* on[] = { "1", "on", "yes", "true" };
-    for (size_t i = 0; i < sizeof(on) / sizeof(on[0]); ++i) assert(usbSettingOn(on[i], false) && usbSettingOn(on[i], true));
-    const char* off[] = { "0", "off", "no", "false", "2", "ON" };
-    for (size_t i = 0; i < sizeof(off) / sizeof(off[0]); ++i) assert(!usbSettingOn(off[i], true) && !usbSettingOn(off[i], false));
-    assert(strcmp(kUsbFlagName, "usb-aa") == 0);   // hand install: /var/opt/aa/usb-aa, a hand-made /opt/aa/usb-aa
-    assert(strcmp(dataFile(kUsbFlagName).c_str(), "/var/opt/aa/usb-aa") == 0 &&
-           strcmp(appFile(kUsbFlagName).c_str(), "/opt/aa/usb-aa") == 0);
+    unsetenv("NBT_USB");
+    assert(!usbEnabled());
+    setenv("NBT_USB", "0", 1);
+    assert(!usbEnabled());
+    setenv("NBT_USB", "1", 1);
+    assert(usbEnabled());
+    unsetenv("NBT_USB");
     printf("usb setting OK\n");
 }
 
-// NBT_USB_DIRECT: on unless it is set to one of the off words (issue 132: the checkbox left it off).
+// NBT_USB_DIRECT: on unless it is set to one of the off words.
 static void testUsbDirectSetting() {
     assert(usbDirectSettingOn(NULL) && usbDirectSettingOn(""));          // unset / empty = on
     const char* on[] = { "1", "on", "yes", "true", "2" };

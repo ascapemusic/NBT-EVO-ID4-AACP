@@ -1,4 +1,4 @@
-/* nbt-carplay on iDrive 4: CarPlay by cable. The way to the iPhone is the NBT's (nbt_carplay.c, in use there): the USB
+/* nbt-carplay on iDrive 4: CarPlay by cable. The way to the iPhone: the USB
  * stack's client library, the iPhone's CarPlay configuration, pairing ("Trust") and iAP2 through the USB multiplexor,
  * AirPlay over the iPhone's USB network with a network stack of our own (lwIP). The car's network, firewall and hotspot are
  * not used. Picture and keys go to nbt-aad as without a cable (cp_link.c), the sound takes the iPhone's Bluetooth.

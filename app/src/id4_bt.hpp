@@ -11,7 +11,7 @@
 //                             BSS_GAP_ServiceConnect is the official way to it, and too slow against Connectivity
 //   NWS_IEEE80211_*, NWS_DHCP_setMode   the hotspot on uap0. Wlan_ConnMngr, the layer above, is of no use: on the unit its
 //                             interface list is empty and it does not answer for uap0
-// The daemon then does the rest as on iDrive 6, with NBT_BTSPP_DEV=/dev/<instance> and NBT_AP_CFG=<our file>.
+// The daemon then does the rest, with NBT_BTSPP_DEV=/dev/<instance> and NBT_AP_CFG=<our file>.
 //
 // probe    asks only, changes nothing
 // run      hotspot with our own name and password, service, accept; on SIGTERM everything is put back
@@ -66,8 +66,10 @@ int id4Int(const std::string& reply, const char* key);
 bool id4BtOk(const std::string& reply);
 
 // The hotspot's name, as BMW names its own: "Direct-BMW " + the last five of the VIN. They come from the car's Bluetooth
-// name ("BMW 12345", BSS_GAP_LocalNameGet), else from vinTail (alt_wifi.hpp). "" if neither has them.
+// name ("BMW 12345", BSS_GAP_LocalNameGet), else from vinTail (hotspot.hpp). "" if neither has them.
 std::string id4ApName(const std::string& localNameReply, const std::string& vinTail);
+// A new password: 16 characters from random bytes, without 0/O/1/l/I so that it can be typed on a phone.
+std::string id4NewApKey(const unsigned char* raw, size_t n);
 // A password kept from an earlier start: 16 to 63 letters and digits.
 bool id4ApKeyOk(const std::string& key);
 

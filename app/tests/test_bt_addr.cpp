@@ -72,7 +72,7 @@ int main() {
         id.loadEnv();
         assert(id.btAdapterAddress == good);
         bool bt = false;
-        const std::vector<uint8_t> d = serializeManifest(referenceManifest(id));
+        const std::vector<uint8_t> d = serializeManifest(sessionManifest(id));
         const int n = countChannels(d, &bt);
         assert(bt && contains(d, good));
         printf("Bluetooth channel advertised (%d channels, %u bytes)\n", n, (unsigned)d.size());
@@ -84,25 +84,24 @@ int main() {
         id.loadEnv();
         assert(id.btAdapterAddress.empty());
         bool bt = true;
-        const std::vector<uint8_t> d = serializeManifest(referenceManifest(id));
+        const std::vector<uint8_t> d = serializeManifest(sessionManifest(id));
         countChannels(d, &bt);
         assert(!bt && !contains(d, "aa:bb:cc:dd:ee"));
         unsetenv("NBT_BT_ADDR");
     }
-    // No setting: no Bluetooth channel at all (the DHU's own manifest).
+    // No setting: no Bluetooth channel at all.
     {
         unsetenv("NBT_BT_ADDR");
         SdrIdentity id;
         id.loadEnv();
         assert(id.btAdapterAddress.empty());
         bool bt = true;
-        countChannels(serializeManifest(referenceManifest(id)), &bt);
+        countChannels(serializeManifest(sessionManifest(id)), &bt);
         assert(!bt);
     }
     printf("manifest OK\n");
 
-    // The path out of the head unit's own configuration (Bluetooth.BT_ADDR_FILE in pss_config.cfg), as the 18-03
-    // dump has it. Anything not absolute, or another key, must not be mistaken for it.
+    // The path out of the head unit's own configuration (Bluetooth.BT_ADDR_FILE in pss_config.cfg). Anything not absolute, or another key, must not be mistaken for it.
     {
         char path[200];
         assert(btAddrPathFromConfig("Bluetooth.HCI_TRAN = SDIO\r\nBluetooth.BT_ADDR_FILE = /fs/sda1/opt/conn/bdaddr.txt\r\n",
@@ -128,10 +127,10 @@ int main() {
         assert(mkdir((r + "/var/opt/conn").c_str(), 0755) == 0);
         FILE* f = fopen((r + "/var/opt/conn/bdaddr.txt").c_str(), "w");
         assert(f);
-        fprintf(f, "A056B238FDB8\n");   // the 18-03 dump's own value, as the stack writes it: 12 digits, no colons
+        fprintf(f, "02ABCD000001\n");   // as the stack writes it: 12 digits, no colons
         fclose(f);
         std::string a, src;
-        assert(huBtAddress(&a, &src, root) && a == "A0:56:B2:38:FD:B8");
+        assert(huBtAddress(&a, &src, root) && a == "02:AB:CD:00:00:01");
         assert(src == r + "/var/opt/conn/bdaddr.txt");
         printf("huBtAddress OK (%s)\n", a.c_str());
 
@@ -141,12 +140,12 @@ int main() {
         fprintf(f, "#CFG V1.0 UTF-8;\r\nBluetooth.HCI_TRAN = SDIO\r\nBluetooth.BT_ADDR_FILE = %s/var/opt/conn/bdaddr.txt\r\n",
                 root);
         fclose(f);
-        assert(huBtAddress(&a, &src, root) && a == "A0:56:B2:38:FD:B8");
+        assert(huBtAddress(&a, &src, root) && a == "02:AB:CD:00:00:01");
 
         // A file with something that is not an address is reported and left out, never advertised.
         f = fopen((r + "/var/opt/conn/bdaddr.txt").c_str(), "w");
         assert(f);
-        fprintf(f, "Toyota GR Supra\n");
+        fprintf(f, "not an address\n");
         fclose(f);
         assert(!huBtAddress(&a, &src, root) && a.empty() && src.empty());
 

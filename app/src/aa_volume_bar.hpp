@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// iDrive 4: the volume bar over Android Auto or CarPlay, drawn like iDrive's own (same box, track and gold fill, measured from
-// the car, aa_volume_bar_art.hpp) with the icon and name of whichever is on the screen. Drawn from the level the
-// car reports, so it follows the knob at once; nothing of iDrive's screen is read (the copy of iDrive's own bar lagged
-// and, when it closed, showed iDrive's menu for a moment: car 2026-12-15).
+// The volume bar over Android Auto or CarPlay, drawn like iDrive's own (same box, track and gold fill, aa_volume_bar_art.hpp)
+// with the icon and name of whichever is on the screen. Drawn from the level the car reports, so it follows the knob at
+// once; nothing of iDrive's screen is read (a copy of iDrive's own bar lags and shows iDrive's menu for a moment when it
+// closes).
 // Pure drawing into a 0xAARRGGBB canvas; unit test tests/test_aa_volume_bar.cpp.
 #ifndef NBT_AA_VOLUME_BAR_HPP
 #define NBT_AA_VOLUME_BAR_HPP
 
 #include "aa_volume_bar_art.hpp"
-#include "volume_pill.hpp"
+#include <stdint.h>
 
 namespace nbt {
+
+struct BarCanvas {
+    uint32_t* px;
+    int w, h, stride;
+};
 
 inline uint32_t aaBarLerp(uint32_t a, uint32_t b, int num, int den) {
     if (den <= 0) return a;
@@ -29,7 +34,7 @@ inline uint32_t aaBarOver(uint32_t top, int alpha, uint32_t under) {   // top's 
 
 // The whole canvas: transparent, with the bar at iDrive's place (1280x480 panel coordinates; a canvas smaller than the
 // box gets what fits). pct 0..100; carplay = "Apple CarPlay" instead of "Android Auto".
-inline void aaBarPaint(PillCanvas& cv, int pct, bool carplay = false) {
+inline void aaBarPaint(BarCanvas& cv, int pct, bool carplay = false) {
     const uint32_t* const iconArt = carplay ? kAaBarIconCp : kAaBarIcon;
     const uint8_t* const labelArt = carplay ? kAaBarLabelCp : kAaBarLabel;
     if (pct < 0) pct = 0;

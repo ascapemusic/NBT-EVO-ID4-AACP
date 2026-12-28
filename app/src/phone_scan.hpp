@@ -4,18 +4,17 @@
 #define NBT_PHONE_SCAN_HPP
 
 // Which addresses the outbound phone search (NBT_WIRELESS=0, TcpServer::connectorLoop) tries. The phone runs Android
-// Auto's own "Start head unit server" and the car connects to it, so no Bluetooth service, no Wi-Fi details for the
-// phone and no change to the car's packet filter are needed: pf.conf lets 172.16.222/24 out on uap0 and keeps state.
-// iDrive 4 numbers its hotspot 172.16.222.1, iDrive 6 uses 172.16.224.1, so the interface is asked.
+// Auto's own "Start head unit server" and the car connects to it, so no Bluetooth service and no Wi-Fi details for the
+// phone are needed: the car's packet filter lets 172.16.222/24 out on uap0 and keeps state.
 
-#include "alt_wifi.hpp"
+#include "hotspot.hpp"
 #include <stdlib.h>
 #include <string>
 #include <vector>
 
 namespace nbt {
 
-static const char* const kPhoneScanDefaultPrefix = "172.16.224.";   // the interface has no address, or cannot be read
+static const char* const kPhoneScanDefaultPrefix = "172.16.222.";   // the interface has no address, or cannot be read
 
 // The phones `arp -an` lists under `prefix` ("172.16.222."): "? (172.16.222.20) at 00:11:22:33:44:55 on uap0".
 // Entries without a hardware address (nobody answered) and the car's own address are left out.

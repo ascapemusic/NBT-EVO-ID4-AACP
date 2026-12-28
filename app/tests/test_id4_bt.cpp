@@ -75,7 +75,7 @@ static void pureTests() {
     CHECK(nbt::id4ApKeyOk("abcdefgh12345678") && !nbt::id4ApKeyOk("short") && !nbt::id4ApKeyOk("abcdefgh1234567\'"));
     if (f) { fputs(nbt::id4ApCfgText("Direct-BMW 12345", "abcdefgh").c_str(), f); fclose(f); }
     nbt::ApInfo a;
-    CHECK(nbt::loadCarPlayApConfig("t_id4_ap.cfg", a, true) && a.ssid == "Direct-BMW 12345" && a.key == "abcdefgh" && a.security == 8);
+    CHECK(nbt::loadHotspotConfig("t_id4_ap.cfg", a) && a.ssid == "Direct-BMW 12345" && a.key == "abcdefgh" && a.security == 8);
     remove("t_id4_ap.cfg");
 }
 

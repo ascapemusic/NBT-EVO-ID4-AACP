@@ -4,9 +4,8 @@
 // The session's protobuf messages apart from the manifest, as src/aa_session.cpp reads and writes them. Documentation
 // and a test only: nothing is generated from this. Each message starts with a 2-byte big-endian id, shown here.
 //
-// tests/test_schema.py checks MediaAck, AudioUnderflow, samples of the two media playback messages, and the LOCATION, COMPASS,
-// CAR_SPEED, PARKING_BRAKE, GEAR and GPS_SATELLITE sensor events. The others are built inline in aa_session.cpp, where no test
-// can reach them, so their entries are only as good as the reading of that code.
+// tests/test_schema.py checks MediaAck and the GPS_SATELLITE sensor event. The others are built inline in aa_session.cpp,
+// where no test can reach them, so their entries are only as good as the reading of that code.
 //
 // Not protobuf: VersionRequest, VersionResponse, the TLS handshake and media frames.
 syntax = "proto2";

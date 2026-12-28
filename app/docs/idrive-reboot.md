@@ -1,17 +1,13 @@
-# "Restart iDrive": `OnOffDSICommander ecureset` and why it is safe
+# "Reboot head unit": `OnOffDSICommander ecureset` and why it is safe
 
-On iDrive 4, **Reboot head unit** in the menu uses the same command (`tools/id4_test/aa.sh`). The text below was written for iDrive 6.
-
-The Settings page has a **Restart iDrive** row on **Settings > Diagnostics** (raAction 490, `rhmiapp/idrive_reboot.hpp`).
-It reboots the head
-unit with the unit's own command:
+**Reboot head unit** in the menu stops our programs, puts the car's hotspot settings back and then restarts the head unit with the
+unit's own command (`tools/id4_test/aa.sh reboot`):
 
 ```
-/opt/car/bin/OnOffDSICommander ecureset        (falls back to /opt/core/bin/OnOffDSICommander)
+/opt/car/bin/OnOffDSICommander ecureset        (or /opt/core/bin/OnOffDSICommander; on hu-jacinto)
 ```
 
-This note records what that command does, what it does not touch, and which alternatives were rejected, so the
-row can be reviewed without the dumps at hand.
+What that command does, what it does not touch, and which alternatives were rejected:
 
 ## What `ecureset` is
 
@@ -44,12 +40,12 @@ application in order, flush persistency (settings), then reset the SoC through t
 
 ## What it resets, and what it does not
 
-* Resets the head unit only: SoC, QNX, HMI, AudioProcess, the plugin, nbt-aad, persistency, network and
+* Resets the head unit only: SoC, QNX, HMI, AudioProcess, the menu entries, nbt-aad, nbt-carplay, persistency, network and
   Bluetooth stacks. The V850 sits on the head unit's board.
 * Does not reset DME/DDE, KOMBI, the amplifier or the camera/PDC ECUs; they only see the HU leave MOST/Ethernet
   for the downtime.
 * Does not change coding, FSC, VIN, installed plugins or our settings files; everything is re-read at the next
-  start (that is what makes the row useful after a plugin update).
+  start (that is what makes the row useful after an update).
 * A requested reset stores a reset/wakeup reason (`WAKEUP_REASON_ECU_RESET`), not a fault. The error-reset
   variants are separate commands (`ecuerror`, `syserror`); `OnOffDSICommander info` reports a reset counter
   (`ErrResetCnt`) whose exact accounting was not verified. This is the same reset ISTA sends as UDS
@@ -67,16 +63,10 @@ application in order, flush persistency (settings), then reset the SoC through t
 | `/bin/v850commander ecureset` | **no** | HU | raw V850 telegram; only for a hung unit |
 | hold the power knob ~30 s | no | HU | last resort when the HMI is hung |
 
-## Conditions the row enforces
+## Before it restarts
 
-1. Two presses within 10 s (`nbt::idrivereboot::decide`, host-tested in `tests/test_idrive_reboot.cpp`).
-2. Refused with the car in R or a driving gear (CDS `driving.gear`); P, N and "not reported yet" are allowed.
-3. Refused while `SwdlMaster`/`SwdlSlave` runs (`/proc/<pid>/exefile`), i.e. during a software update.
-4. nbt-aad is stopped first through the Force Stop path, then `sync()`, then the tool is spawned with a clean
-   environment (the HMI's `LD_PRELOAD` breaks non-graphics tools).
-5. The bootloop guard file is deleted, so an intentional reboot does not count as a loop.
-6. Every step is logged (`reboot iDrive: …`); a tool that exits without resetting the unit has its output copied
-   into the app log and the row shows "Failed - see log".
-
-Known limits: the reset path was read out of the 07-75/Jacinto-identical binaries, not observed on a car here;
-the reboot takes tens of seconds (the ECU re-runs its bootloader, persistency and every application), not measured.
+1. Two presses within 10 s (`rhmiapp_id4/idrive_reboot.hpp`, tested in `tests/test_idrive_reboot.cpp`).
+2. Not with the car in R or a driving gear. P, N and "not reported yet" are allowed.
+3. Not while a software update runs (`SwdlMaster` / `SwdlSlave`).
+4. Android Auto and CarPlay are stopped first. If that fails, or the car's own hotspot settings are not back, there is no restart.
+5. A restart that was asked for does not count for the restart guard.

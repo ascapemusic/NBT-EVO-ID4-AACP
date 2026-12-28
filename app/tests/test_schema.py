@@ -19,16 +19,9 @@ PROTO_DIR = "proto"
 # Each one is a separate run of dump_messages, for settings that change the manifest's shape.
 SETTINGS = [
     ("default", {}),
-    ("bluetooth channel", {"NBT_BT_ADDR": "AA:BB:CC:DD:EE:FF", "NBT_SDR_DROP": "none"}),
-    ("nothing dropped", {"NBT_SDR_DROP": "none"}),
-    ("system audio sink", {"NBT_SYSTEM_SINK": "1"}),
-    ("bluetooth audio", {"NBT_AUDIO_BT": "1"}),
-    ("reference identity", {"NBT_SDR_IDENTITY": "1"}),
-    ("negative insets", {"NBT_VID_INSETS": "-1,-2,-3,-4"}),
-    ("BMW, wide screen", {"NBT_VEHICLE": "bmw", "NBT_SCREEN": "1440x540"}),
-    ("rail status hidden", {"NBT_RAIL_HIDE": "all"}),
-    ("480p at 60 fps", {"NBT_VID_RES": "1", "NBT_VID_FPS": "60"}),
-    ("1080p at 30 fps", {"NBT_VID_RES": "3", "NBT_VID_FPS": "30"}),
+    ("bluetooth channel", {"NBT_BT_ADDR": "AA:BB:CC:DD:EE:FF"}),
+    ("MINI, driver on the right", {"NBT_VEHICLE": "mini", "NBT_DRIVER_SIDE": "right"}),
+    ("small picture", {"NBT_VID_DPI": "110"}),
 ]
 MANIFEST = "nbt.manifest.ServiceDiscoveryResponse"
 WIRE_VARINT, WIRE_LENGTH = 0, 2
@@ -92,7 +85,6 @@ def check(proto_file, type_name, raw):
 def main():
     dump = sys.argv[1]
     base = {k: v for k, v in os.environ.items() if not k.startswith("NBT_")}
-    base["NBT_CARPLAY_INI"] = "/nonexistent/carplay.ini"
 
     checked, failed = {}, 0
     used = set()

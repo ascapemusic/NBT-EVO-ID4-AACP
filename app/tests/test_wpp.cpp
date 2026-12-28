@@ -27,7 +27,7 @@ static void* phone(void*) {
     read(g_fd, h, 4); len = (h[0] << 8) | h[1]; id = (h[2] << 8) | h[3];
     read(g_fd, b, len);
     assert(id == 3);
-    assert(b[0] == 0x0a && memcmp(b + 2, "Toyota51807 CarPlay", 19) == 0);
+    assert(b[0] == 0x0a && memcmp(b + 2, "BMW51807 CarPlay", 16) == 0);
     uint64_t sec = 0, apt = 0;
     assert(wpp::findVarintField(b, len, 4, sec) && sec == 8);
     assert(wpp::findVarintField(b, len, 5, apt) && apt == 1);
@@ -39,10 +39,10 @@ static void* phone(void*) {
 int main() {
     // cfg parser
     FILE* c = fopen("t_iap2_wifi.cfg", "w");
-    fputs("[accessory]\nname=x\n[WiFi]\nenable=yes\n;BSSID=48a9d2ba070b\nSSID=Toyota51807 CarPlay\nPassphrase=testpass123\nSecurityType=WPA2\nChannel=1\n[other]\nSSID=no\n", c);
+    fputs("[accessory]\nname=x\n[WiFi]\nenable=yes\n;BSSID=48a9d2ba070b\nSSID=BMW51807 CarPlay\nPassphrase=testpass123\nSecurityType=WPA2\nChannel=1\n[other]\nSSID=no\n", c);
     fclose(c);
-    ApInfo ap; assert(loadCarPlayApConfig("t_iap2_wifi.cfg", ap));
-    assert(ap.ssid == "Toyota51807 CarPlay" && ap.key == "testpass123" && ap.security == 8);
+    ApInfo ap; assert(loadHotspotConfig("t_iap2_wifi.cfg", ap));
+    assert(ap.ssid == "BMW51807 CarPlay" && ap.key == "testpass123" && ap.security == 8);
     ap.ip = "172.16.224.1"; ap.bssid = "48:A9:D2:BA:07:0B"; g_ap = ap;
     // wire sanity vs. documented example: field 3 bssid must use tag 0x1a
     std::vector<uint8_t> r = wpp::buildInfoResponse(ap);

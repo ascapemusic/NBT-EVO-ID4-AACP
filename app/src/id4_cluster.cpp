@@ -58,7 +58,7 @@
 #include "id4_cluster.hpp"
 #include "cluster/cluster_arrows.hpp"
 #include "cluster/sign_fade.hpp"
-#include "usb_log.hpp"
+#include "ram_log.hpp"
 #include <errno.h>
 #include <ctype.h>
 #include <math.h>

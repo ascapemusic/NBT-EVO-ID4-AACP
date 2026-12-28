@@ -86,7 +86,7 @@ void bt_audio_media(void);   /* cp_audio.c: a CarPlay media stream opened: nbt_b
  * 1.5 s: nbt_btaudio closes the Bluetooth audio at once (SIGUSR1), once per play */
 void bt_audio_poll(long long now_ms, int playing, int media_on);
 
-/* ---- options (nbt_carplay.c) ---- */
+/* ---- options (nbt_carplay_id4.c) ---- */
 
 enum { STOP_NONE, STOP_USB, STOP_IAP2, STOP_NET, STOP_AIRPLAY, STOP_VIDEO };
 /* --calls: how call audio is offered (0 = in full, as in 1.2) */

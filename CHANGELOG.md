@@ -2,8 +2,15 @@
 
 | Version | State |
 |---|---|
+| 1.6 pre-release | A test build. Tested on a PC, not in a car yet |
 | 1.5 beta | Tested on a PC, not in a car yet |
 | 1.0 to 1.4 beta | Tested in a car |
+
+## 1.6 pre-release
+
+The same functions as 1.5 beta. A test build, to see that everything still works in a car.
+
+- The Android Auto program is smaller and does the same as before
 
 ## 1.5 beta
 

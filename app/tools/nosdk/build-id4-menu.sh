@@ -16,7 +16,7 @@ cd "$root"
 export QNX_HOST="$Q/host/win32/x86" QNX_TARGET="$Q/target/qnx6"
 bin="$QNX_HOST/usr/bin/ntoarmv7"
 cpu="-march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp"
-python "$root/tools/dce_bench/libc_stub.py" "$CARLIBS/libc.so.3" > "$out/obj/libc_stub.s"
+python tools/nosdk/libc_stub.py "$CARLIBS/libc.so.3" > "$out/obj/libc_stub.s"
 "$bin-as.exe" -EL $cpu -meabi=5 -o "$out/obj/libc_stub.o" "$out/obj/libc_stub.s"
 "$bin-ld.exe" -EL -shared -soname libc.so.3 -o "$out/obj/libc.so.3" "$out/obj/libc_stub.o"
 for n in NbtAad4 NbtCarPlay4; do

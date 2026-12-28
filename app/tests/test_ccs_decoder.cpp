@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
         assert(c.feed(0xE5, 1, 0xC20, 0xC, media, 7, ev, 8) == 1 && ev[0].keycode == 85);
         printf("test_ccs_decoder CCS (C10/C20) OK\n");
     }
-    {   // G30 NBT EVO ID6 capture 2026-10-26 (v1.8.2 knob.log, issue #3): every C10 arrives twice, [2] counts up.
+    {   // capture: every C10 arrives twice, [2] counts up.
         nbt::car::CcsDecoder g;
         nbt::car::CcsEvent ev[8];
         const uint8_t m[3][7] = { { 0x01, 0x1d, 0x21, 0x80, 0x00, 0x1e, 0 }, { 0x01, 0x1d, 0x22, 0x80, 0x01, 0x1e, 0 },
@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
                 for (int j = 0; j < n; ++j) { assert(ev[j].kind == 2); cw += ev[j].delta; ++events; }
             }
         assert(cw == 2 && events == 2);                                       // baseline, then two clockwise detents
-        printf("test_ccs_decoder CCS G30 capture OK\n");
+        printf("test_ccs_decoder CCS capture OK\n");
     }
     // reset: the messages stopped. Held keys get a release with cancel set, and the rotary re-bases.
     {

@@ -22,7 +22,7 @@ If something is broken, use the form **Bug report**.
 | Other iDrive 4 software versions | Three are tested (see the [README](README.md#is-it-for-my-car)). The key hold, which keeps the controller out of iDrive's menu, knows one HMI version. Another one needs its own addresses in `app/rhmiapp_id4/idrive_key_hold.hpp` |
 | 6WB instrument cluster | Nobody has reported from one yet |
 | Day / night, Automatic | The values of the car's lights are not known. They are in the menu entry's log |
-| What is new in 1.5 beta | Only tested on a PC |
+| 1.5 beta and 1.6 pre-release | Only tested on a PC |
 | Sound over CarPlay by cable | Goes over Bluetooth so far |
 | Menu in other languages | It is English everywhere (`app/rhmiapp_id4/make_db.py`) |
 
@@ -41,8 +41,7 @@ If something is broken, use the form **Bug report**.
 - Write like the code around it. The compiler is old: C++ is `gnu++0x`, C is C99.
 - Shell scripts that run on the car are plain `sh` with LF line ends. Many usual commands are missing there.
 - Comments and texts in plain English. Say why, not only what.
-- Changes that also help iDrive 6 are best sent to [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) as well. The folders `app/rhmiapp` and `app/plugin` are its code.
-  They are here only so that its fixes can be taken over.
+- This project is for iDrive 4 only. Code for other iDrive versions belongs in [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto).
 
 ## Rules for work on a car
 

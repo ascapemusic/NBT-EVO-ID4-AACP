@@ -23,9 +23,6 @@ static pthread_mutex_t g_connectMutex = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool g_sessionActive;
 static volatile sig_atomic_t g_mainWake, g_hideReq;
 static double g_sessionStartS;
-static int g_audioUp;
-static struct Backend { void onSessionStarted() { ++g_audioUp; } void onSessionEnded() { --g_audioUp; } } g_back, *g_audioBackend = &g_back;
-static void resetMedia(const char*) {}
 #include "carplay_main_part.inc"
 
 static void hex(const char* what, const std::string& d) {
@@ -44,7 +41,7 @@ int main(int, char** argv) {
     for (int i = 0; i < 6; ++i) g_pixels[i] = (uint8_t*)malloc(4096 * 1224);
     setvbuf(stdout, NULL, _IOLBF, 0);
     nbt::VideoManager v;
-    assert(v.init(1280, 480, 30) && v.ownDecoder());
+    assert(v.init(1280, 480));
     // an Android Auto phone was there before: its decoder is still open
     assert(v.prepareForSession() && g_windows == 1);
     g_video = &v;
@@ -73,16 +70,16 @@ int main(int, char** argv) {
         if (act != was) {
             was = act;
             if (act) {
-                assert(g_owner.get() == nbt::kTransportCarplay && g_sessionActive && g_audioUp == 1 && g_codecs == 1);
+                assert(g_owner.get() == nbt::kTransportCarplay && g_sessionActive && g_codecs == 1);
                 assert(!nbt::mayStart(g_owner.get(), nbt::kTransportTcp));
                 printf("up 1\n");
             } else {
-                assert(!g_sessionActive && g_audioUp == 0);
+                assert(!g_sessionActive);
                 printf("down\n");
             }
         }
         v.setVisible(act);
-        v.serviceAaSurface();
+        v.service();
         g_carplay.shown(act);
         if (g_hideReq) { g_hideReq = 0; printf("leave\n"); }
         usleep(5000);

@@ -4,9 +4,9 @@
 #define CAR_VOLUME_LEVEL_HPP
 
 // The car's master volume: MOST FBlock 0x20 (AudioMaster) inst 00, fkt 0x0C08, Status, 5 bytes 01 00 LEVEL TYPE MAX
-// (MAX = 0x64 = 100 on a J29); MIN is the lowest level of the volume being set (0 radio, 25 navigation and the
-// browser source), so it does not say which volume that is. Car-verified 2026-11-03 with
-// tools/volcap.cpp: one message ~6 ms after each press of the steering-wheel volume key (FBlock 0x15 inst 02 fkt 0x0401,
+// (MAX = 0x64 = 100); MIN is the lowest level of the volume being set (0 radio, 25 navigation and the
+// browser source), so it does not say which volume that is. Car-verified:
+// one message ~6 ms after each press of the steering-wheel volume key (FBlock 0x15 inst 02 fkt 0x0401,
 // which is not needed: the level is what the amplifier actually applied, so an overlay following it cannot drift from
 // what the driver hears). Up presses walked 8,9,11,12,13,15; down presses 13,12,11,9,8,7. The level repeats within a
 // few ms, so the same (level, max, min) inside kDupMs is dropped. Copies only: the HMI still gets the message and

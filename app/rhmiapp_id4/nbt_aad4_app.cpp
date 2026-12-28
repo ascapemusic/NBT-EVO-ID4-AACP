@@ -6,7 +6,7 @@
 // <Plugins>/<Name>/<Name>.manifest when iDrive starts, as it loads BMW's SecurityMenu; the manifest names this library,
 // the menu description (NbtAad4.xml) and the text and image files. iDrive itself creates the row from the XML. Its page's
 // Open row sends "show" to nbt-aad's control port (UDP 127.0.0.1:52790, NBT_CTL_PORT in nbt-aad), which brings Android Auto to
-// the front, as the iDrive 6 app does (rhmiapp/nbt_aad_app.cpp).
+// the front.
 //
 // The page (hmiState 10, NbtAad4.xml): the app's one top page; the row opens it by itself (hmiAction 5), as in BMW's
 // TerminalUIApp. Each of BMW's iDrive 4 apps has exactly one top page; a second one of ours was never shown, neither by
@@ -19,7 +19,7 @@
 // "Directions in cluster: Off / Automatic / 6WA / 6WB": which instrument cluster the car has (cluster.type, id4_cluster.cpp).
 // "Reboot head unit": the first press only asks for a second within 10 s; refused while a gear is engaged (CDS
 // driving.gear: R or a driving gear) or a software update runs. Then aa.sh reboot: Android Auto stopped, the car's
-// hotspot settings back, and the unit's own OnOffDSICommander ecureset (rhmiapp/idrive_reboot.hpp, as on iDrive 6).
+// hotspot settings back, and the unit's own OnOffDSICommander ecureset (idrive_reboot.hpp).
 //
 // Screen hold: the controller always reaches iDrive too. While Android Auto is on screen (overlay field of nbt-aad's
 // /dev/shmem/nbt-aad-state, read every 200 ms on iDrive's plug-in thread), iDrive is parked on the app's page
@@ -43,17 +43,16 @@
 // <NbtAad4's dir>/no-key-hold: without it. <NbtAad4's dir>/keyhold-crashed: iDrive went down twice within 20 s of putting it in;
 // off until that file is deleted.
 //
-// Park assist (as the iDrive 6 app): iDrive's car data property sensors.PDCStatus (also in iDrive 4's HmiMain3D) is
+// Park assist: iDrive's car data property sensors.PDCStatus is
 // watched with cdsAddPropertyChangedEventHandler; each change goes to nbt-aad as "pdc <n>" and into
 // /dev/shmem/nbt-aad-pdc (read when nbt-aad starts). nbt-aad steps aside while it is 1 (the PDC button or reverse) and
 // comes back when it ends; before this, only reverse moved Android Auto on iDrive 4 (car 2026-12-15).
 //
-// The app framework of iDrive 4 (libAppFramework.A.so of 2015) is not the one of iDrive 6, so the iDrive 6 app does not
-// fit. Read from the unit's own libraries (2026-12-15):
+// The app framework of iDrive 4 is libAppFramework.A.so of 2015. Read from the unit's own libraries (2026-12-15):
 //   pluginAppInfo (libSecurityMenu.so, 20 bytes) = { u16 1, u16 0, name, vendor, create, destroy }
 //   create(IDispatcher&, const char* name, const Bundle& params, const Bundle& config) -> IPluginApp*
 //   bmw::PluginApp(IDispatcher&, BasicString<char>, const Bundle&, const Bundle&)   (no version arguments)
-//   bmw::PluginApp's primary vtable: 28 slots; onError 19, onInit 20, onFinalize 21 (iDrive 6: 34; 21, 22, 23)
+//   bmw::PluginApp's primary vtable: 28 slots; onError 19, onInit 20, onFinalize 21
 //   its constructor writes up to +0x130; BasicString<char> is one pointer; Delegate = { object, stub(object, parcel) }
 // The app is a bmw::PluginApp built by the framework's own constructor, given a copy of its vtable with onInit, onError
 // and onFinalize replaced (what a subclass would do; there are no BMW headers). Before that, the three slots are
@@ -88,7 +87,7 @@
 #include <arpa/inet.h>
 #include <new>
 
-#include "../rhmiapp/idrive_reboot.hpp"   // the reboot row's two presses and guards, as on iDrive 6
+#include "idrive_reboot.hpp"             // the reboot row's two presses and guards
 #include "idrive_key_hold.hpp"           // the controller kept from iDrive's menu under a phone's picture
 
 #ifndef NBT_AAD4_HOST_TEST   // the host test brings a stand-in framework of its own

@@ -676,7 +676,7 @@ static struct bp* info_plist(void)
         latency(list, 100, 0);
         latency(list, 100, "default");
         latency(list, 100, "media");
-        /* without telephony iOS offers no CarPlay audio at all (nbt_carplay.c, --no-telephony); --calls
+        /* without telephony iOS offers no CarPlay audio at all (--no-telephony); --calls
          * format-only / latency-only (test 2026-12-09) announce only half of it */
         if (g_opt.telephony && g_opt.calls != CALLS_FORMAT_ONLY)
             latency(list, 100, "telephony");

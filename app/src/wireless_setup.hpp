@@ -49,27 +49,9 @@ std::vector<uint8_t> buildInfoResponse(const ApInfo& ap);
 
 } // namespace wpp
 
-// Reads the [WiFi] section (SSID=, Passphrase=, BSSID=, Channel=) of the CarPlay
-// iAP2 config (e.g. /fs/sda1/opt/conn/carplay/iap2_Wifi.cfg). Lines starting
-// with ';' or '#' are ignored. Returns true if ssid and passphrase were found.
-bool loadCarPlayApConfig(const char* path, ApInfo& out, bool quiet = false);
-
-// One SSID/passphrase pair the phone may be told, and the file it came from.
-struct ApCandidate {
-    ApInfo ap;
-    std::string path;
-};
-
-// The car keeps the AP SSID/passphrase in two iAP2 configs. Connectivity keeps iap2.cfg in sync with the live AP
-// on every AP config update but leaves the SSID/passphrase in iap2_Wifi.cfg alone unless name/channel/version
-// change, so iap2_Wifi.cfg can hold a stale password (BMW tester 2026-10-28). Reads the files in `paths` order
-// (kApCfgPaths: iap2.cfg first) and returns the distinct SSID/passphrase pairs, the SSID of the first readable
-// file paired with every passphrase found. Never logs a passphrase.
-std::vector<ApCandidate> collectApCandidates(const char* const* paths, size_t nPaths);
-
-// Default search order: iap2.cfg (always in sync), then iap2_Wifi.cfg as a fallback.
-extern const char* const kApCfgPaths[];
-extern const size_t kApCfgPathCount;
+// Reads the [WiFi] section (SSID=, Passphrase=, BSSID=, Channel=) of the file --id4-bt writes about the hotspot
+// (NBT_AP_CFG). Lines starting with ';' or '#' are ignored. Returns true if ssid and passphrase were found.
+bool loadHotspotConfig(const char* path, ApInfo& out, bool quiet = false);
 
 // Fills ip / bssid from `ifconfig <ifname>` output when still empty.
 // Env overrides: NBT_AP_IP, NBT_AP_BSSID.
@@ -95,10 +77,6 @@ bool lastLinkForeign();
 // True when the peer of the last link sent at least one well-formed Android Auto wireless frame (on a working
 // phone: WifiStartResponse 00 02 00 07 .. right after our WifiStartRequest).
 bool lastLinkSpokeWpp();
-// Listen this long on a fresh link before writing (0 = write at once). BMW/MINI default 300 ms: a MyBMW link that
-// already sent its BCL startup magic gets nothing written into it.
-void setSppPeekMs(int ms);
-
 } // namespace nbt
 
 #endif // WIRELESS_SETUP_HPP

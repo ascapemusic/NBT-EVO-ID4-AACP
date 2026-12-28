@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// aa_volume_bar.hpp: the iDrive 4 style volume bar. Checks the box, the fill length per level, the label and icon,
+// aa_volume_bar.hpp: the volume bar in iDrive's style. Checks the box, the fill length per level, the label and icon,
 // and that everything outside the box stays transparent. With an argument it also writes the 0/15/50/100 % bars as
 // one PPM for a look by eye.
 #include "aa_volume_bar.hpp"
@@ -19,7 +19,7 @@ static int fillEnd(const std::vector<uint32_t>& px, int y) {   // last column of
 
 int main(int argc, char** argv) {
     std::vector<uint32_t> px(1280 * 480);
-    PillCanvas cv;
+    BarCanvas cv;
     cv.px = &px[0];
     cv.w = 1280;
     cv.h = 480;

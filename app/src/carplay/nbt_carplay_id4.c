@@ -9,7 +9,6 @@
  *   nbt-aad                    decoder, screen, controller
  * By cable (--usb): cp_wired.c; no hotspot and no Bluetooth link needed. The car's name and Bluetooth address are kept in
  * the state folder by the wireless run, so that the iPhone meets the same car.
- * nbt_carplay.c is the original NBT's program and not built here.
  *
  * usage: nbt-carplay --cfg FILE --state DIR [--dev /dev/nbtcp0] [--if uap0] [--port N] [--link-port 30569] [--nav FILE]
  *                    [--fps N] [--sound] [--dump FILE] [--name TEXT]

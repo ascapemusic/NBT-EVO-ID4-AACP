@@ -145,33 +145,16 @@ set_env() {
     usb)  NBT_USB=1 ;;
     wlan) NBT_USB=0 ;;
     bt)   NBT_USB=0; NBT_WIRELESS=1
-          NBT_ID4_BT=1; NBT_BTSPP_DEV=/dev/nbtaa0; NBT_AP_CFG=$APCFG; NBT_SPP_REREG_S=0
-          NBT_ALT_WIFI=CARPLAY      # = the hotspot on uap0
-          NBT_AP_IF=uap0; NBT_AP_IP=172.16.222.1
+          NBT_BTSPP_DEV=/dev/nbtaa0; NBT_AP_CFG=$APCFG; NBT_SPP_REREG_S=0
+          NBT_AP_IF=uap0; NBT_AP_IP=172.16.222.1       # the hotspot
           NBT_AA_PORT=8100          # the car's firewall lets the hotspot in on this one, and nothing else uses it
-          export NBT_ID4_BT NBT_BTSPP_DEV NBT_AP_CFG NBT_SPP_REREG_S NBT_ALT_WIFI NBT_AP_IF NBT_AP_IP NBT_AA_PORT ;;
+          export NBT_BTSPP_DEV NBT_AP_CFG NBT_SPP_REREG_S NBT_AP_IF NBT_AP_IP NBT_AA_PORT ;;
     esac
-    NBT_VIDEO_DCE=1                 # the iDrive 4 decoder path
-    NBT_SCREEN=1280x480
     NBT_VEHICLE=bmw
-    NBT_KEEP_PF=1                   # never touch the car's firewall
-    NBT_AUDIO_MODE=bt               # sound stays on the phone's Bluetooth link
-    NBT_BT_PLAY=0; NBT_BT_REFOCUS=0; NBT_SPEECH=0; NBT_SPEECH_BT=0
-    NBT_MIC=0; NBT_VOICE_SCENARIO=0; NBT_LCI_MEDIA=0
-    NBT_KOMBI_NAV=0; NBT_KOMBI_LIST=0; NBT_KOMBI_TRACKS=0       # nothing sent to the instrument cluster
-    NBT_GESTURE_SNIFF=0; NBT_VOL_OSD=1; NBT_FAVOURITE_PREVIEW=0; NBT_RADIO_TILE=0; NBT_TOUCH_FWD=0
-    NBT_CAR_GPS=0; NBT_CAR_SPEED=0; NBT_CAR_GEAR=0; NBT_CAR_PARKING_BRAKE=0   # not passed to the phone; the
-                                    # reverse gear rule for the camera stays on
-    NBT_KNOB=1                      # the controller drives Android Auto while it is on screen
-    NBT_MENU_IDRIVE=1               # MENU leaves Android Auto (no iDrive app here to keep iDrive on a blank page)
-    NBT_KEYS_IDRIVE=1               # so do OPTIONS / COM / MEDIA / NAV / MAP: iDrive opens what they say,
-                                    # unless the menu's keys row gives MEDIA, TEL and NAV to the phone (as it does at first)
+    NBT_VOL_OSD=1                   # the volume bar
     NBT_KEY_MAP=65540               # the button our decoder calls MAP is TEL on these controllers: the phone app
     DSI_IP_ADDRESS=160.48.199.254   # what iDrive's own programs on hu-omap have
-    export NBT_USB NBT_VIDEO_DCE NBT_SCREEN NBT_VEHICLE NBT_KEEP_PF NBT_WIRELESS NBT_AUDIO_MODE NBT_BT_PLAY \
-        NBT_BT_REFOCUS NBT_SPEECH NBT_SPEECH_BT NBT_MIC NBT_VOICE_SCENARIO NBT_LCI_MEDIA NBT_KOMBI_NAV NBT_KOMBI_LIST \
-        NBT_KOMBI_TRACKS NBT_GESTURE_SNIFF NBT_VOL_OSD NBT_FAVOURITE_PREVIEW NBT_RADIO_TILE NBT_TOUCH_FWD NBT_CAR_GPS \
-        NBT_CAR_SPEED NBT_CAR_GEAR NBT_CAR_PARKING_BRAKE NBT_KNOB NBT_MENU_IDRIVE NBT_KEYS_IDRIVE NBT_KEY_MAP DSI_IP_ADDRESS
+    export NBT_USB NBT_WIRELESS NBT_VEHICLE NBT_VOL_OSD NBT_KEY_MAP DSI_IP_ADDRESS
     # The menu's Settings page, one choice for both phones (picture.size: Android Auto only). The file settings goes over it.
     NBT_DRIVER_SIDE=left
     [ -f $HERE/driver.right ] && NBT_DRIVER_SIDE=right
@@ -180,13 +163,13 @@ set_env() {
     smallest) NBT_VID_DPI=110; export NBT_VID_DPI ;;
     medium) NBT_VID_DPI=130; export NBT_VID_DPI ;;
     small) NBT_VID_DPI=120; export NBT_VID_DPI ;;        # 140 is what fits best (sdr_builder.cpp); higher = everything bigger
-    large) NBT_VID_DPI=150; export NBT_VID_DPI ;;        # at 160 the microphone slid under an app icon (readme.md)
+    large) NBT_VID_DPI=150; export NBT_VID_DPI ;;        # at 160 the microphone slid under an app icon
     esac
     export NBT_DRIVER_SIDE
     [ -f $HERE/settings ] && [ "$BIN" != $D/nbt-aad-id4 ] && set -- `grep '^NBT_[A-Z0-9_]*=[^ ]*$' $HERE/settings` "$@"
     for a in "$@"; do
         case "$a" in
-        NBT_KEEP_PF=*|NBT_WIRELESS=*) echo "refused: $a"; rm -f $AAON; exit 2 ;;
+        NBT_WIRELESS=*) echo "refused: $a"; rm -f $AAON; exit 2 ;;
         NBT_*=*) export "$a" ;;
         *) echo "not a setting: $a"; rm -f $AAON; exit 2 ;;
         esac

@@ -3,7 +3,7 @@
 #include "nbt_env.hpp"
 #include "tcp_server.hpp"
 #include "phone_scan.hpp"
-#include "alt_wifi.hpp"   // which Wi-Fi the phone is offered (NBT_ALT_WIFI): listener + accept filter
+#include "hotspot.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,11 +22,8 @@ namespace nbt {
 // Low-latency + dead-peer detection for AA sockets. Small frames (media ACKs, input)
 // must not wait for Nagle/delayed-ACK; a vanished wireless phone must eventually
 // produce an error instead of an eternal recv().
-// Close-on-exec: nbt-aad starts long-lived children (sloginfo -w for the iDrive-route watch, popen/system helpers).
-// A child that inherits the listener keeps 172.16.224.1:5277 bound after we close it, so re-creating the listener
-// fails (EADDRINUSE), we fall back to every interface, and the phone's connects land on the orphaned socket in the
-// child, which never accepts them (car log #341, v1.9.119: "could not bind ... Address already in use", 0 accepted,
-// fixed only by restarting nbt-aad).
+// Close-on-exec: a child that inherits the listener keeps the port bound after we close it. Making the listener again would
+// fail, and the phone's connections would land on the orphaned socket in the child.
 static void noInherit(int fd) {
     int f = fcntl(fd, F_GETFD);
     if (f >= 0) fcntl(fd, F_SETFD, f | FD_CLOEXEC);
@@ -52,7 +49,8 @@ static void tuneSocket(int fd) {
 }
 
 TcpServer::TcpServer(uint16_t port)
-    : port_(port),
+    : hotspotNet_(0),
+      port_(port),
       server_fd_(-1),
       accept_thread_(0),
       connector_thread_(0),
@@ -64,8 +62,7 @@ TcpServer::TcpServer(uint16_t port)
       rebind_why_(NULL),
       sel_errs_(0),
       last_err_(0),
-      accepts_(0),
-      aaNetCount_(0) {
+      accepts_(0) {
 }
 
 TcpServer::~TcpServer() {
@@ -123,22 +120,11 @@ int TcpServer::tryConnect(const char* ip, uint16_t port, int timeout_ms) {
     return sock;
 }
 
-// The /24 of each Android Auto interface (uap0, wfd0) as far as it can be read now. Used by the accept filter when
-// the listener is bound to every interface, so a client on the head unit's other networks is still refused.
-void TcpServer::refreshAaNets() {
-    aaNetCount_ = 0;
-    const char* ifs[2] = { "uap0", "wfd0" };
-    for (int i = 0; i < 2; ++i) {
-        std::string ip;
-        if (!nbt::interfaceIpv4(ifs[i], ip)) continue;
-        struct in_addr a;
-        if (!inet_aton(ip.c_str(), &a)) continue;
-        unsigned net = ntohl(a.s_addr) & 0xffffff00u;
-        bool dup = false;
-        for (int x = 0; x < aaNetCount_; ++x) if (aaNets_[x] == net) dup = true;
-        if (!dup && aaNetCount_ < (int)(sizeof(aaNets_) / sizeof(aaNets_[0]))) aaNets_[aaNetCount_++] = net;
-    }
-    printf("[TcpServer] Android Auto networks for the accept filter: %d read\n", aaNetCount_);
+void TcpServer::readHotspotNet() {
+    std::string ip;
+    struct in_addr a;
+    hotspotNet_ = interfaceIpv4(hotspotIf(), ip) && inet_aton(ip.c_str(), &a) ? ntohl(a.s_addr) & 0xffffff00u : 0;
+    if (!hotspotNet_) printf("[TcpServer] the hotspot (%s) has no address yet\n", hotspotIf());
 }
 
 int TcpServer::openListener() {
@@ -157,38 +143,26 @@ int TcpServer::openListener() {
     address.sin_family = AF_INET;
     address.sin_port   = htons(port_);
     bool bound = false;
-    // Prefer the CarPlay AP address so a client on another interface cannot open a session.
-    // The AP is often not up yet at start, so fall back to every interface and filter accepts.
+    // The hotspot's address, so that a client on another interface cannot open a session. The hotspot may not be up yet:
+    // then every interface, and accepts are filtered.
     if (nbt::wirelessEnabled()) {
-        // The address has to be the one the phone was told about: NBT_ALT_WIFI=DIRECT offers 172.16.222.1
-        // (wfd0), CARPLAY 172.16.224.1 (uap0). Binding the CarPlay address in DIRECT mode let the phone join
-        // the group and connect to nothing (car log 2026-11-03).
-        refreshAaNets();
-        const char* ip = nbt::wirelessListenIp();
-        if (!ip) {
-            printf("[TcpServer] listening on every interface (NBT_ALT_WIFI=%s: both subnets), accepts filtered to "
-                   "the Android Auto networks\n", nbt::altWifiName(nbt::altWifiMode()));
-        } else if (inet_aton(ip, &address.sin_addr) &&
-                   bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
-            printf("[TcpServer] listening on %s:%u (NBT_ALT_WIFI=%s)\n", ip, (unsigned)port_,
-                   nbt::altWifiName(nbt::altWifiMode()));
+        readHotspotNet();
+        const char* ip = nbt::hotspotIp();
+        if (inet_aton(ip, &address.sin_addr) && bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
+            printf("[TcpServer] listening on %s:%u\n", ip, (unsigned)port_);
             bound = true;
         } else {
-            // The configured address is only a default: a car may number its interface differently (or the
-            // interface may not be up yet). Ask the interface itself before giving up on a specific address.
-            int saved = errno;
+            // Ask the interface itself before giving up on one address.
+            const int saved = errno;
             std::string ifip;
-            const char* wif = nbt::altWifiMode() == nbt::ALT_WIFI_DIRECT
-                                  ? (getenv("NBT_WFD_IF") && *getenv("NBT_WFD_IF") ? getenv("NBT_WFD_IF") : "wfd0")
-                                  : (getenv("NBT_AP_IF") && *getenv("NBT_AP_IF") ? getenv("NBT_AP_IF") : "uap0");
-            if (nbt::interfaceIpv4(wif, ifip) && inet_aton(ifip.c_str(), &address.sin_addr) &&
+            if (nbt::interfaceIpv4(nbt::hotspotIf(), ifip) && inet_aton(ifip.c_str(), &address.sin_addr) &&
                 bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
-                printf("[TcpServer] listening on %s:%u (NBT_ALT_WIFI=%s; %s, not the configured %s)\n",
-                       ifip.c_str(), (unsigned)port_, nbt::altWifiName(nbt::altWifiMode()), wif, ip);
+                printf("[TcpServer] listening on %s:%u (%s; not the configured %s)\n", ifip.c_str(), (unsigned)port_,
+                       nbt::hotspotIf(), ip);
                 bound = true;
             } else {
-                printf("[TcpServer] could not bind %s:%u (%s) nor %s; listening on all interfaces\n", ip,
-                       (unsigned)port_, strerror(saved), wif);
+                printf("[TcpServer] could not bind %s:%u (%s) nor %s; listening on all interfaces\n", ip, (unsigned)port_,
+                       strerror(saved), nbt::hotspotIf());
                 memset(&address, 0, sizeof(address));
                 address.sin_family = AF_INET;
                 address.sin_port = htons(port_);
@@ -242,7 +216,6 @@ bool TcpServer::start() {
     pthread_create(&connector_thread_, NULL, &TcpServer::connectorThreadStub, this);
 
     printf("[TcpServer] Bi-directional Android Auto engine active on port %u (Listener + Auto-Connector)\n", port_);
-    printf("[TcpServer] Notice: If phone does not connect, verify firewall is disabled via 'pfctl -d'.\n");
     return true;
 }
 
@@ -258,11 +231,6 @@ void TcpServer::stop() {
     if (server_fd_ >= 0) {
         close(server_fd_);
         server_fd_ = -1;
-    }
-
-    if (accept_thread_) {
-        pthread_join(accept_thread_, NULL);
-        accept_thread_ = 0;
     }
 
     if (connector_thread_) {
@@ -346,7 +314,7 @@ void TcpServer::acceptLoop() {
         printf("[TcpServer] Incoming Android Auto connection from %s:%u (fd: %d)!\n",
                client_ip, ntohs(client_addr.sin_port), client_fd);
 
-        // iDrive 4 (aa.sh): Android Auto is switched off while the program goes on for CarPlay. The phone still knows the
+        // aa.sh: Android Auto is switched off while the program goes on for CarPlay. The phone still knows the
         // hotspot and the port, so it would come straight back.
         const char* sw = getenv("NBT_AA_SWITCH");
         if (sw && *sw && access(sw, F_OK) != 0) {
@@ -360,8 +328,7 @@ void TcpServer::acceptLoop() {
             continue;
         }
         if (nbt::wirelessEnabled()) {
-            // Which address did this connection arrive on? The phone has to be inside that network; that holds
-            // whatever the car numbers wfd0/uap0, and still keeps Ethernet/USB/OBD clients out.
+            // Only a phone on the hotspot: Ethernet, USB and OBD clients are kept out.
             uint32_t hip = ntohl(client_addr.sin_addr.s_addr);
             uint32_t lip = 0;
             sockaddr_in local;
@@ -369,11 +336,10 @@ void TcpServer::acceptLoop() {
             memset(&local, 0, sizeof(local));
             if (getsockname(client_fd, reinterpret_cast<sockaddr*>(&local), &llen) == 0)
                 lip = ntohl(local.sin_addr.s_addr);
-            if (!nbt::wfdPeerInNets(hip, aaNets_, (size_t)aaNetCount_, lip)) {
+            if (!nbt::peerAllowed(hip, hotspotNet_, lip)) {
                 char lip_s[INET_ADDRSTRLEN] = "?";
                 inet_ntop(AF_INET, &local.sin_addr, lip_s, sizeof(lip_s));
-                printf("[TcpServer] refusing %s (not on %s: NBT_ALT_WIFI=%s)\n", client_ip, lip_s,
-                       nbt::altWifiName(nbt::altWifiMode()));
+                printf("[TcpServer] refusing %s (not on the hotspot; arrived on %s)\n", client_ip, lip_s);
                 close(client_fd);
                 continue;
             }
@@ -414,9 +380,9 @@ void TcpServer::connectorLoop() {
     const bool usb_only = nbt::usbEnabled();   // startSession() refuses a TCP connection then
     const bool scanner_disabled = nbt::wirelessEnabled() || usb_only;
     if (usb_only) {
-        printf("[TcpServer] Android Auto over USB is selected: not looking for a phone on Wi-Fi.\n");
+        printf("[TcpServer] by cable: not looking for a phone on Wi-Fi.\n");
     } else if (scanner_disabled) {
-        printf("[TcpServer] Wireless mode (default): outbound phone scanner disabled, accept-only.\n");
+        printf("[TcpServer] wireless: outbound phone scanner disabled, accept-only.\n");
     }
 
     std::string shown;   // the network last logged
@@ -426,10 +392,9 @@ void TcpServer::connectorLoop() {
             continue;
         }
 
-        // The hotspot's own network (NBT_AP_IF, default uap0), read every cycle: it may come up after us.
-        const char* ifn = getenv("NBT_AP_IF");
+        // The hotspot's own network, read every cycle: it may come up after us.
         std::string own, prefix;
-        if (nbt::interfaceIpv4(ifn && *ifn ? ifn : "uap0", own)) prefix = nbt::subnetPrefix24(own.c_str());
+        if (nbt::interfaceIpv4(nbt::hotspotIf(), own)) prefix = nbt::subnetPrefix24(own.c_str());
         if (prefix.empty()) { own.clear(); prefix = nbt::kPhoneScanDefaultPrefix; }
         if (prefix != shown) {
             printf("[TcpServer] looking for a phone with Android Auto's head unit server on %s0/24, port %u (%s)\n",

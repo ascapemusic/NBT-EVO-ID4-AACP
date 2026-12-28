@@ -3,7 +3,7 @@
 // GCF client for the head unit's own connection manager (ConnMngrService / NetworkingService), over /dev/scp_pss.
 //
 // The same frames and library calls as the factory /opt/conn/bin/sendcall, but the replies are returned whole
-// (sendcall only turns the integer `result` into its exit status). Car-proven with tools/aa_ap on the J29:
+// (sendcall only turns the integer `result` into its exit status). Car-proven:
 //   CTRL REGS <me> GCF_Version='1.0' INFO='' VERSION='' CONFIG={  };   CTRL REGA <me> ADDR=<me>;   CTRL REGF <me> ;
 //   CALL <me>:<seq> <Method> key='str' key=INT key={ list };
 //   reply: RESP <me>:<seq> <Method> <echoed params> ... result=N;

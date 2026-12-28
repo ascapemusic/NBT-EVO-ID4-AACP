@@ -19,7 +19,7 @@ files into one folder, for example `id4-local/unit-libs` (Git ignores `id4-local
 |---|---|
 | `libc.so.3`, `libsocket.so.3`, `libstdc++.so.6` | everything |
 | `libm.so.2`, `libusbdi.so.2` | `nbt-aad`, `nbt-carplay` |
-| `liba2i_client.so`, `libscreen.so.1`, `libssl.so.2`, `libcrypto.so.2` | `nbt-aad` |
+| `libscreen.so.1`, `libssl.so.2`, `libcrypto.so.2` | `nbt-aad` |
 | `libAppFramework.A.so`, `libCoreFramework.A.so` | menu entries |
 
 The programs run on the processor `hu-omap`. SSH ends on the other one, which sees the files under `/net/hu-omap`. The two framework
@@ -46,7 +46,7 @@ python app/tools/nosdk/prepare_carplay_deps.py PATH/mbedtls-3.6.7 PATH/monocyphe
 ```
 
 This copies the sources and makes two small changes to Mbed TLS (empty names and old time formats in certificates), and switches off
-its processor-specific code. The other libraries stay as they are. `nbt-carplay` in the 1.5 beta release was built from exactly these versions.
+its processor-specific code. The other libraries stay as they are. `nbt-carplay` in the releases 1.5 beta and 1.6 pre-release was built from exactly these versions.
 
 ## 4. Build
 

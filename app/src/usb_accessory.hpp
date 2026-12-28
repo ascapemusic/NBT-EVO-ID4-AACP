@@ -3,7 +3,7 @@
 #ifndef NBT_USB_ACCESSORY_HPP
 #define NBT_USB_ACCESSORY_HPP
 
-// Android Auto over USB (NBT_USB=1, experimental, not car-verified). Uses the head unit's own AOA drivers
+// Android Auto over USB (NBT_USB=1). Uses the head unit's own AOA drivers
 // (see usb_aoap.hpp): a watcher thread triggers aoap-switch on /dev/android<bus><dev> with the Android Auto
 // identity, then opens the /dev/oap<bus><dev> node the phone comes back on and bridges it to one end of a
 // socketpair. The other end goes to the ClientConnectedCallback (startSession() in main.cpp), so AASession runs
@@ -43,10 +43,6 @@ public:
     // this is true. Updated every scan (500 ms).
     bool phonePresent() const { return flag(phone_present_); }
 
-    // A phone on the cable that USB leaves alone because a wireless session owns the car (the owner callback says
-    // kTransportTcp): not switched, not opened. NBT_USB_OFFER shows its popup on this. Updated every scan (500 ms).
-    bool phoneWaiting() const { return flag(phone_waiting_); }
-
     // Any thread: a USB session ended without a frame from the phone being decrypted. stale: it sent frames we could
     // not decrypt, so it is still in an earlier session; else it stayed silent, which a phone that is still starting
     // Android Auto does too. The phone is reset (NBT_USB_DIRECT; through /dev/oap* it can only be tried again).
@@ -79,7 +75,6 @@ private:
     AccessoryNode* findNode(const std::string& name);
     bool usbWantsPhone(const std::vector<std::string>& androids, const std::vector<std::string>& accs,
                        bool accessory_waiting, double now);
-    bool phoneLeftAlone(const std::vector<std::string>& androids, const std::vector<std::string>& accs);
     void handleFailedSession();
     bool resetPhone(const std::string& key, const char* why);   // false: not reset (logged), carry on without it
 
@@ -92,11 +87,10 @@ private:
     OwnerCallback owner_;
     void* owner_data_;
 
-    pthread_mutex_t flag_mutex_;   // guards is_running_, phone_present_, phone_waiting_, session_failed_, session_stale_
+    pthread_mutex_t flag_mutex_;   // guards is_running_, phone_present_, session_failed_, session_stale_
     pthread_t watch_thread_;
     bool is_running_;
     bool phone_present_;
-    bool phone_waiting_;
     bool session_failed_;          // noteSessionFailed(): for the watch thread
     bool session_stale_;
 

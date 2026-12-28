@@ -63,9 +63,9 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 
 ## Picture
 
-- iDrive 4 has none of the `mm-renderer` parts that NBT-AAD uses on iDrive 6. The picture goes through the OMAP5's own decoder instead
+- iDrive 4 has no `mm-renderer`. The picture goes through the OMAP5's own decoder
   (`libdce.so.1`, `src/video/dce_player.cpp`), straight into the buffers of an NV12 window: no copy, no conversion.
-  1280x720 at 30 pictures a second takes about 6 ms per picture. `tools/dce_bench` measures it.
+  1280x720 at 30 pictures a second takes about 6 ms per picture.
 - The phone draws 1280x720 with everything that matters in the top 480 rows.
 - **The reversing camera needs the same video pipeline.** Decoder and window exist only while a phone may be on the screen. Reverse gear, parking
   view, a camera, or a lost connection to the car close them. If the decoder stops answering, the program ends itself so that the camera gets the pipeline.

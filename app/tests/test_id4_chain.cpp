@@ -186,7 +186,7 @@ int main() {
     fputs(nbt::id4ApCfgText("NBT-AA-2F7C", "x9#Kq;=7 pW$2&z\"").c_str(), f);
     fclose(f);
     nbt::ApInfo ap;
-    CHECK(nbt::loadCarPlayApConfig(cfg, ap, true));
+    CHECK(nbt::loadHotspotConfig(cfg, ap));
     unlink(cfg);
     CHECK(ap.ssid == "NBT-AA-2F7C" && ap.key == "x9#Kq;=7 pW$2&z\"" && ap.security == 8 && ap.apType == 1);
     nbt::fillApNetworkInfo("uap0", ap);

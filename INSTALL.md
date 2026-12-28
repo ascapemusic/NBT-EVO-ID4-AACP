@@ -21,7 +21,7 @@ Nothing of BMW's is changed. Everything goes into two new folders in iDrive's wr
 1. Download the installer from the **Releases** page. Compare its SHA-256 with the one on that page:
 
    ```powershell
-   Get-FileHash .\NBT-Evo-ID4-Installer-1.5-beta.exe
+   Get-FileHash .\NBT-Evo-ID4-Installer-1.6-pre-release.exe
    ```
 
 2. Start it. It is not signed, so Windows warns you: *More info*, then *Run anyway*.
@@ -40,7 +40,7 @@ An update works the same way. Your settings in the car are kept.
 
 For people who are at home on a command line. There are two sources for the files:
 
-- **The zip from the Releases page**, `NBT-Evo-ID4-1.5-beta-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
+- **The zip from the Releases page**, `NBT-Evo-ID4-1.6-pre-release-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
   in the zip.
 - **Your own build.** First [build the programs](BUILDING.md); they are then in `out`. The easiest way from there is to run the
   [installer from its source](installer/README.md). Without it, follow the steps below.

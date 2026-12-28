@@ -96,7 +96,7 @@ static std::string trim(const std::string& s) {
     return s.substr(a, b - a);
 }
 
-bool loadCarPlayApConfig(const char* path, ApInfo& out, bool quiet) {
+bool loadHotspotConfig(const char* path, ApInfo& out, bool quiet) {
     FILE* f = fopen(path, "r");
     if (!f) {
         if (!quiet) printf("[Wireless] Cannot open %s: %s\n", path, strerror(errno));
@@ -129,62 +129,16 @@ bool loadCarPlayApConfig(const char* path, ApInfo& out, bool quiet) {
             out.bssid = m;
         }
         else if (k == "SecurityType") {
-            // CarPlay cfg: WPA2 / WPA2 Personal / 2 -> WPA2_PERSONAL (8); None -> open (0)
+            // WPA2 / WPA2 Personal / 2 -> WPA2_PERSONAL (8); None -> open (0)
             if (v == "None" || v == "0") out.security = 0;
             else out.security = 8;
         }
     }
     fclose(f);
     if (!quiet)
-        printf("[Wireless] CarPlay AP config: ssid='%s' passphrase=%s bssid='%s' security=%d\n",
+        printf("[Wireless] hotspot config: ssid='%s' passphrase=%s bssid='%s' security=%d\n",
                out.ssid.c_str(), haveKey ? "(read)" : "(missing)", out.bssid.c_str(), out.security);
     return haveSsid && haveKey;
-}
-
-// Connectivity (CDipoWlanCarPlayClient::onApConfigurationUpdate -> FUN_00608d28 -> CDipoFileHandler FUN_006130c8)
-// rewrites iap2.cfg whenever the AP's SSID, passphrase, channel, name or version differ from the file, but rewrites
-// iap2_Wifi.cfg only when name / channel / version / A4A change: it never compares SSID or passphrase there, so after
-// the car generates a new AP password iap2_Wifi.cfg keeps the old one. iap2.cfg is also the config of the Bluetooth
-// iAP2 driver (/dev/ipod_bt), the link that hands the Wi-Fi details to an iPhone. So iap2.cfg is the source of truth.
-const char* const kApCfgPaths[] = {
-    "/var/opt/conn/carplay/iap2.cfg",
-    "/fs/sda1/opt/conn/carplay/iap2.cfg",
-    "/var/opt/conn/carplay/iap2_Wifi.cfg",        // fallback only: SSID / passphrase can be stale
-    "/fs/sda1/opt/conn/carplay/iap2_Wifi.cfg",
-    // Not /fs/sda0/opt/conn/data/carplay/*: factory templates (stock SSID, placeholder passphrase) on every car seen.
-};
-const size_t kApCfgPathCount = sizeof(kApCfgPaths) / sizeof(kApCfgPaths[0]);
-
-static void addCandidate(std::vector<ApCandidate>& out, const ApInfo& ap, const std::string& path) {
-    for (size_t i = 0; i < out.size(); ++i)
-        if (out[i].ap.ssid == ap.ssid && out[i].ap.key == ap.key) return;
-    ApCandidate c;
-    c.ap = ap;
-    c.path = path;
-    out.push_back(c);
-}
-
-std::vector<ApCandidate> collectApCandidates(const char* const* paths, size_t nPaths) {
-    std::vector<ApCandidate> out;
-    std::vector<std::string> order;
-    for (size_t i = 0; i < nPaths; ++i) {
-        bool dup = false;
-        for (size_t j = 0; j < order.size(); ++j) if (order[j] == paths[i]) dup = true;
-        if (!dup) order.push_back(paths[i]);
-    }
-    std::string liveSsid;
-    for (size_t i = 0; i < order.size(); ++i) {
-        ApInfo ap;
-        if (!loadCarPlayApConfig(order[i].c_str(), ap, true) || ap.key.empty()) continue;
-        if (liveSsid.empty()) liveSsid = ap.ssid;
-        if (ap.ssid != liveSsid) {        // template copy with a stock SSID: try its key on the live SSID too
-            ApInfo live = ap;
-            live.ssid = liveSsid;
-            addCandidate(out, live, order[i]);
-        }
-        addCandidate(out, ap, order[i]);
-    }
-    return out;
 }
 
 void fillApNetworkInfo(const char* ifname, ApInfo& ap) {
@@ -263,10 +217,6 @@ static size_t g_rxLen = 0;
 static bool g_foreign = false;   // the link turned out to be BMW Connected (BCL/Etch), not Android Auto
 
 static bool g_spokeWpp = false;  // a valid Android Auto wireless frame came back on this link
-static int g_peekMs = 0;         // setSppPeekMs()
-
-void setSppPeekMs(int ms) { g_peekMs = ms < 0 ? 0 : (ms > 3000 ? 3000 : ms); }
-
 static void rxReset() { g_rxLen = 0; g_lastReadEnd = 0; g_foreign = false; g_spokeWpp = false; }
 
 // BMW Connected / MyBMW talks BCL over its own SPP link: an 8-byte header (u16 command, u16 src port,
@@ -323,7 +273,7 @@ static int rxFill(int fd, int timeout_ms) {
     // Only the first message of a new link is inspected. Once an Android Auto frame has been
     // accepted, later payloads are not scanned (a passphrase or album name can contain anything).
     if (!g_spokeWpp && g_rxLen == 0 && looksLikeBmwBcl(tmp, (size_t)k)) {
-        printf("[Wireless] this Bluetooth serial link is the BMW/Toyota companion app (BCL), not Android Auto\n");
+        printf("[Wireless] this Bluetooth serial link is the BMW companion app (BCL), not Android Auto\n");
         g_foreign = true;
         g_lastReadEnd = 4;
         return -1;
@@ -416,18 +366,6 @@ bool runWirelessHandshake(int fd, const ApInfo& ap, uint16_t port, int timeout_m
     if (mode < 0 || mode > 2) mode = 0;
     printf("[Wireless] handshake mode %d (%s)\n", mode, kModeName[mode]);
     rxReset();
-    // Listen before talking: if the peer is MyBMW / BMW Connected (the link AAIdrive uses) and has already sent its
-    // BCL startup magic, write nothing into it. Android Auto waits up to 10 s for our first message.
-    if (g_peekMs > 0) {
-        int f = rxFill(fd, g_peekMs);
-        if (f < 0) {
-            if (g_foreign)
-                printf("[Wireless] the BMW app spoke first on this link: nothing written, leaving it to the car\n");
-            else
-                printf("[Wireless] link closed before we wrote anything\n");
-            return false;
-        }
-    }
     std::vector<uint8_t> req = wpp::buildStartRequest(ap.ip, port);
     std::vector<uint8_t> info = wpp::buildInfoResponse(ap);
     if (mode == 1) {

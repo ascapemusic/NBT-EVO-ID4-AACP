@@ -22,7 +22,7 @@
 // Older "CCS" controller protocol (same FBlock 0xE5, instance 0x01 for the front controller), decoded by HmiMain3D's
 // CHmiCCSController next to CDevCCS35up (both always created; whichever the controller speaks wins). Layout from the
 // firmware (HmiMain3D FUN_02135a40 / FUN_02135c80 / FUN_00242cf4, scratch zbere/e5_variant.md); C10/C20 seen in a
-// G30 NBT EVO ID6 capture 2026-10-26 (v1.8.2 knob.log, issue #3):
+// capture:
 //   fkt 0xC10 RotaryEncoder, 7 bytes (inst 1): [0] sender 0x01 [1] receiver 0x1D [2] message counter, +1 per message
 //       like C46 [0] (capture: 21 22 23 on consecutive detents). 0xFF = controller not configured (firmware): the
 //       message is dropped and the next one re-bases; the capture never reaches 0xFF.

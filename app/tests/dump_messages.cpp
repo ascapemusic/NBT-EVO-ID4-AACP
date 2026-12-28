@@ -6,16 +6,13 @@
 // environment, so the test runs this once per setting.
 #include "aa_control_msgs.hpp"
 #include "aa_sensor_msg.hpp"
-#include "audio/aa_media_msgs.hpp"
-#include "kombi_nav_test_util.hpp"
+#include "aa_media_msgs.hpp"
 #include "sdr_builder.hpp"
 #include "wireless_setup.hpp"
 
-#include <set>
 #include <stdio.h>
 
 using namespace nbt;
-using namespace kntest;
 
 static void show(const char* file, const char* type, const char* label, const std::vector<uint8_t>& message, size_t header) {
     printf("MSG\t%s\t%s\t%s\t", file, type, label);
@@ -26,10 +23,9 @@ static void show(const char* file, const char* type, const char* label, const st
 static void manifests() {
     static const char* const kFile = "aa_manifest.proto";
     static const char* const kType = "nbt.manifest.ServiceDiscoveryResponse";
-    show(kFile, kType, "reference manifest", serializeManifest(referenceManifest(dhuIdentity())), 0);
     SdrIdentity identity;
     identity.loadEnv();
-    show(kFile, kType, "session manifest", serializeManifest(sessionManifest(identity, false)), 0);
+    show(kFile, kType, "session manifest", serializeManifest(sessionManifest(identity)), 0);
 }
 
 static void control() {
@@ -43,23 +39,6 @@ static void media() {
     const uint64_t times[2] = { 150, 1793707200000000000ull };
     show(kFile, "nbt.session.MediaAck", "ack", aaMediaAck(3, 1, NULL, 0), MESSAGE_ID_BYTES);
     show(kFile, "nbt.session.MediaAck", "ack with times", aaMediaAck(300, 2, times, 2), MESSAGE_ID_BYTES);
-    show(kFile, "nbt.session.AudioUnderflow", "underflow", aaUnderflowNotification(5), MESSAGE_ID_BYTES);
-}
-
-// The phone sends these, so there's no code of ours to build them: the bodies tests/test_media_msgs.cpp parses.
-static void mediaPlayback() {
-    static const char* const kFile = "aa_session.proto";
-    static const uint8_t kStatus[] = { 0x08, 0x03, 0x12, 0x0B, 'A','p','p','l','e',' ','M','u','s','i','c', 0x18, 0x2A, 0x20, 0x01 };
-    static const uint8_t kMetadata[] = {
-        0x0A, 0x08, 'S','o','n','g',' ','O','n','e',
-        0x12, 0x06, 'A','r','t','i','s','t',
-        0x1A, 0x05, 'A','l','b','u','m',
-        0x22, 0x03, 0xFF, 0xD8, 0xFF,
-        0x2A, 0x08, 'M','y',' ','M','i','x',' ','1',
-        0x30, 0xD2, 0x01
-    };
-    show(kFile, "nbt.session.MediaPlaybackStatus", "status", std::vector<uint8_t>(kStatus, kStatus + sizeof(kStatus)), 0);
-    show(kFile, "nbt.session.MediaPlaybackMetadata", "metadata", std::vector<uint8_t>(kMetadata, kMetadata + sizeof(kMetadata)), 0);
 }
 
 static void sensors() {
@@ -67,36 +46,6 @@ static void sensors() {
     static const char* const kType = "nbt.session.SensorEvent";
     enum { MESSAGE_ID_BYTES = 2 };
     std::vector<uint8_t> event;
-    LocationFix f;
-    f.lat_e7 = 525000000; f.lon_e7 = -45000000; f.accuracy_e3 = 10000;
-    buildLocationEvent(f, event);
-    show(kFile, kType, "position", event, MESSAGE_ID_BYTES);
-    f.has_altitude = f.has_speed = f.has_bearing = true;
-    f.altitude_e2 = -2300; f.speed_e3 = 13889; f.bearing_e6 = 359999999;
-    buildLocationEvent(f, event);
-    show(kFile, kType, "position, all fields", event, MESSAGE_ID_BYTES);
-    buildCompassEvent(0, event);
-    show(kFile, kType, "compass north", event, MESSAGE_ID_BYTES);
-    buildCompassEvent(358593750, event);
-    show(kFile, kType, "compass", event, MESSAGE_ID_BYTES);
-    buildCarSpeedEvent(0, event);
-    show(kFile, kType, "car stopped", event, MESSAGE_ID_BYTES);
-    buildCarSpeedEvent(6944, event);
-    show(kFile, kType, "car forward", event, MESSAGE_ID_BYTES);
-    buildCarSpeedEvent(-1389, event);
-    show(kFile, kType, "car in reverse", event, MESSAGE_ID_BYTES);
-    buildParkingBrakeEvent(false, event);
-    show(kFile, kType, "parking brake released", event, MESSAGE_ID_BYTES);
-    buildParkingBrakeEvent(true, event);
-    show(kFile, kType, "parking brake on", event, MESSAGE_ID_BYTES);
-    buildGearEvent(AA_GEAR_NEUTRAL, event);
-    show(kFile, kType, "gear neutral", event, MESSAGE_ID_BYTES);
-    buildGearEvent(AA_GEAR_DRIVE, event);
-    show(kFile, kType, "gear drive", event, MESSAGE_ID_BYTES);
-    buildGearEvent(AA_GEAR_PARK, event);
-    show(kFile, kType, "gear park", event, MESSAGE_ID_BYTES);
-    buildGearEvent(AA_GEAR_REVERSE, event);
-    show(kFile, kType, "gear reverse", event, MESSAGE_ID_BYTES);
     buildSatelliteEvent(0, event);
     show(kFile, kType, "no satellites", event, MESSAGE_ID_BYTES);
     buildSatelliteEvent(7, event);
@@ -118,38 +67,41 @@ static void showNav(const char* type, const char* label, const std::vector<uint8
     show("aa_nav.proto", type, label, body, 0);
 }
 
+// The phone sends these: written here the way id4_cluster.cpp reads them.
 static void nav() {
-    showNav("nbt.nav.NavigationStatus", "status", status(1));
+    using proto::ProtoWriter;
+    ProtoWriter status;
+    status.integer(1, 1);
+    showNav("nbt.nav.NavigationStatus", "status", status.bytes());
 
-    std::vector<std::pair<int, std::string> > next;
-    next.push_back(std::make_pair(2, std::string("NEXT ST")));
-    showNav("nbt.nav.NavigationState", "state", navState(7, "MAIN ST", -1, next));
-    showNav("nbt.nav.NavigationState", "roundabout", navState(32, "RING RD", 90));
-    for (int k = 0; k < 4; ++k) showNav("nbt.nav.NavigationState", "lanes", navStateLanes(7, "LANE RD", demoLanes(k)));
+    ProtoWriter maneuver, road, cue, step, destination, state;
+    maneuver.integer(1, 32); maneuver.integer(2, 3); maneuver.integer(3, 90);
+    road.string(1, "RING RD");
+    cue.string(1, "Take the 3rd exit");
+    step.message(1, maneuver); step.message(2, road); step.message(4, cue);
+    destination.string(1, "MAIN ST 1");
+    state.message(1, step); state.message(2, destination);
+    showNav("nbt.nav.NavigationState", "roundabout", state.bytes());
 
-    showNav("nbt.nav.NavigationCurrentPosition", "position", curPos(100, "100", 1));
-    showNav("nbt.nav.NavigationCurrentPosition", "no meters", curPos(100, "100", 1, 30, 5000, false));
+    ProtoWriter toStep, stepDistance, toEnd, endDistance, position;
+    toStep.integer(1, 100); toStep.string(2, "100"); toStep.integer(3, 1);
+    stepDistance.message(1, toStep); stepDistance.integer(2, 30);
+    toEnd.integer(1, 5000); toEnd.string(2, "5.0"); toEnd.integer(3, 2);
+    endDistance.message(1, toEnd); endDistance.string(2, "12:30"); endDistance.integer(3, 600);
+    position.message(1, stepDistance); position.message(2, endDistance); position.message(3, road);
+    showNav("nbt.nav.NavigationCurrentPosition", "position", position.bytes());
 
-    Bytes turn, distance;
-    fStr(turn, 1, "ELM ST"); fInt(turn, 2, 1); fInt(turn, 3, 4); fInt(turn, 5, 2); fInt(turn, 6, 90);
-    fInt(distance, 1, 300); fInt(distance, 2, 20); fInt(distance, 3, 200000); fInt(distance, 4, 6);
-    showNav("nbt.nav.NextTurnEvent", "legacy turn", turn);
-    showNav("nbt.nav.NextTurnDistanceEvent", "legacy distance", distance);
-
-    // A whole scripted drive, each different message once.
-    const std::vector<Tick> drive = demoDrive(demoRoute());
-    std::set<std::vector<uint8_t> > seen;
-    for (size_t i = 0; i < drive.size(); ++i) {
-        if (seen.insert(drive[i].m.state).second) showNav("nbt.nav.NavigationState", "drive state", drive[i].m.state);
-        if (seen.insert(drive[i].m.position).second) showNav("nbt.nav.NavigationCurrentPosition", "drive position", drive[i].m.position);
-    }
+    ProtoWriter turn, distance;
+    turn.string(1, "ELM ST"); turn.integer(2, 1); turn.integer(3, 4); turn.integer(5, 2); turn.integer(6, 90);
+    distance.integer(1, 300); distance.integer(2, 20); distance.integer(3, 200000); distance.integer(4, 6);
+    showNav("nbt.nav.NextTurnEvent", "older phones: turn", turn.bytes());
+    showNav("nbt.nav.NextTurnDistanceEvent", "older phones: distance", distance.bytes());
 }
 
 int main() {
     manifests();
     control();
     media();
-    mediaPlayback();
     sensors();
     wireless();
     nav();

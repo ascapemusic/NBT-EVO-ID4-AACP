@@ -6,11 +6,11 @@
 // Decisions of the iDrive 4 video path (video/dce_player.hpp), kept free of hardware so they run in
 // tests/test_dce_rules.cpp.
 
-#include "lm_geometry.hpp"
-
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 namespace nbt {
 
@@ -31,6 +31,24 @@ inline bool dceNeedsConfig(const uint8_t* d, size_t n) {
         i += 2;
     }
     return false;
+}
+
+// Surface ids after "surface render order:" in `LayerManagerControl get layer` output, e.g.
+// "    - surface render order: 1281(0x501), 1280(0x500),". Returns how many, -1 when the line is missing.
+inline int lmParseRenderOrder(const char* dump, int* ids, int max) {
+    const char* k = strstr(dump, "surface render order:");
+    if (!k) return -1;
+    k += strlen("surface render order:");
+    int n = 0;
+    while (*k && *k != '\n' && n < max) {
+        while (*k == ' ' || *k == ',' || *k == '\t') ++k;
+        if (*k < '0' || *k > '9') break;
+        char* e = NULL;
+        ids[n++] = (int)strtol(k, &e, 10);
+        k = e;
+        while (*k && *k != ',' && *k != '\n') ++k;   // skip "(0x501)"
+    }
+    return n;
 }
 
 // The render order of iDrive's layer with `surface` on top (shown) or without it, keeping every surface somebody else

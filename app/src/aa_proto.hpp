@@ -120,66 +120,7 @@ private:
     bool ok_;
 };
 
-// A sub-message or string: [data, data + len). present = the field was there with that wire type.
-struct PbSpan {
-    const uint8_t* data;
-    size_t len;
-    bool present;
-    PbSpan() : data(NULL), len(0), present(false) {}
-    PbSpan(const uint8_t* d, size_t n) : data(d), len(n), present(true) {}
-};
-
-// First occurrence of field num (any wire type decides, like a reader that takes the first value it sees).
-inline bool pbFirst(const PbSpan& m, uint32_t num, PbField& out) {
-    if (!m.present) return false;
-    PbReader r(m.data, m.len);
-    PbField f;
-    while (r.next(f)) {
-        if (f.num == num) { out = f; return true; }
-    }
-    return false;
-}
-
-// Text check for a length-delimited field: valid UTF-8, no control characters except tab.
-inline bool pbLooksLikeText(const uint8_t* p, size_t n) {
-    if (!n) return false;
-    size_t i = 0;
-    while (i < n) {
-        uint8_t c = p[i];
-        if ((c < 0x20 && c != 9) || c == 0x7F) return false;
-        if (c < 0x80) { ++i; continue; }
-        size_t k = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
-        if (!k || i + k > n) return false;
-        for (size_t j = 1; j < k; ++j)
-            if ((p[i + j] & 0xC0) != 0x80) return false;
-        i += k;
-    }
-    return true;
-}
-
-// Sub-message at field num (length-delimited and not text), or an empty span.
-inline PbSpan pbMsg(const PbSpan& m, uint32_t num) {
-    PbField f;
-    if (!pbFirst(m, num, f) || f.wire != WIRE_LENGTH || pbLooksLikeText(f.data, f.len)) return PbSpan();
-    return PbSpan(f.data, f.len);
-}
-
-// String at field num; "" when absent or not text.
-inline std::string pbText(const PbSpan& m, uint32_t num) {
-    PbField f;
-    if (!pbFirst(m, num, f) || f.wire != WIRE_LENGTH || !pbLooksLikeText(f.data, f.len)) return std::string();
-    return std::string((const char*)f.data, f.len);
-}
-
-// Varint at field num.
-inline bool pbInt(const PbSpan& m, uint32_t num, int64_t& v) {
-    PbField f;
-    if (!pbFirst(m, num, f) || f.wire != WIRE_VARINT) return false;
-    v = (int64_t)f.value;
-    return true;
-}
-
-// First varint numbered num. Unlike pbInt, a field of that number with another wire type doesn't end the search.
+// First varint numbered num. A field of that number with another wire type doesn't end the search.
 inline bool pbFindVarint(const uint8_t* p, size_t n, uint32_t num, uint64_t& v) {
     PbReader r(p, n);
     PbField f;

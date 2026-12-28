@@ -40,7 +40,7 @@ static void discardFor(int fd, int ms) {
 }
 
 // A plain SensorStartRequest on channel 1, as a bulk frame with the encryption flag off.
-static const uint8_t kStartSpeed[] = { 0x01, 0x03, 0x00, 0x04, 0x80, 0x01, 0x08, 0x03 };
+static const uint8_t kStartNight[] = { 0x01, 0x03, 0x00, 0x04, 0x80, 0x01, 0x08, 0x0A };
 
 static void writeAll(int fd, const uint8_t* p, size_t n) {
     assert(write(fd, p, n) == (ssize_t)n);
@@ -59,19 +59,12 @@ static void endSession(AASession* s, int sv[2]) {
     delete s;
 }
 
-static CarSpeedSample movingNow() {
-    CarSpeedSample v;
-    v.speed_e3 = 6944;
-    v.rx_ms = testNowMs();
-    return v;
-}
-
-// How long the session lasted from now, reading what it sends and posting a speed every postEveryMs (0: none). Gives up at
+// How long the session lasted from now, reading what it sends and posting day or night every postEveryMs (0: none). Gives up at
 // maxMs, returning maxMs.
 static uint32_t lifetime(AASession* s, int fd, int postEveryMs, uint32_t maxMs) {
     const uint32_t start = testNowMs();
     while (s->isActive() && testNowMs() - start < maxMs) {
-        if (postEveryMs) s->postCarSpeed(movingNow());
+        if (postEveryMs) s->postNightMode(testNowMs() / 300 % 2 != 0);
         discardFor(fd, postEveryMs ? postEveryMs : 50);
     }
     return s->isActive() ? maxMs : testNowMs() - start;
@@ -87,14 +80,14 @@ static void testSilentPhone() {
     endSession(s, sv);
 }
 
-// The same with the car moving: each post wakes the session, and that must not count as hearing from the phone.
-static void testSilentPhoneCarMoving() {
+// The same with the car posting: each post wakes the session, and that must not count as hearing from the phone.
+static void testSilentPhoneCarPosting() {
     int sv[2];
     AASession* s = newSession(sv);
-    writeAll(sv[1], kStartSpeed, sizeof(kStartSpeed));
+    writeAll(sv[1], kStartNight, sizeof(kStartNight));
     discardFor(sv[1], 100);
     const uint32_t took = lifetime(s, sv[1], 300, kLimitMs + 4000);
-    printf("silent phone, car moving: ended after %u ms\n", took);
+    printf("silent phone, car posting: ended after %u ms\n", took);
     assert(took <= kLimitMs + kLateMs);
     endSession(s, sv);
 }
@@ -103,22 +96,22 @@ static void testSilentPhoneCarMoving() {
 static void testSilentAfterHalfAHeader() {
     int sv[2];
     AASession* s = newSession(sv);
-    writeAll(sv[1], kStartSpeed, 2);
+    writeAll(sv[1], kStartNight, 2);
     const uint32_t took = lifetime(s, sv[1], 0, kLimitMs + 4000);
     printf("half a header: ended after %u ms\n", took);
     assert(took <= kLimitMs + kLateMs);
     endSession(s, sv);
 }
 
-// A phone that keeps talking stays connected well past the limit, with the car moving.
+// A phone that keeps talking stays connected well past the limit, with the car posting.
 static void testTalkingPhoneStays() {
     int sv[2];
     AASession* s = newSession(sv);
-    writeAll(sv[1], kStartSpeed, sizeof(kStartSpeed));
+    writeAll(sv[1], kStartNight, sizeof(kStartNight));
     const uint32_t start = testNowMs();
     while (testNowMs() - start < kLimitMs * 3u) {
-        s->postCarSpeed(movingNow());
-        writeAll(sv[1], kStartSpeed, sizeof(kStartSpeed));  // answered, and otherwise harmless
+        s->postNightMode(testNowMs() / 300 % 2 != 0);
+        writeAll(sv[1], kStartNight, sizeof(kStartNight));  // answered, and otherwise harmless
         discardFor(sv[1], 500);
         assert(s->isActive());
     }
@@ -129,12 +122,12 @@ static void testTalkingPhoneStays() {
 static void testSlowBytesStay() {
     int sv[2];
     AASession* s = newSession(sv);
-    for (size_t i = 0; i < sizeof(kStartSpeed); ++i) {
-        writeAll(sv[1], kStartSpeed + i, 1);
+    for (size_t i = 0; i < sizeof(kStartNight); ++i) {
+        writeAll(sv[1], kStartNight + i, 1);
         discardFor(sv[1], 500);
         assert(s->isActive());
     }
-    assert(sizeof(kStartSpeed) * 500u > (unsigned)kLimitMs);
+    assert(sizeof(kStartNight) * 500u > (unsigned)kLimitMs);
     endSession(s, sv);
 }
 
@@ -142,7 +135,7 @@ int main() {
     signal(SIGPIPE, SIG_IGN);
     setenv("NBT_RX_TIMEOUT_S", "2", 1);
     testSilentPhone();
-    testSilentPhoneCarMoving();
+    testSilentPhoneCarPosting();
     testSilentAfterHalfAHeader();
     testTalkingPhoneStays();
     testSlowBytesStay();

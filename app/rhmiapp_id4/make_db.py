@@ -13,7 +13,7 @@ NAME, ICON = ("NbtCarPlay4", "55002") if CARPLAY else ("NbtAad4", "55001")
 LANGS = {"de": "Deutsch", "en-UK": "English (UK)", "en-US": "English (US)", "es-ES": "Espanol", "es-US": "Espanol (US)",
          "fr-FR": "Francais", "fr-CA": "Francais (CA)", "it": "Italiano", "pt": "Portugues", "ru": "Русский",
          "pl": "Polski", "hu": "Hungarian", "tr": "Turkce"}
-VERSION = "1.5 beta"   # shown on the About page; "beta" until everything on the list works in a car
+VERSION = "1.6 pre-release"   # shown on the About page; "beta" until everything on the list works in a car
 # English on every language for now (the page's rows, NbtAad4.xml textIdModels 3, 40-43)
 TEXTS = [(1, "Android Auto"), (2, "Open Android Auto"), (3, "Restart Android Auto"), (4, "Stop Android Auto"),
          (5, "Start with the car"), (6, "Reboot head unit"), (7, "About"),

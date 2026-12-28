@@ -13,7 +13,7 @@ cat > "$t/plug/nbt-aad-id4" <<X
 w=\${2:-main}; [ "\$1" = --id4-cluster ] && w=cluster
 echo "start \$w carplay=\$NBT_CARPLAY" >> $t/order
 echo "\$NBT_AA_SWITCH" > $t/switch-\$w
-echo "\$NBT_KEYS_IDRIVE \$NBT_KEY_MAP" > $t/keys-\$w
+echo "\$NBT_KEY_MAP" > $t/keys-\$w
 echo "\$NBT_DRIVER_SIDE \$NBT_VEHICLE \$NBT_VID_DPI" > $t/looks-\$w
 echo "\$NBT_STEP_FILE" > $t/step-\$w
 trap 'echo "stop \$w" >> $t/order; [ \$w = main ] && [ -e $t/ram/nbt-aad-id4.announced ] && touch $t/early; exit 0' TERM
@@ -52,7 +52,7 @@ announced() { [ -e "$t/ram/nbt-aad-id4.announce" ]; }
 # Android Auto alone
 aa start bt
 check "Android Auto alone" '[ $rc = 0 ] && up "$MAIN" && up "$HOT" && announced && ! up "$CP" && ! up "$CPB" && grep -q "^start main carplay=1" "$t/order"'
-check "the TEL button is the phone app's" '[ "$(cat "$t/keys-main")" = "1 65540" ]'
+check "the TEL button is the phone app's" '[ "$(cat "$t/keys-main")" = 65540 ]'
 check "nothing chosen on the Settings page" '[ "$(cat "$t/looks-main")" = "left bmw " ]'
 aa start bt; check "twice: refused" '[ $rc = 1 ] && grep -q "already running" "$t/out"'
 # CarPlay comes and goes next to it: nothing of Android Auto is touched

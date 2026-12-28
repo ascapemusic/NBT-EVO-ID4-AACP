@@ -54,7 +54,7 @@ for s in src/carplay/nbt_carplay_id4.c src/carplay/cp_*.c; do
     one "$s" "$out/obj/cp_$(basename "$s" .c).o" "-Wall -Wextra"
 done
 "$bin-as.exe" -EL $cpu -meabi=5 -o "$out/obj/crt.o" "$here/crt.s"
-python "$root/tools/dce_bench/libc_stub.py" "$CARLIBS/libc.so.3" > "$out/obj/libc_stub.s"
+python "$here/libc_stub.py" "$CARLIBS/libc.so.3" > "$out/obj/libc_stub.s"
 "$bin-as.exe" -EL $cpu -meabi=5 -o "$out/obj/libc_stub.o" "$out/obj/libc_stub.s"
 "$bin-ld.exe" -EL -shared -soname libc.so.3 -o "$out/obj/libc.so.3" "$out/obj/libc_stub.o"
 cd "$out/obj"

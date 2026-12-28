@@ -6,7 +6,7 @@
 // Steering-wheel (MFL) buttons: MOST FBlock 0x15, instance 0x02, Status messages. Two jobs:
 //
 //   1. Recon: log every function the block carries when it is first seen and whenever its value CHANGES, so a press is
-//      never missed by sampling (a J29 sends periodic 401 = 00000001 and 511 = 00, which a time-based sampler hides):
+//      never missed by sampling (the car sends periodic 401 = 00000001 and 511 = 00, which a time-based sampler hides):
 //      "[MFL] 15/02 fkt=511 op=C len=1: 02 (changed, #11)".
 //   2. Media keys. A function and - for the roller, which carries its DIRECTION in the payload - an optional value, map
 //      to Android's next (87) / previous (88) / play-pause (85) keys:
@@ -18,7 +18,7 @@
 //      Each setting is a comma separated list ("511:2,C31"), value in hex like the fkt, no ":value" = any non-zero.
 //      Values are hex as the log prints them.
 //
-// The J29's track roller sent 00 -> 02 -> 00 in pairs while the button was held (auto-repeat, ~3/s) and 01 the other
+// The track roller sends 00 -> 02 -> 00 in pairs while the button was held (auto-repeat, ~3/s) and 01 the other
 // way, which is why the value has to take part in the mapping: one function, two directions.
 //
 // Host-tested (tests/test_mfl.cpp). Plain C++98: the car builds with GCC 4.4.2.
@@ -36,10 +36,6 @@ namespace nbt {
 namespace car {
 
 enum { kMflBindings = 10 };
-
-// The thumb-wheel press is not a key of its own: the daemon asks the cluster list which row the cursor is on
-// (cluster/ric_media.hpp). Its events carry this value, which is never sent to the phone.
-static const uint32_t kMflWheelKey = 0x7E000031u;
 
 // One mapping: a function (and optionally a value) -> a key. value < 0: any change away from 0 is the press.
 struct MflBinding {
@@ -97,7 +93,7 @@ inline void mflDropKey(MflConfig& c, uint32_t key) {
 
 inline MflConfig readMflConfig() {
     MflConfig c;
-    // Defaults: the steering-wheel skip buttons on 15/02 fkt 511 (J29 logs 2026-11-08: 02 = next, car-confirmed; 01 =
+    // Defaults: the steering-wheel skip buttons on 15/02 fkt 511 (02 = next, car-confirmed; 01 =
     // previous by symmetry) and the head unit's own previous / next buttons on fkt C07 (car log 2026-11-20: 01 then
     // 00 = previous, 02 then 00 = next, one pair per press). Same 00 -> value -> 00 shape, so the same decoder.
     mflParseBindings("511:2,C07:2", c.b, kMflBindings, &c.n, AAK_MEDIA_NEXT, "MFL_NEXT");
@@ -114,14 +110,6 @@ inline MflConfig readMflConfig() {
         mflDropKey(c, AAK_MEDIA_PLAY_PAUSE);
         mflParseBindings(getenv("NBT_MFL_PLAYPAUSE"), c.b, kMflBindings, &c.n, AAK_MEDIA_PLAY_PAUSE, "MFL_PLAYPAUSE");
     }
-    // Thumb-wheel press (fkt C31, 01 down / 00 up), only with cluster track controls on.
-    // NBT_KOMBI_TRACKS_PRESS=<fkt[:value]> names another function, =0 turns it off.
-    // Also when NBT_KOMBI_LIST is on: that feature owns the pop-up, so its press must arrive whether or not the
-    // "Native Functionality Media Controls Restore" checkbox is ticked.
-    if (kombiTracksEnabled() || kombiListEnabled()) {
-        const char* p = getenv("NBT_KOMBI_TRACKS_PRESS");
-        mflParseBindings(p ? p : "C31", c.b, kMflBindings, &c.n, kMflWheelKey, "MFL_WHEEL");
-    }
     c.log = envFlag("NBT_MFL_LOG") != 0;
     return c;
 }
@@ -130,25 +118,22 @@ struct MflEvent {
     int down;               // 1 press, 0 release
     uint32_t keycode;       // AA (Android) keycode
     const char* what;
-    int turn;               // most recent thumb-wheel direction, attached only to a press
 };
 
 class MflDecoder {
 public:
-    enum { kFkts = 16, kWheelTurnMs = 2000 };
+    enum { kFkts = 16 };
 
-    MflDecoder() : n_(0), turn_(0), turnMs_(0), wheelValue_(0x7F) {}
+    MflDecoder() : n_(0) {}
 
     void setConfig(const MflConfig& cfg) { cfg_ = cfg; reset(); }
 
     void reset() {
         for (int i = 0; i < cfg_.n; ++i) cfg_.b[i].pressed = false;
-        turn_ = 0;
-        wheelValue_ = 0x7F;
     }
 
     // One message on 15/02. Returns the number of events written to `out` (at most kMflBindings * 2).
-    int feed(int fkt, int op, const uint8_t* data, size_t len, MflEvent* out, int max, uint32_t rxMs = 0) {
+    int feed(int fkt, int op, const uint8_t* data, size_t len, MflEvent* out, int max) {
         if (!data || len == 0) return 0;
         const uint8_t v = data[0];
         int n = 0;
@@ -167,16 +152,6 @@ public:
             }
         }
 
-        // BMW 6WA capture: C30 moves to either side of 0x7F and returns to rest.
-        // Ignore repeats and keep the direction through the return to rest, until the press consumes it.
-        if (fkt == 0xC30 && op == 0xC && len == 1 && v != wheelValue_) {
-            wheelValue_ = v;
-            if (v != 0x7F) {
-                turn_ = v < 0x7F ? -1 : 1;
-                turnMs_ = rxMs;
-            }
-        }
-
         // Keys: a binding is down while its value is seen, up on 0. A press is a change into that state.
         for (int i = 0; i < cfg_.n && n < max; ++i) {
             MflBinding& b = cfg_.b[i];
@@ -187,18 +162,12 @@ public:
                 out[n].down = 1;
                 out[n].keycode = b.key;
                 out[n].what = b.what;
-                out[n].turn = 0;
-                if (b.key == kMflWheelKey) {
-                    if (fkt == 0xC31 && (uint32_t)(rxMs - turnMs_) <= kWheelTurnMs) out[n].turn = turn_;
-                    turn_ = 0;
-                }
                 ++n;
             } else if (v == 0 && b.pressed) {
                 b.pressed = false;
                 out[n].down = 0;
                 out[n].keycode = b.key;
                 out[n].what = b.what;
-                out[n].turn = 0;
                 ++n;
             }
         }
@@ -223,9 +192,6 @@ private:
     MflConfig cfg_;
     Slot seen_[kFkts];
     int n_;
-    int turn_;
-    uint32_t turnMs_;
-    uint8_t wheelValue_;
 };
 
 } // namespace car

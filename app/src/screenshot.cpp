@@ -3,19 +3,11 @@
 //
 // nbt-aad --screenshot: reads the composed display 0 once and writes it to stdout as a PNG.
 //
-// Screen property ids and usage bits come from include/screen_video.h - the single set the rest of the tree uses. Two
-// of them are worth knowing about, and both are documented where they are defined:
-//   - SCREEN_PROPERTY_STRIDE is 44 on the unit's 6.5.0 SP1 libscreen (car-verified: it returns exactly width*4), not
-//     the 58 that header used to carry; the header was corrected rather than copied here.
-//   - SCREEN_USAGE_HW_NATIVE (bit 3) is the native-format bit this pixmap asks for. The daemon's window overlays set
-//     bit 0|bit 2, which is a different (equally valid) pair; both are left at their car-proven values.
-//
 // The 10 s SIGALRM guard is armed before the first libscreen call and disarmed as soon as the pixels are in a malloc'd
 // buffer, so a hang in context/pixmap/read is killed too, while the stdout transfer may take as long as SSH needs.
 
 #include "screenshot.hpp"
 #include "screenshot_png.hpp"
-#include "nbt_paths.hpp"
 #include "screen_video.h"
 
 #include <errno.h>
@@ -197,14 +189,14 @@ bool putStdout(void* ctx, const uint8_t* p, size_t n) {
 
 }  // namespace
 
-int nbt::runScreenshotCommand(int argc, char**) {
+int nbt::runScreenshotCommand(int argc, char** argv) {
     if (argc != 2) {
         fprintf(stderr, "screenshot FAIL usage (nbt-aad --screenshot takes no arguments)\n");
         return kExitUsage;
     }
     if (isatty(1)) {
         fprintf(stderr, "screenshot FAIL terminal (stdout is a terminal; run it from the laptop: "
-                        "ssh ... \"%s/" NBT_DAEMON_NAME " --screenshot\" > shot.png)\n", appDir());
+                        "ssh ... \"%s --screenshot\" > shot.png)\n", argv[0]);
         return kExitTerminal;
     }
     signal(SIGPIPE, SIG_IGN);  // a vanished receiver becomes "FAIL write", not a silent death

@@ -37,12 +37,10 @@ private:
     int tryConnect(const char* ip, uint16_t port, int timeout_ms);
     bool connectPhone(const char* ip, int timeout_ms);   // connectorLoop: true when a session ran
 
-    unsigned aaNets_[4];   // /24 of uap0 / wfd0 (host order), for the accept filter
-    int aaNetCount_;
-    void refreshAaNets();
-    int openListener();                 // socket + SO_REUSEADDR + bind(INADDR_ANY:port_) + listen, -1 on failure
+    unsigned hotspotNet_;   // the hotspot's /24 (host order), 0: not known. For the accept filter
+    void readHotspotNet();
+    int openListener();                 // socket + SO_REUSEADDR + bind + listen, -1 on failure
     void rebindNow(const char* why);
-
 
     uint16_t port_;
     int server_fd_;

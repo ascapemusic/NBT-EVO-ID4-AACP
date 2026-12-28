@@ -9,9 +9,8 @@
 
 namespace nbt {
 
-// H.264 to the panel without mm-renderer, for head units that have none (iDrive 4): the hardware decoder writes into the
-// buffers of an NV12 window on the video pipeline. Recipe and numbers: docs/how-it-works.md, tried out with
-// tools/dce_bench.
+// H.264 to the panel: the hardware decoder writes into the
+// buffers of an NV12 window on the video pipeline. Recipe and numbers: docs/how-it-works.md.
 //
 // The window is invisible until LayerManager shows the surface named by `windowId`. While it exists it holds the video
 // pipeline that BMW's reversing camera also asks for, so it must be closed whenever Android Auto is not on screen.

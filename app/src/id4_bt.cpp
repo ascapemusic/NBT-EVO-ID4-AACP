@@ -3,10 +3,10 @@
 // Wireless Android Auto start on iDrive 4 - see id4_bt.hpp.
 #include "id4_bt.hpp"
 
-#include "alt_wifi.hpp"
+#include "gcf_client.hpp"
+#include "hotspot.hpp"
+#include "ram_log.hpp"
 #include "spp_rereg.hpp"
-#include "usb_log.hpp"
-#include "wfd_own.hpp"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -112,6 +112,13 @@ std::string id4ApName(const std::string& localNameReply, const std::string& vinT
         t = vinTail.size() >= 5 ? vinTail.substr(vinTail.size() - 5) : "";
     }
     return "";
+}
+
+std::string id4NewApKey(const unsigned char* raw, size_t n) {
+    static const char kChars[] = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    std::string p;
+    for (size_t i = 0; n && i < 16; ++i) p.push_back(kChars[raw[i % n] % (sizeof(kChars) - 1)]);
+    return p;
 }
 
 bool id4ApKeyOk(const std::string& key) {
@@ -314,11 +321,11 @@ bool startHotspot(GcfClient& g, int channel) {
     const char* keyFile = getenv("NBT_ID4_AP_KEY");
     if (keyFile && *keyFile && readWholeFile(keyFile, pass)) while (!pass.empty() && pass[pass.size() - 1] == '\n') pass.erase(pass.size() - 1);
     if (!id4ApKeyOk(pass)) {
-        pass = wfdOwnPassFromBytes(raw, 16);
+        pass = id4NewApKey(raw, 16);
         if (keyFile && *keyFile && !writePrivate(keyFile, pass + "\n")) printf("[Id4Bt] cannot keep the hotspot password: a new one each start\n");
     }
-    std::string tail, from;
-    wfdVinTail(tail, from);
+    std::string tail;
+    vinTail(tail);
     std::string ssid = id4ApName(ask(g, "BSS_GAP_LocalNameGet", "", 10), tail);
     if (ssid.empty()) {
         char b[32];
@@ -465,7 +472,7 @@ int run(GcfClient& g, int channel) {
     if (registered) printf("[Id4Bt] ready: Android Auto is announced over Bluetooth, waiting for the phone\n");
     else if (ok) printf("[Id4Bt] ready: the hotspot is on, Android Auto is off\n");
     // A phone that is connected for calls and music does not look for new services by itself: it opens the link only
-    // when the service is announced while it is connected (seen on iDrive 6, spp_rereg.hpp, and here on 2026-12-14).
+    // when the service is announced while it is connected (spp_rereg.hpp).
     // So: announced again every few seconds until the phone asks.
     const int base = sppReregBaseSec(), hold = sppReregHoldSec();
     int round = 0;

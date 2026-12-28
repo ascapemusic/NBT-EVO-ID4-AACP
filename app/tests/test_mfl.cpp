@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-// Host test: the steering wheel's media keys (car/mfl.hpp): "fkt" and "fkt:value" bindings from the environment, the
-// J29's roller sending 00/02 (and 01 the other way) on one function, edge detection (repeats are not presses) and
+// Host test: the steering wheel's media keys (car/mfl.hpp): "fkt" and "fkt:value" bindings from the environment, a
+// roller sending 00/02 (and 01 the other way) on one function, edge detection (repeats are not presses) and
 // that a periodic function never looks like a press.
 #include "car/mfl.hpp"
 #include <stdio.h>
@@ -18,9 +18,6 @@ int main() {
     const uint8_t zero[1] = { 0x00 };
     const uint8_t one[1] = { 0x01 };
     const uint8_t two[1] = { 0x02 };
-    // The cluster list is on by default (v1.9.126) and brings the thumb-wheel press with it; the sections below
-    // check the key bindings without it, the last one checks the default.
-    setenv("NBT_KOMBI_LIST", "0", 1);
 
     // ---- defaults: the wheel's skip buttons (511) and the head unit's buttons (C07): 02 = next, 01 = previous
     {
@@ -142,92 +139,6 @@ int main() {
         setenv("NBT_MFL_NEXT", "", 1);
         CHECK(readMflConfig().n == 2);
         unsetenv("NBT_MFL_NEXT"); unsetenv("NBT_MFL_PREV"); unsetenv("NBT_MFL_PLAYPAUSE");
-    }
-
-    // ---- the thumb-wheel press exists only with the cluster track title on, and the rotation is never a key
-    {
-        unsetenv("NBT_KOMBI_TRACKS_PRESS");
-        setenv("NBT_KOMBI_TRACKS", "1", 1);
-        MflConfig c = readMflConfig();
-        CHECK(c.n == 5);
-        CHECK(c.b[4].fkt == 0xC31 && c.b[4].value < 0 && c.b[4].key == kMflWheelKey && !strcmp(c.b[4].what, "MFL_WHEEL"));
-        MflDecoder d;
-        d.setConfig(c);
-        MflEvent ev[2];
-        const uint8_t notch[1] = { 0x7e };
-        const uint8_t rest[1] = { 0x7f };
-        CHECK(d.feed(0xC31, 0xC, zero, 1, ev, 2) == 0);
-        CHECK(d.feed(0xC31, 0xC, one, 1, ev, 2) == 1 && ev[0].down == 1 && ev[0].keycode == kMflWheelKey &&
-              !strcmp(ev[0].what, "MFL_WHEEL"));
-        CHECK(d.feed(0xC31, 0xC, one, 1, ev, 2) == 0);          // held: one press
-        CHECK(d.feed(0xC31, 0xC, zero, 1, ev, 2) == 1 && ev[0].down == 0);
-        CHECK(d.feed(0xC30, 0xC, rest, 1, ev, 2) == 0);
-        CHECK(d.feed(0xC30, 0xC, notch, 1, ev, 2) == 0);        // turning the wheel sends nothing
-        CHECK(d.feed(0xC30, 0xC, rest, 1, ev, 2) == 0);
-        CHECK(d.feed(0x511, 0xC, two, 1, ev, 2) == 1 && ev[0].keycode == AAK_MEDIA_NEXT);   // the skip buttons as before
-
-        d.reset();
-        const uint8_t opposite[1] = { 0x80 };
-        CHECK(d.feed(0xC30, 0xC, notch, 1, ev, 2, 100) == 0);
-        CHECK(d.feed(0xC30, 0xC, rest, 1, ev, 2, 110) == 0);
-        CHECK(d.feed(0xC31, 0xC, one, 1, ev, 2, 120) == 1 && ev[0].turn == -1);
-        CHECK(d.feed(0xC31, 0xC, one, 1, ev, 2, 121) == 0);
-        CHECK(d.feed(0xC31, 0xC, zero, 1, ev, 2, 130) == 1 && ev[0].turn == 0);
-        CHECK(d.feed(0xC31, 0xC, one, 1, ev, 2, 140) == 1 && ev[0].turn == 0);  // consumed
-        d.feed(0xC31, 0xC, zero, 1, ev, 2, 150);
-        CHECK(d.feed(0xC30, 0xC, opposite, 1, ev, 2, 200) == 0);
-        CHECK(d.feed(0xC31, 0xC, one, 1, ev, 2, 300) == 1 && ev[0].turn == 1);
-        d.feed(0xC31, 0xC, zero, 1, ev, 2, 310);
-        d.feed(0xC30, 0xC, notch, 1, ev, 2, 400);
-        d.feed(0xC30, 0xC, notch, 1, ev, 2, 2400);  // a repeat does not refresh the turn
-        CHECK(d.feed(0xC31, 0xC, one, 1, ev, 2, 2401) == 1 && ev[0].turn == 0);
-        d.feed(0xC30, 0xC, opposite, 1, ev, 2, 2500);
-        d.reset();
-        CHECK(d.feed(0xC31, 0xC, one, 1, ev, 2, 2510) == 1 && ev[0].turn == 0);  // link reset
-        setenv("NBT_KOMBI_TRACKS_PRESS", "0", 1);
-        CHECK(readMflConfig().n == 4);
-        setenv("NBT_KOMBI_TRACKS_PRESS", "C40:1", 1);
-        c = readMflConfig();
-        CHECK(c.n == 5 && c.b[4].fkt == 0xC40 && c.b[4].value == 1 && c.b[4].key == kMflWheelKey);
-        unsetenv("NBT_KOMBI_TRACKS_PRESS");
-        setenv("NBT_KOMBI_TRACKS", "0", 1);
-        CHECK(readMflConfig().n == 4);
-        unsetenv("NBT_KOMBI_TRACKS");
-        CHECK(readMflConfig().n == 4);
-    }
-
-    // ---- NBT_KOMBI_LIST unset: the cluster list is on by default, so the thumb-wheel press is bound; =0 drops it
-    {
-        unsetenv("NBT_KOMBI_TRACKS"); unsetenv("NBT_KOMBI_TRACKS_PRESS"); unsetenv("NBT_KOMBI_LIST");
-        CHECK(kombiListEnabled());
-        MflConfig c = readMflConfig();
-        CHECK(c.n == 5 && c.b[4].fkt == 0xC31 && c.b[4].key == kMflWheelKey);
-        setenv("NBT_KOMBI_LIST", "1", 1);
-        CHECK(kombiListEnabled() && readMflConfig().n == 5);
-        setenv("NBT_KOMBI_LIST", "0", 1);
-        CHECK(!kombiListEnabled() && readMflConfig().n == 4);
-        unsetenv("NBT_KOMBI_LIST");
-    }
-    // #431: without NBT_KOMBI_LIST the list is on for a J29 Supra only (Toyota head unit and profile j29); a BMW with no
-    // NBT_CLUSTER also reports "j29", so the make decides. An explicit value always wins and is left alone.
-    {
-        CHECK(kombiListDefault(true, "j29"));
-        CHECK(!kombiListDefault(false, "j29"));
-        CHECK(!kombiListDefault(true, "6wa") && !kombiListDefault(false, "6wb") && !kombiListDefault(true, NULL));
-        bool fromEnv = true;
-        unsetenv("NBT_KOMBI_LIST");
-        CHECK(!applyKombiListDefault(false, "j29", &fromEnv) && !fromEnv && !kombiListEnabled());
-        CHECK(readMflConfig().n == 4);                         // a BMW keeps the thumb-wheel press for #299 / 6wa-f15
-        unsetenv("NBT_KOMBI_LIST");
-        CHECK(applyKombiListDefault(true, "j29", &fromEnv) && !fromEnv && kombiListEnabled());
-        CHECK(readMflConfig().n == 5);
-        setenv("NBT_KOMBI_LIST", "1", 1);
-        CHECK(applyKombiListDefault(false, "6wb", &fromEnv) && fromEnv);     // asked for on a BMW: on
-        setenv("NBT_KOMBI_LIST", "0", 1);
-        CHECK(!applyKombiListDefault(true, "j29", &fromEnv) && fromEnv);     // asked off on the Supra: off
-        setenv("NBT_KOMBI_LIST", "junk", 1);
-        CHECK(!applyKombiListDefault(false, "j29", &fromEnv) && !fromEnv && !kombiListEnabled());
-        unsetenv("NBT_KOMBI_LIST");
     }
 
     if (fails) { printf("%d check(s) failed\n", fails); return 1; }

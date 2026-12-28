@@ -13,7 +13,7 @@ It also uses open source work of others, changed for iDrive 4 in 2026. They keep
 | Android Auto, in `app` | [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) by nanaisu, commit `5d52a85` | [PolyForm Noncommercial 1.0.0](LICENSE.md) |
 | CarPlay and cluster | See "GPLv3 parts" | [GPL-3.0-only](LICENSE-GPL-3.0.txt) |
 | Windows installer, in `installer` | Kordoff @ Cars Done | [GPL-3.0-only](LICENSE-GPL-3.0.txt) |
-| Libraries, fonts and drawings | [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), for the exe also [THIRD-PARTY-LICENSES-INSTALLER.txt](THIRD-PARTY-LICENSES-INSTALLER.txt) | their own |
+| Libraries | [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), for the exe also [THIRD-PARTY-LICENSES-INSTALLER.txt](THIRD-PARTY-LICENSES-INSTALLER.txt) | their own |
 
 The `SPDX-License-Identifier` line in a file decides. Files without one, and not named below, are under PolyForm Noncommercial.
 `nbt-carplay` is under the GPL. `nbt-aad` and the menu entries have PolyForm code, so they are for **noncommercial use only**: "Selling it, or

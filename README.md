@@ -2,7 +2,7 @@
 
 Android Auto and Apple CarPlay on the car's own screen, with the iDrive controller, without extra hardware.
 
-**Version 1.5 beta.** Versions 1.0 to 1.4 beta have been tested in a car. **What is new in 1.5 has only been tested on a PC so far.** What changed:
+**Version 1.6 pre-release, a test build.** Versions 1.0 to 1.4 beta have been tested in a car. **1.5 beta and 1.6 pre-release have only been tested on a PC so far.** What changed:
 [CHANGELOG.md](CHANGELOG.md). If you try it, [TESTING.md](TESTING.md) says what to look for.
 
 ## Is it for my car?
@@ -86,7 +86,7 @@ The source is open: read it, change it and share it. Two licences apply:
 - **The CarPlay program, the cluster code and the Windows installer**: GNU GPL version 3.
 
 [NOTICE.md](NOTICE.md) says which part has which licence. [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) has the licences of the
-libraries and fonts.
+libraries.
 
 Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 
