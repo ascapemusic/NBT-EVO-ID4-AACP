@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Kordoff @ Cars Done
+"""The installer's window, and the same without a window:
+
+    python app.py                              the window
+    python app.py check|install|logs|restart|uninstall [--host 169.254.199.99]      on the command line; it asks for the password
+
+It installs the package that make_package.py made."""
+import argparse
+import getpass
+import os
+import queue
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+import headunit
+from headunit import Problem
+
+NAME = 'NBT Evo ID4 Installer'
+HOST = '169.254.199.99'                     # the usual address of the head unit on the ENET cable
+HERE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))      # _MEIPASS: inside the exe
+PACKAGE = HERE / 'package' if hasattr(sys, '_MEIPASS') else HERE.parent / 'out' / 'installer' / 'package'
+LICENCES = HERE / 'licences' if hasattr(sys, '_MEIPASS') else HERE.parent
+WEBSITE = 'https://cars-done.com'
+CONTACT = (('WhatsApp', 'https://wa.me/359895653175', '#25d366'), ('Viber', 'viber://chat?number=%2B359895653175', '#7360f2'),
+           ('Telegram', 'https://t.me/+359895653175', '#229ed9'))       # a chat with Cars Done
+
+PARKED = ('The head unit restarts%s. The screen goes dark for about a minute, and there are no parking sensors and no reversing camera '
+          'until it is back.\n\nIs the car parked, with the gear in P?')
+UNTRIED = ('This head unit has the software %s. Nobody has tried this project on it yet: the menu entries may not appear, or Android Auto '
+           'and Apple CarPlay may not start. You can uninstall again.\n\nInstall anyway?')
+WELCOME = '''Before you start:
+  -  Park the car, gear in P, ignition on, with a battery charger if you have one.
+  -  Connect the laptop to the car with an ENET cable.
+  -  SSH has to be open on the head unit. This installer does not open it.
+
+Then type the root password of the head unit and press Install.
+'''
+ABOUT = '''%s %s
+
+Android Auto and Apple CarPlay for the BMW NBT Evo with iDrive 4. Free and open source, for noncommercial use.
+
+Developed by Kordoff @ Cars Done. With open source work by nanaisu (NBT-AAD), Valentin Radu, JayJay3071 and other contributors of NBT \
+Android Auto / CarPlay. The installer itself is under the GNU GPL version 3.
+
+Without any warranty. Not affiliated with BMW, Apple or Google.
+
+Open the folder with all licences?'''
+
+
+def package_version():
+    try:
+        return headunit.load_package(PACKAGE)[0]
+    except Problem:
+        return ''
+
+
+def can_open(link):
+    """False: a link for an app that is not on this PC. Windows would then offer to look for one in its store."""
+    scheme = link.split(':')[0]
+    if sys.platform != 'win32' or scheme in ('http', 'https'):
+        return True
+    import winreg
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, scheme + r'\shell\open\command'))
+        return True
+    except OSError:
+        return False
+
+
+def do(job, unit, report, target=None, package=None, accept=None):
+    if job == 'check':
+        headunit.check(unit, report)
+    elif job == 'install':
+        headunit.install(unit, report, package, accept)
+        try:
+            headunit.restart(unit, report)
+        except Problem as problem:
+            raise Problem('It is installed, but the head unit was not restarted. Press Restart head unit, or restart it the way you normally '
+                          'do.\n%s' % problem) from problem
+        report.log('Then: Multimedia > Android Auto or Apple CarPlay.')
+    elif job == 'logs':
+        headunit.save_logs(unit, report, target)
+    else:
+        {'restart': headunit.restart, 'uninstall': headunit.uninstall}[job](unit, report)
+
+
+def log_name():
+    return 'nbt-evo-id4-logs-%s.zip' % time.strftime('%Y%m%d-%H%M%S')
+
+
+# ----------------------------------------------------------------------------------------------------------------------------------
+class Window(headunit.Report):
+    HEAD, PAGE, CARD, INK, SOFT = '#14171c', '#f3f5f8', '#ffffff', '#1b1f26', '#667080'
+    BLUE, LINE, RED = '#1668dc', '#d8dde5', '#c0362c'
+
+    def __init__(self):
+        import tkinter as tk
+        from tkinter import filedialog, messagebox, ttk
+        self.tk, self.ttk, self.boxes, self.files = tk, ttk, messagebox, filedialog
+        if sys.platform == 'win32':
+            import ctypes
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)      # sharp text on scaled screens
+            except (AttributeError, OSError):
+                pass
+        self.root = root = tk.Tk()
+        root.withdraw()
+        self.scale = max(1.0, root.winfo_fpixels('1i') / 96)
+        self.version = package_version()
+        self.inbox = queue.Queue()          # the worker never touches the window: it puts functions in here
+        self.busy = False
+        self.build()
+        root.protocol('WM_DELETE_WINDOW', self.close)
+        width = min(self.px(820), root.winfo_screenwidth() - 40)
+        height = min(self.px(720), root.winfo_screenheight() - 90)
+        root.geometry('%dx%d+%d+%d' % (width, height, (root.winfo_screenwidth() - width) // 2,
+                                       max(0, (root.winfo_screenheight() - height) // 2 - 20)))
+        root.minsize(min(self.px(720), width), min(self.px(560), height))
+        root.deiconify()
+        self.look()
+
+    def px(self, size):
+        return round(size * self.scale)
+
+    def font(self, size, weight='normal', family='Segoe UI'):
+        return (family, -self.px(size), weight)
+
+    def build(self):
+        tk, px = self.tk, self.px
+        root = self.root
+        root.title(NAME)
+        root.configure(bg=self.PAGE)
+        if sys.platform == 'win32':
+            root.iconbitmap(str(HERE / 'assets' / 'installer.ico'))
+
+        head = tk.Frame(root, bg=self.HEAD, padx=px(28), pady=px(18))
+        head.pack(fill='x')
+        size = min((200, 250, 300, 400), key=lambda width: abs(width - px(200)))
+        self.logo = tk.PhotoImage(file=str(HERE / 'assets' / ('cars-done-%d.png' % size)))
+        logo = tk.Label(head, image=self.logo, bg=self.HEAD, bd=0, cursor='hand2')
+        logo.pack(side='left')
+        logo.bind('<Button-1>', lambda _: webbrowser.open(WEBSITE))
+        title = tk.Frame(head, bg=self.HEAD)
+        title.pack(side='left', padx=(px(28), 0))
+        tk.Label(title, text='NBT Evo ID4', bg=self.HEAD, fg='white', font=self.font(26, 'bold')).pack(anchor='w')
+        tk.Label(title, text='Android Auto and Apple CarPlay for iDrive 4', bg=self.HEAD, fg='#c3cad6', font=self.font(14)).pack(anchor='w')
+        tk.Label(title, text='Version ' + self.version if self.version else 'No package: run make_package.py first', bg=self.HEAD,
+                 fg='#8d97a8', font=self.font(12)).pack(anchor='w', pady=(px(4), 0))
+
+        foot = tk.Frame(root, bg=self.PAGE, padx=px(28))
+        foot.pack(side='bottom', fill='x', pady=(0, px(12)))
+        self.link(foot, 'About and licences', self.about).pack(side='right')
+        self.link(foot, 'cars-done.com', lambda: webbrowser.open(WEBSITE)).pack(side='left')
+        tk.Label(foot, text='Questions? Write to us:', bg=self.PAGE, fg=self.SOFT, font=self.font(12)).pack(side='left', padx=(px(24), px(4)))
+        self.contacts = {}
+        for name, link, colour in CONTACT:
+            self.contacts[name] = tk.Button(foot, text=name, command=lambda name=name, link=link: self.contact(name, link), bg=colour, fg='white',
+                                            activebackground=colour, activeforeground='white', relief='flat', bd=0, padx=px(10), pady=px(3),
+                                            font=self.font(12, 'bold'), cursor='hand2')
+            self.contacts[name].pack(side='left', padx=(px(6), 0))
+
+        page = tk.Frame(root, bg=self.PAGE, padx=px(28), pady=px(18))
+        page.pack(fill='both', expand=True)
+        entries = tk.Frame(page, bg=self.PAGE)
+        entries.pack(fill='x')
+        self.host = self.entry(entries, 'IP address of the head unit', 0)
+        self.host.insert(0, HOST)
+        self.password = self.entry(entries, 'Root password', 1, show='\u2022')
+        self.password.bind('<Return>', lambda _: self.start('install'))
+        self.password.focus_set()
+
+        row = tk.Frame(page, bg=self.PAGE)
+        row.pack(fill='x', pady=(px(16), px(16)))
+        self.buttons = [self.button(row, 'Install / Update', 'install', self.BLUE, 'white', '#0f56b8')]
+        self.buttons[0].pack(side='left')
+        for text, job, colour in (('Uninstall', 'uninstall', self.RED), ('Restart head unit', 'restart', self.INK), ('Save logs', 'logs', self.INK)):
+            button = self.button(row, text, job, self.CARD, colour, '#e8ecf2')
+            button.pack(side='right', padx=(px(8), 0))
+            self.buttons.append(button)
+
+        self.status = tk.Label(page, text='Ready', bg=self.PAGE, fg=self.INK, font=self.font(13), anchor='w')
+        self.status.pack(fill='x')
+        self.bar = tk.Canvas(page, height=px(6), bg=self.LINE, highlightthickness=0)
+        self.bar.pack(fill='x', pady=(px(6), px(16)))
+        self.part = self.bar.create_rectangle(0, 0, 0, 0, fill=self.BLUE, width=0)
+        self.fraction = 0                   # None: a piece that moves to and fro
+
+        box = tk.Frame(page, bg=self.CARD, highlightbackground=self.LINE, highlightthickness=1)
+        box.pack(fill='both', expand=True)
+        scroll = self.ttk.Scrollbar(box)
+        scroll.pack(side='right', fill='y')
+        self.text = tk.Text(box, height=6, bg=self.CARD, fg=self.INK, bd=0, padx=px(14), pady=px(10), wrap='word', font=self.font(13),
+                            spacing1=px(2), yscrollcommand=scroll.set, state='disabled', cursor='arrow')
+        self.text.pack(side='left', fill='both', expand=True)
+        self.text.tag_configure('bad', foreground=self.RED)
+        self.text.tag_configure('good', foreground='#1a7f45')
+        scroll.configure(command=self.text.yview)
+        self.write(WELCOME)
+        if not self.version:
+            self.buttons[0].configure(state='disabled', bg=self.LINE)
+
+    def entry(self, parent, label, column, **options):
+        tk, px = self.tk, self.px
+        parent.columnconfigure(column, weight=1, uniform='entries')
+        gap = (0, px(8)) if column == 0 else (px(8), 0)
+        tk.Label(parent, text=label, bg=self.PAGE, fg=self.SOFT, font=self.font(12)).grid(row=0, column=column, sticky='w', padx=gap)
+        frame = tk.Frame(parent, bg=self.CARD, highlightbackground=self.LINE, highlightcolor=self.BLUE, highlightthickness=1)
+        frame.grid(row=1, column=column, sticky='ew', padx=gap, pady=(px(3), 0))
+        entry = tk.Entry(frame, bd=0, bg=self.CARD, fg=self.INK, font=self.font(15), disabledbackground=self.PAGE, **options)
+        entry.pack(fill='x', padx=px(10), pady=px(8))
+        return entry
+
+    def button(self, parent, text, job, back, ink, hover):
+        button = self.tk.Button(parent, text=text, command=lambda: self.start(job), bg=back, fg=ink, activebackground=hover, activeforeground=ink,
+                                disabledforeground='#a4abb7', relief='flat', bd=0, padx=self.px(18), pady=self.px(9),
+                                font=self.font(14, 'bold' if job == 'install' else 'normal'), cursor='hand2')
+        button.bind('<Enter>', lambda _: button['state'] == 'normal' and button.configure(bg=hover))
+        button.bind('<Leave>', lambda _: button['state'] == 'normal' and button.configure(bg=back))
+        return button
+
+    def link(self, parent, text, command):
+        label = self.tk.Label(parent, text=text, bg=self.PAGE, fg=self.BLUE, font=self.font(12), cursor='hand2')
+        label.bind('<Button-1>', lambda _: command())
+        return label
+
+    # what the worker calls
+    def log(self, text):
+        self.inbox.put(lambda: self.write(text))
+
+    def progress(self, fraction, text):
+        self.inbox.put(lambda: self.show(fraction, text))
+
+    def ask(self, title, text):
+        """a yes / no question from the worker, which waits for the answer"""
+        answer = queue.Queue()
+        self.inbox.put(lambda: answer.put(self.boxes.askyesno(title, text, icon='warning', default='no', parent=self.root)))
+        return answer.get()
+
+    # what only the window's own thread calls
+    def look(self):
+        try:
+            while True:
+                self.inbox.get_nowait()()
+        except queue.Empty:
+            pass
+        self.paint()
+        self.root.after(30, self.look)
+
+    def write(self, text, tag=''):
+        self.text.configure(state='normal')
+        self.text.insert('end', text + '\n', tag)
+        self.text.configure(state='disabled')
+        self.text.see('end')
+
+    def show(self, fraction, text):
+        self.status.configure(text=text)
+        self.fraction = fraction
+
+    def paint(self):
+        width, height = self.bar.winfo_width(), self.bar.winfo_height()
+        if self.fraction is None:
+            place = abs(time.monotonic() % 3 / 1.5 - 1) * 0.75
+            self.bar.coords(self.part, place * width, 0, (place + 0.25) * width, height)
+        else:
+            self.bar.coords(self.part, 0, 0, self.fraction * width, height)
+
+    def start(self, job):
+        if self.busy or (job == 'install' and not self.version):
+            return
+        host, password, target = self.host.get().strip(), self.password.get(), None
+        if not host or not password:
+            self.boxes.showinfo(NAME, 'Please type the IP address and the root password of the head unit.', parent=self.root)
+            return
+        if job in ('install', 'restart'):
+            when = ' at the end' if job == 'install' else ''
+            if not self.boxes.askyesno('Is the car parked?', PARKED % when, icon='warning', default='no', parent=self.root):
+                return
+        elif job == 'uninstall':
+            if not self.boxes.askyesno(NAME, 'Remove Android Auto and Apple CarPlay from the head unit?', icon='warning', default='no',
+                                       parent=self.root):
+                return
+        elif job == 'logs':
+            target = self.files.asksaveasfilename(parent=self.root, initialfile=log_name(), defaultextension='.zip',
+                                                  filetypes=[('Zip file', '*.zip')])
+            if not target:
+                return
+        self.busy = True
+        for button in self.buttons:
+            button.configure(state='disabled')
+        self.buttons[0].configure(bg=self.LINE)
+        self.text.configure(state='normal')
+        self.text.delete('1.0', 'end')
+        self.text.configure(state='disabled')
+        self.show(None, 'Connecting')
+        threading.Thread(target=self.work, args=(job, host, password, target), daemon=True).start()
+
+    def work(self, job, host, password, target):
+        try:
+            package = headunit.load_package(PACKAGE) if job == 'install' else None
+            with headunit.HeadUnit(host, password) as unit:
+                do(job, unit, self, target, package, lambda version: self.ask('New software version', UNTRIED % version))
+            self.inbox.put(lambda: self.finish(True, 'Done'))
+        except Problem as problem:
+            text = str(problem)
+            self.inbox.put(lambda: self.finish(False, text))
+        except Exception as error:          # a fault of this program: say so instead of standing still
+            text = 'Unexpected fault: %s: %s' % (type(error).__name__, error)
+            self.inbox.put(lambda: self.finish(False, text))
+
+    def finish(self, good, text):
+        self.busy = False
+        self.show(1 if good else 0, 'Done' if good else 'Stopped')
+        self.write(text, 'good' if good else 'bad')
+        for button in self.buttons[0 if self.version else 1:]:
+            button.configure(state='normal')
+        self.buttons[0].configure(bg=self.BLUE if self.version else self.LINE)
+
+    def contact(self, name, link):
+        if not can_open(link):
+            self.boxes.showinfo(NAME, '%s is not on this PC. Please try one of the others.' % name, parent=self.root)
+        elif sys.platform == 'win32':
+            os.startfile(link)
+        else:
+            webbrowser.open(link)
+
+    def about(self):
+        if self.boxes.askyesno('About', ABOUT % (NAME, self.version), icon='info', default='no', parent=self.root):
+            os.startfile(LICENCES) if sys.platform == 'win32' else webbrowser.open(LICENCES.as_uri())
+
+    def close(self):
+        if self.busy and not self.boxes.askyesno(NAME, 'The installer is still working. Close it anyway?', icon='warning', default='no',
+                                                 parent=self.root):
+            return
+        self.root.destroy()
+
+
+# ----------------------------------------------------------------------------------------------------------------------------------
+def command_line(options):
+    def yes(text):
+        return options.yes or input(text + ' [y/N] ').strip().lower() in ('y', 'yes')
+
+    package = headunit.load_package(PACKAGE) if options.job == 'install' else None
+    if options.job in ('install', 'restart') and not yes(PARKED % (' at the end' if options.job == 'install' else '')):
+        return
+    password = getpass.getpass('Root password of %s: ' % options.host)
+    with headunit.HeadUnit(options.host, password, options.port) as unit:
+        do(options.job, unit, headunit.Report(), log_name(), package, lambda version: yes(UNTRIED % version))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=NAME)
+    parser.add_argument('job', nargs='?', choices=['check', 'install', 'logs', 'restart', 'uninstall'], help='nothing: open the window')
+    parser.add_argument('--host', default=HOST)
+    parser.add_argument('--port', type=int, default=22)
+    parser.add_argument('--yes', action='store_true', help='the car is parked, and an untried software version is fine')
+    options = parser.parse_args()
+    if not options.job:
+        Window().root.mainloop()
+        return
+    try:
+        command_line(options)
+    except Problem as problem:
+        sys.exit(str(problem))
+
+
+if __name__ == '__main__':
+    main()

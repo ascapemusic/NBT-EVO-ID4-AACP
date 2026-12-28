@@ -1,0 +1,6 @@
+# LF everywhere, also on Windows: the tests run on Linux, the shell scripts in the car, and one test compares a file byte for byte.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.zip binary
+*.bin binary

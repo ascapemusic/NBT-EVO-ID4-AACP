@@ -1,0 +1,47 @@
+name: Car report
+description: It works, or it does not, in my car
+title: "[Car] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Good news is as useful as bad news. What to try is in TESTING.md.
+        **Take names, addresses, the VIN and hotspot passwords out of logs and pictures first.**
+  - type: input
+    id: car
+    attributes: {label: Car and year, placeholder: "BMW F30, 2014"}
+    validations: {required: true}
+  - type: input
+    id: software
+    attributes: {label: Head unit software, placeholder: "NBTevo_D15252I"}
+    validations: {required: true}
+  - type: dropdown
+    id: cluster
+    attributes: {label: Instrument cluster, options: ["6WA", "6WB", "Another one", "I do not know"]}
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: Version of this project, description: "In the car: menu entry > About", placeholder: "1.5 beta"}
+    validations: {required: true}
+  - type: input
+    id: phone
+    attributes: {label: Phone and its version, placeholder: "Pixel 9, Android 16"}
+    validations: {required: true}
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: What did you try?
+      options:
+        - label: Android Auto without a cable
+        - label: Android Auto by cable
+        - label: CarPlay without a cable
+        - label: CarPlay by cable
+  - type: textarea
+    id: works
+    attributes: {label: What works, description: "Numbers of the steps in TESTING.md are enough"}
+  - type: textarea
+    id: fails
+    attributes: {label: What does not work, description: "The step, and what happened instead"}
+  - type: textarea
+    id: logs
+    attributes: {label: Logs, description: "Saved before the head unit was restarted, see INSTALL.md. Drop the files here"}

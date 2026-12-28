@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The "Android Auto" row of iDrive 4's Multimedia menu (nbt_aad4_app.cpp) and its page. Laid out like BMW's own apps
+     on iDrive 4 (TerminalUIApp, SecurityMenu): the row is an hmiAction, iDrive opens the page by itself, and the app has
+     exactly one top page (an hmiState without parentId). With more than one, iDrive never showed the second (car
+     2026-12-15). The page: Open / Restart / Stop Android Auto, "Start with the car", "Reboot head unit" and a status
+     line (raDataModel 44, with the icon, not selectable, as SecurityMenu's state 16). Icon 55001 from the NBT Android
+     Auto / CarPlay project's menu entry. Texts: make_db.py. -->
+<pluginApps>
+  <pluginApp applicationType="Multimedia" applicationWeight="200" text="Android Auto">
+    <comment/>
+    <entryButton action="5" id="1" model="3" imageModel="4">
+      <properties/>
+    </entryButton>
+    <actions>
+      <hmiAction id="5" target="10"/>
+      <raAction id="32"/>
+      <raAction id="34"/>
+      <raAction id="36"/>
+      <raAction id="37"/>
+      <raAction id="38"/>
+      <raAction id="39"/>
+      <raAction id="31"/>
+      <raAction id="30"/>
+      <raAction id="33"/>
+      <raAction id="101"/>
+      <raAction id="102"/>
+      <raAction id="103"/>
+      <raAction id="104"/>
+      <raAction id="105"/>
+      <raAction id="106"/>
+      <raAction id="107"/>
+      <raAction id="108"/>
+    </actions>
+    <models>
+      <textIdModel id="3" textId="1">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="40" textId="2">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="41" textId="3">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="42" textId="4">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="43" textId="5">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="46" textId="6">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="47" textId="7">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="80" textId="10">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="81" textId="11">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="82" textId="12">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="110" textId="8">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="111" textId="9">
+        <synonyms/>
+      </textIdModel>
+      <imageIdModel id="4" imageId="55001"/>
+      <imageIdModel id="12" imageId="55001"/>
+      <raDataModel id="44" modelType="Richtext"/>
+      <raBoolModel id="45"/>
+      <raDataModel id="48" modelType="Richtext"/>
+      <raDataModel id="49" modelType="Richtext"/>
+      <raDataModel id="50" modelType="Richtext"/>
+      <raDataModel id="112" modelType="Richtext"/>
+      <raDataModel id="113" modelType="Richtext"/>
+      <raDataModel id="114" modelType="Richtext"/>
+      <raDataModel id="115" modelType="Richtext"/>
+      <raDataModel id="116" modelType="Richtext"/>
+      <raDataModel id="117" modelType="Richtext"/>
+      <raDataModel id="118" modelType="Richtext"/>
+    </models>
+    <events>
+      <focusEvent id="54" target="10"/>
+      <focusEvent id="55" target="15"/>
+      <!-- 200-299: parking iDrive on the page while Android Auto is on screen. iDrive refuses each focusEvent after 11
+           uses until its next start, so there are many (parkEvent() in nbt_aad4_app.cpp). -->
+      <focusEvent id="200" target="10"/>
+      <focusEvent id="201" target="10"/>
+      <focusEvent id="202" target="10"/>
+      <focusEvent id="203" target="10"/>
+      <focusEvent id="204" target="10"/>
+      <focusEvent id="205" target="10"/>
+      <focusEvent id="206" target="10"/>
+      <focusEvent id="207" target="10"/>
+      <focusEvent id="208" target="10"/>
+      <focusEvent id="209" target="10"/>
+      <focusEvent id="210" target="10"/>
+      <focusEvent id="211" target="10"/>
+      <focusEvent id="212" target="10"/>
+      <focusEvent id="213" target="10"/>
+      <focusEvent id="214" target="10"/>
+      <focusEvent id="215" target="10"/>
+      <focusEvent id="216" target="10"/>
+      <focusEvent id="217" target="10"/>
+      <focusEvent id="218" target="10"/>
+      <focusEvent id="219" target="10"/>
+      <focusEvent id="220" target="10"/>
+      <focusEvent id="221" target="10"/>
+      <focusEvent id="222" target="10"/>
+      <focusEvent id="223" target="10"/>
+      <focusEvent id="224" target="10"/>
+      <focusEvent id="225" target="10"/>
+      <focusEvent id="226" target="10"/>
+      <focusEvent id="227" target="10"/>
+      <focusEvent id="228" target="10"/>
+      <focusEvent id="229" target="10"/>
+      <focusEvent id="230" target="10"/>
+      <focusEvent id="231" target="10"/>
+      <focusEvent id="232" target="10"/>
+      <focusEvent id="233" target="10"/>
+      <focusEvent id="234" target="10"/>
+      <focusEvent id="235" target="10"/>
+      <focusEvent id="236" target="10"/>
+      <focusEvent id="237" target="10"/>
+      <focusEvent id="238" target="10"/>
+      <focusEvent id="239" target="10"/>
+      <focusEvent id="240" target="10"/>
+      <focusEvent id="241" target="10"/>
+      <focusEvent id="242" target="10"/>
+      <focusEvent id="243" target="10"/>
+      <focusEvent id="244" target="10"/>
+      <focusEvent id="245" target="10"/>
+      <focusEvent id="246" target="10"/>
+      <focusEvent id="247" target="10"/>
+      <focusEvent id="248" target="10"/>
+      <focusEvent id="249" target="10"/>
+      <focusEvent id="250" target="10"/>
+      <focusEvent id="251" target="10"/>
+      <focusEvent id="252" target="10"/>
+      <focusEvent id="253" target="10"/>
+      <focusEvent id="254" target="10"/>
+      <focusEvent id="255" target="10"/>
+      <focusEvent id="256" target="10"/>
+      <focusEvent id="257" target="10"/>
+      <focusEvent id="258" target="10"/>
+      <focusEvent id="259" target="10"/>
+      <focusEvent id="260" target="10"/>
+      <focusEvent id="261" target="10"/>
+      <focusEvent id="262" target="10"/>
+      <focusEvent id="263" target="10"/>
+      <focusEvent id="264" target="10"/>
+      <focusEvent id="265" target="10"/>
+      <focusEvent id="266" target="10"/>
+      <focusEvent id="267" target="10"/>
+      <focusEvent id="268" target="10"/>
+      <focusEvent id="269" target="10"/>
+      <focusEvent id="270" target="10"/>
+      <focusEvent id="271" target="10"/>
+      <focusEvent id="272" target="10"/>
+      <focusEvent id="273" target="10"/>
+      <focusEvent id="274" target="10"/>
+      <focusEvent id="275" target="10"/>
+      <focusEvent id="276" target="10"/>
+      <focusEvent id="277" target="10"/>
+      <focusEvent id="278" target="10"/>
+      <focusEvent id="279" target="10"/>
+      <focusEvent id="280" target="10"/>
+      <focusEvent id="281" target="10"/>
+      <focusEvent id="282" target="10"/>
+      <focusEvent id="283" target="10"/>
+      <focusEvent id="284" target="10"/>
+      <focusEvent id="285" target="10"/>
+      <focusEvent id="286" target="10"/>
+      <focusEvent id="287" target="10"/>
+      <focusEvent id="288" target="10"/>
+      <focusEvent id="289" target="10"/>
+      <focusEvent id="290" target="10"/>
+      <focusEvent id="291" target="10"/>
+      <focusEvent id="292" target="10"/>
+      <focusEvent id="293" target="10"/>
+      <focusEvent id="294" target="10"/>
+      <focusEvent id="295" target="10"/>
+      <focusEvent id="296" target="10"/>
+      <focusEvent id="297" target="10"/>
+      <focusEvent id="298" target="10"/>
+      <focusEvent id="299" target="10"/>
+      <!-- 300-309: the About page, ten uses each -->
+      <focusEvent id="300" target="16"/>
+      <focusEvent id="301" target="16"/>
+      <focusEvent id="302" target="16"/>
+      <focusEvent id="303" target="16"/>
+      <focusEvent id="304" target="16"/>
+      <focusEvent id="305" target="16"/>
+      <focusEvent id="306" target="16"/>
+      <focusEvent id="307" target="16"/>
+      <focusEvent id="308" target="16"/>
+      <focusEvent id="309" target="16"/>
+      <!-- 310-319: the Settings page, the same way -->
+      <focusEvent id="310" target="17"/>
+      <focusEvent id="311" target="17"/>
+      <focusEvent id="312" target="17"/>
+      <focusEvent id="313" target="17"/>
+      <focusEvent id="314" target="17"/>
+      <focusEvent id="315" target="17"/>
+      <focusEvent id="316" target="17"/>
+      <focusEvent id="317" target="17"/>
+      <focusEvent id="318" target="17"/>
+      <focusEvent id="319" target="17"/>
+    </events>
+    <hmiStates>
+      <hmiState id="10" text="Android Auto" textModel="3">
+        <components>
+          <label id="66" imageModel="12" model="44" text="Status">
+            <properties>
+              <property id="2" value="false"/>
+            </properties>
+          </label>
+          <separator id="65"/>
+          <button action="32" id="61" model="40" text="Open Android Auto"/>
+          <button action="34" id="62" model="41" text="Restart Android Auto"/>
+          <button action="36" id="63" model="42" text="Stop Android Auto"/>
+          <checkbox action="37" id="64" model="45" text="Start with the car" textModel="43"/>
+          <button action="30" id="70" model="49" text="Connection"/>
+          <button action="31" id="69" model="48" text="Cluster"/>
+          <button action="33" id="71" model="50" text="Keys"/>
+          <button action="101" id="73" model="110" text="Settings"/>
+          <button action="38" id="67" model="46" text="Reboot head unit"/>
+          <button action="39" id="68" model="47" text="About"/>
+        </components>
+      </hmiState>
+      <!-- An empty sub-page to park iDrive on (<plugin dir>/hold-child); normally iDrive is parked on the page. -->
+      <hmiState id="15" parentId="10" text="Android Auto" textModel="3">
+        <components>
+          <image id="74" model="12">
+            <properties>
+              <property id="2" value="false"/>
+              <property id="3" value="true"/>
+              <property id="9" value="549"/>
+              <property id="10" value="484"/>
+              <property id="20" value="0"/>
+              <property id="21" value="0"/>
+            </properties>
+          </image>
+        </components>
+      </hmiState>
+      <!-- About. Opened by the app
+           (events 300-309), not by an hmiAction: a push in Android Auto reaches the page under it too. -->
+      <hmiState id="16" parentId="10" text="About" textModel="47">
+        <components>
+          <label id="90" model="80" text="Developed by Kordoff @ Cars Done"/>
+          <label id="91" model="81" text="cars-done.com"/>
+          <label id="92" model="82" text="Version"/>
+        </components>
+      </hmiState>
+      <!-- Settings: opened by the app like About (events 310-319), for the same reason. -->
+      <hmiState id="17" parentId="10" text="Settings" textModel="110">
+        <components>
+          <label id="120" model="111" text="Restart Android Auto after a change">
+            <properties>
+              <property id="2" value="false"/>
+            </properties>
+          </label>
+          <separator id="121"/>
+          <button action="102" id="122" model="112" text="Speed limit sign"/>
+          <button action="103" id="123" model="113" text="Driver's side"/>
+          <button action="104" id="124" model="114" text="Car brand"/>
+          <button action="105" id="125" model="115" text="Picture size"/>
+          <button action="106" id="126" model="116" text="Day / night"/>
+          <button action="107" id="127" model="117" text="Phone to front"/>
+          <button action="108" id="128" model="118" text="Voice button held"/>
+        </components>
+      </hmiState>
+    </hmiStates>
+  </pluginApp>
+</pluginApps>

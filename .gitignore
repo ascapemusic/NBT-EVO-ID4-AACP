@@ -1,0 +1,46 @@
+# Build output
+/out/
+/app/build/
+*.o
+*.so
+*.so.*
+*.exe
+*.spec
+# Releases and saved logs; the menu's own zip files belong to the source
+*.zip
+!*_ALL_*.zip
+/installer/build/
+/installer/dist/
+__pycache__/
+/app/tests/NbtAad4/
+
+# Files from a head unit: never publish them
+/id4-local/
+HmiMain3D
+hostapd.conf
+*-ap.cfg
+*-cp.cfg
+*.ap.bak
+*-ap.bak
+ap.bak
+ap.key
+
+# Logs, recordings, passwords and keys
+*.log
+*.pcap
+*.pcapng
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+known_hosts
+.env
+
+# Tools and Windows
+.idea/
+.vscode/
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+desktop.ini

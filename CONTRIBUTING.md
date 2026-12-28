@@ -1,0 +1,75 @@
+# Contributing
+
+Thank you for wanting to help. So far this project knows three software versions, so every other car, phone and pair of hands makes it better. Please write in English.
+
+## Report how it works in your car
+
+No programming needed, and "it works" is as useful as "it does not". Go through [TESTING.md](TESTING.md) and open an issue with the form **Car report**:
+
+- the car, its head unit software (for example `NBTevo_D15252I`) and the cluster (6WA or 6WB)
+- the phone and its version, with or without a cable
+- what worked, and for what did not: the step, and what happened instead
+- the logs, saved **before** the head unit was restarted ([how](INSTALL.md#save-the-logs))
+
+**Take private things out of a log first:** names, addresses, the VIN and hotspot passwords.
+
+If something is broken, use the form **Bug report**.
+
+## Where help is needed
+
+| What | Why |
+|---|---|
+| Other iDrive 4 software versions | Three are tested (see the [README](README.md#is-it-for-my-car)). The key hold, which keeps the controller out of iDrive's menu, knows one HMI version. Another one needs its own addresses in `app/rhmiapp_id4/idrive_key_hold.hpp` |
+| 6WB instrument cluster | Nobody has reported from one yet |
+| Day / night, Automatic | The values of the car's lights are not known. They are in the menu entry's log |
+| What is new in 1.5 beta | Only tested on a PC |
+| Sound over CarPlay by cable | Goes over Bluetooth so far |
+| Menu in other languages | It is English everywhere (`app/rhmiapp_id4/make_db.py`) |
+
+[How it works](app/docs/how-it-works.md) marks everything that is still **(open)**.
+
+## Send a change
+
+1. For anything bigger than a small fix, open an issue first, so that two people do not do the same work.
+2. Fork the repository and make a branch.
+3. Make the change. One topic for each pull request.
+4. Run the tests ([BUILDING.md](BUILDING.md), part 5). Add one if you can: most parts have a test that needs no car.
+5. Open the pull request. Say what you changed, why, and **how it was tested**. "Built and tested on a PC, not in a car" is fine, as long as it says so.
+
+**Style**
+
+- Write like the code around it. The compiler is old: C++ is `gnu++0x`, C is C99.
+- Shell scripts that run on the car are plain `sh` with LF line ends. Many usual commands are missing there.
+- Comments and texts in plain English. Say why, not only what.
+- Changes that also help iDrive 6 are best sent to [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) as well. The folders `app/rhmiapp` and `app/plugin` are its code.
+  They are here only so that its fixes can be taken over.
+
+## Rules for work on a car
+
+These keep other people's cars safe. A change that breaks one of them will not be taken.
+
+- Parked, gear in P, with a battery charger. Never test while driving; on a drive the passenger does it.
+- Try new things from memory (`/dev/shmem`) before they go on the disk: a restart then removes them.
+- Do not change files of BMW's, the firewall or the coding.
+- The reversing camera and the parking sensors always come first.
+- Never use `/sbin/shutdown` on the head unit.
+- Settings of the car that a program changes are saved first and put back.
+
+## Never commit
+
+- Libraries, programs or other files from a head unit, or from the QNX development kit
+- Passwords, SSH keys, hotspot settings, recordings of network traffic
+- Logs or pictures that show a VIN, names, numbers or places
+
+`id4-local/` and `out/` are ignored by Git, for exactly these files.
+
+## Licence of your contribution
+
+Your change to a file is under that file's licence ([NOTICE.md](NOTICE.md) says which):
+
+- **CarPlay and cluster files under the GPL:** GPL-3.0-only, with the additional permissions in [GPL-PERMISSIONS.md](GPL-PERMISSIONS.md) for combining it with NBT-AAD and the head unit's libraries
+- **The installer:** GPL-3.0-only
+- **Everything else:** PolyForm Noncommercial License 1.0.0
+
+New files begin with an `SPDX-License-Identifier` line. By sending a change you confirm that you wrote it, or may pass it on under that licence. If you
+took code from another project, say which one and name its licence.

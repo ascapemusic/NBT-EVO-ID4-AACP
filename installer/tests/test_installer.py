@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Kordoff @ Cars Done
+"""Tests with a pretend head unit: a real SSH server on this PC whose commands run in a folder that looks like the car's disk.
+
+    python tests/test_installer.py          needs paramiko and a shell (Git Bash on Windows)"""
+import hashlib
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+import paramiko
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import app  # noqa: E402
+import headunit  # noqa: E402
+import make_package  # noqa: E402
+import make_zip  # noqa: E402
+from headunit import DATA, FILES, PLUGINS, Problem  # noqa: E402
+
+PASSWORD = 'only-for-this-test'
+SSH = '''import sys
+import paramiko
+client = paramiko.SSHClient()
+client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+client.connect('127.0.0.1', int(sys.argv[1]), 'root', sys.argv[2], look_for_keys=False, allow_agent=False)
+channel = client.get_transport().open_session()
+channel.exec_command(sys.argv[3])
+channel.sendall(sys.stdin.buffer.read())
+channel.shutdown_write()
+sys.stdout.buffer.write(channel.makefile('rb').read())
+sys.stdout.buffer.flush()
+sys.exit(channel.recv_exit_status())
+'''
+SHELL = r'C:\Program Files\Git\usr\bin\sh.exe' if sys.platform == 'win32' else '/bin/sh'
+KEY = paramiko.RSAKey.generate(2048)
+# the head unit's own commands. aa.sh is not run: its answers are in the files answer-*
+PRELUDE = '''PATH=/usr/bin:/bin:$PATH
+uname() { cat "$ROOT/uname"; }
+pidin() { echo "programs"; }
+on() { shift 2; "$@"; }
+sh() { echo "$2" >> "$ROOT/calls"; [ "$2" = restore ] && [ ! -f "$ROOT/stuck" ] && rm -f "${1%/*}/ap.bak"; cat "$ROOT/answer-$2" 2>/dev/null; }
+'''
+
+
+class Server(paramiko.ServerInterface):
+    def __init__(self, car):
+        self.car = car
+
+    def get_allowed_auths(self, username):
+        return 'password'
+
+    def check_auth_password(self, username, password):
+        good = (username, password) == ('root', PASSWORD)
+        return paramiko.AUTH_SUCCESSFUL if good else paramiko.AUTH_FAILED
+
+    def check_channel_request(self, kind, number):
+        return paramiko.OPEN_SUCCEEDED
+
+    def check_channel_exec_request(self, channel, command):
+        threading.Thread(target=self.car.run, args=(channel, command.decode()), daemon=True).start()
+        return True
+
+
+class Car:
+    """The pretend head unit. damage(command, data) may change what arrives; pull(command): the cable comes off at this command"""
+
+    def __init__(self, folder):
+        self.root = Path(folder)
+        self.commands, self.transports = [], []
+        self.damage, self.pull = lambda command, data: data, lambda command: False
+        self.silent_restart = False
+        for path in (DATA, '/fs/sda0/opt/hmi/ID4', '/fs/sda0/opt/sys/etc', '/fs/sda0/lib', '/dev/i2c/i2c_1/acp', '/dev/shmem'):
+            self.path(path).mkdir(parents=True)
+        self.path('/fs/sda0/lib/libdce.so.1').write_text('decoder')
+        self.path('/fs/sda0/opt/sys/etc/nbt_version.txt').write_text('version NBTevo_D15252I\n')
+        (self.root / 'uname').write_text('QNX hu-jacinto 6.5.0\n')
+        (self.root / 'answer-reboot').write_text('reboot: on hu-jacinto /opt/car/bin/OnOffDSICommander ecureset\n')
+        self.door = socket.create_server(('127.0.0.1', 0))
+        self.port = self.door.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def path(self, path):
+        return self.root / path.lstrip('/')
+
+    def plugin(self, name):
+        return self.path(PLUGINS + '/' + name)
+
+    def calls(self):
+        return (self.root / 'calls').read_text().split() if (self.root / 'calls').exists() else []
+
+    def files(self):
+        return {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob('*') if p.is_file() and p.name != 'calls'}
+
+    def serve(self):
+        while True:
+            try:
+                connection = self.door.accept()[0]
+            except OSError:
+                return
+            # as old as the car's: only ssh-rsa and hmac-sha1
+            transport = paramiko.Transport(connection, disabled_algorithms={
+                'keys': ['rsa-sha2-512', 'rsa-sha2-256'], 'macs': [m for m in paramiko.Transport._preferred_macs if m != 'hmac-sha1']})
+            transport.add_server_key(KEY)
+            self.transports.append(transport)
+            try:
+                transport.start_server(server=Server(self))
+            except (paramiko.SSHException, EOFError):
+                pass
+
+    def run(self, channel, command):
+        self.commands.append(command)
+        if self.pull(command):
+            channel.get_transport().close()
+            return
+        data = bytearray()
+        while True:
+            part = channel.recv(65536)
+            if not part:
+                break
+            data += part
+        root = self.root.as_posix()
+        if sys.platform == 'win32':
+            root = '/%s%s' % (root[0].lower(), root[2:])
+        there = command
+        if command.startswith('on -f /net/hu-omap '):
+            there = re.sub(r"(^|[\s'])/(fs|dev)/", r'\1%s/\2/' % root, command[len('on -f /net/hu-omap '):])
+        there = there.replace('/net/hu-omap', root)
+        done = subprocess.run([SHELL, '-c', PRELUDE + there], input=self.damage(command, bytes(data)), capture_output=True,
+                              env={**os.environ, 'ROOT': root})
+        try:
+            channel.sendall(done.stdout)
+            channel.sendall_stderr(done.stderr)
+            if command.endswith(' reboot') and b'ecureset' in done.stdout:
+                if not self.silent_restart:
+                    channel.get_transport().close()
+                return
+            channel.send_exit_status(done.returncode)
+            channel.close()
+        except (OSError, EOFError):
+            pass
+
+    def close(self):
+        self.door.close()
+        for transport in self.transports:
+            transport.close()
+
+
+class Quiet(headunit.Report):
+    def __init__(self):
+        self.lines, self.steps = [], []
+
+    def log(self, text):
+        self.lines.append(text)
+
+    def progress(self, fraction, text):
+        self.steps.append(fraction)
+
+
+def build_output(folder, version='9.9 test', filling=b''):
+    """a folder like ../out after the build, with stand-ins for the programs"""
+    program = b'\x7fELF' + bytes(14) + b'\x28\x00' + filling
+    for name in FILES:
+        target = folder / 'menu' / name
+        if name.endswith('/nbt-aad-id4'):
+            target = folder / 'daemon' / 'nbt-aad'
+        elif name.endswith('/nbt-carplay'):
+            target = folder / 'carplay' / 'nbt-carplay'
+        elif name.endswith('.sh'):
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if name.endswith('_Texts.zip'):
+            with zipfile.ZipFile(target, 'w') as texts:
+                texts.writestr('en-UK.txt', '100000=English\n12=Version: %s\n' % version)
+        else:
+            target.write_bytes((program if name.endswith('.so') or 'menu' not in target.parts else b'text ') + name.encode() + os.urandom(50000))
+    return folder
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(prefix='nbt-id4-test-'))
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.package = self.new_package('1.0 test')
+        self.car = Car(self.folder / 'car')
+        self.addCleanup(self.check_commands)
+        self.addCleanup(self.car.close)
+        self.report = Quiet()
+
+    def new_package(self, version, name='package'):
+        folder = self.folder / name
+        make_package.make(build_output(self.folder / (name + '-built'), version), folder)
+        return headunit.load_package(folder)
+
+    def check_commands(self):
+        """after every test: nothing was written outside the two folders, and the forbidden restart was never used"""
+        inside = '/net/hu-omap' + PLUGINS
+        for command in self.car.commands:
+            self.assertNotIn('shutdown', command)
+            for path in re.findall(r"(?:>|rm -f|rm -rf|mkdir|mv -f \S+|chmod \d+) '?(/\S+)", command):
+                self.assertTrue(path.startswith((inside, PLUGINS)), command)
+
+    def connect(self, password=PASSWORD):
+        unit = headunit.HeadUnit('127.0.0.1', password, self.car.port)
+        self.addCleanup(unit.close)
+        return unit
+
+    def install(self, package=None, **options):
+        headunit.install(self.connect(), self.report, package or self.package, **options)
+
+    def assert_installed(self, package):
+        for name, data in package[1].items():
+            self.assertEqual(self.car.plugin(name).read_bytes(), data, name)
+            if sys.platform != 'win32':         # Windows has no such modes
+                self.assertEqual(self.car.plugin(name).stat().st_mode & 0o777, 0o755 if headunit.is_program(name) else 0o644, name)
+        self.assertEqual(self.car.plugin('NbtAad4/VERSION').read_text().strip(), package[0])
+        self.assertEqual([p for p in self.car.files() if p.endswith('.new')], [])
+
+    def refused(self, words, job):
+        """the job stops with these words, and nothing on the head unit has changed"""
+        before = self.car.files()
+        with self.assertRaisesRegex(Problem, words):
+            job()
+        self.assertEqual(self.car.files(), before)
+
+
+class Install(Base):
+    def test_new(self):
+        self.install()
+        self.assert_installed(self.package)
+        for folder in ('', 'NbtAad4/', 'NbtCarPlay4/'):
+            self.assertTrue(self.car.plugin(folder + headunit.MARKER).exists())
+        moves = [command for command in self.car.commands if ' mv -f ' in command]
+        self.assertEqual(len(moves), len(FILES))
+        self.assertTrue(all('.manifest' in command for command in moves[-2:]))      # iDrive never finds half an entry
+        self.assertLess(max(i for i, c in enumerate(self.car.commands) if '.new' in c and 'cat ' in c), self.car.commands.index(moves[0]))
+        steps = [step for step in self.report.steps if step is not None]
+        self.assertEqual(steps, sorted(steps))
+        self.assertLessEqual(steps[-1], 1)
+
+    def test_update_keeps_the_settings(self):
+        self.install()
+        self.car.plugin('NbtAad4/settings').write_text('NBT_WAZE=0\n')
+        self.car.plugin('NbtAad4/crashed').write_text('x')
+        newer = self.new_package('1.1 test', 'newer')
+        self.install(newer)
+        self.assert_installed(newer)
+        self.assertEqual(self.car.plugin('NbtAad4/settings').read_text(), 'NBT_WAZE=0\n')
+        self.assertFalse(self.car.plugin('NbtAad4/crashed').exists())
+
+    def test_same_again_copies_nothing(self):
+        self.install()
+        self.car.commands.clear()
+        self.install()
+        self.assertFalse([command for command in self.car.commands if '.new' in command])
+
+    def test_damaged_copy(self):
+        self.install()
+        self.car.damage = lambda command, data: data[:-1] if 'aa.sh.new' in command or 'nbt-carplay.new' in command else data
+        self.refused('not the same as the original', lambda: self.install(self.new_package('1.1 test', 'newer')))
+
+    def test_cable_pulled(self):
+        self.install()
+        before = {name: self.car.plugin(name).read_bytes() for name in FILES}
+        newer = self.new_package('1.1 test', 'newer')
+        self.car.pull = lambda command: 'NbtAad4.xml.new' in command
+        with self.assertRaisesRegex(Problem, 'connection'):
+            self.install(newer)
+        self.assertEqual({name: self.car.plugin(name).read_bytes() for name in FILES}, before)
+        self.car.pull = lambda command: False
+        self.install(newer)
+        self.assert_installed(newer)
+
+    def test_wrong_password(self):
+        self.refused('did not accept the password', lambda: self.connect('wrong'))
+
+    def test_nobody_there(self):
+        self.car.close()
+        with self.assertRaisesRegex(Problem, 'No connection'):
+            self.connect()
+
+    def test_another_head_unit(self):
+        for change, words in ((lambda: shutil.rmtree(self.car.path('/fs/sda0/opt/hmi/ID4')), 'does not run iDrive 4'),
+                              (lambda: shutil.rmtree(self.car.path('/fs/sda0')), 'not an NBT Evo'),
+                              (lambda: (self.car.root / 'uname').write_text('Linux\n'), 'not a BMW head unit')):
+            change()
+            self.refused(words, self.install)
+
+    def test_untried_software(self):
+        self.car.path(headunit.SOFTWARE).write_text('NBTevo_X99999Z\n')
+        self.refused('NBTevo_X99999Z', self.install)
+        self.install(accept_software=lambda version: version == 'NBTevo_X99999Z')
+        self.assert_installed(self.package)
+
+    def test_tried_software(self):
+        for version in ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E16382A'):
+            self.car.path(headunit.SOFTWARE).write_text('version %s\n' % version)
+            self.install(accept_software=lambda found: self.fail('asked about ' + found))
+            self.assert_installed(self.package)
+
+    def test_folder_of_somebody_else(self):
+        self.car.plugin('NbtCarPlay4').mkdir(parents=True)
+        self.car.plugin('NbtCarPlay4/theirs').write_text('x')
+        self.refused('not from this project', self.install)
+
+
+class Others(Base):
+    def test_restart(self):
+        self.install()
+        headunit.restart(self.connect(), self.report)
+        self.assertEqual(self.car.calls(), ['reboot'])
+
+    def test_restart_without_a_goodbye(self):
+        self.install()
+        self.car.silent_restart = True
+        started = time.monotonic()
+        headunit.restart(self.connect(), self.report)
+        self.assertLess(time.monotonic() - started, 30)
+
+    def test_restart_refused(self):
+        self.refused('Install first', lambda: headunit.restart(self.connect(), self.report))
+        self.install()
+        for answer in ('a software update is running: no reboot\n', ''):
+            (self.car.root / 'answer-reboot').write_text(answer)
+            self.refused('did not restart', lambda: headunit.restart(self.connect(), self.report))
+
+    def test_uninstall(self):
+        self.refused('Nothing of this project', lambda: headunit.uninstall(self.connect(), self.report))
+        self.install()
+        self.car.plugin('NbtAad4/ap.bak').write_text('x')
+        headunit.uninstall(self.connect(), self.report)
+        self.assertEqual(self.car.calls(), ['stop-all', 'restore'])
+        self.assertFalse(self.car.path(PLUGINS).exists())
+
+    def test_uninstall_leaves_other_entries(self):
+        self.install()
+        self.car.plugin('Other').mkdir()
+        self.car.plugin('Other/file').write_text('x')
+        headunit.uninstall(self.connect(), self.report)
+        self.assertEqual(sorted(p.name for p in self.car.path(PLUGINS).iterdir()), [headunit.MARKER, 'Other'])
+
+    def test_uninstall_waits_for_the_hotspot(self):
+        self.install()
+        self.car.plugin('NbtAad4/ap.bak').write_text('x')
+        (self.car.root / 'stuck').write_text('x')
+        self.refused('hotspot settings', lambda: headunit.uninstall(self.connect(), self.report))
+
+    def test_logs(self):
+        self.install()
+        ram = self.car.path('/dev/shmem')
+        vin = 'WBA' + '1A' * 7
+        (ram / 'nbt-aad.log').write_text('hello psk=secret1 "password": "secret2" from 00:11:22:33:44:55 in %s\n' % vin)
+        (ram / 'nbt-aad-id4-ap.cfg').write_text('secret3')
+        (ram / 'other.log').write_text('not ours')
+        target = self.folder / 'logs.zip'
+        headunit.save_logs(self.connect(), self.report, target)
+        with zipfile.ZipFile(target) as archive:
+            self.assertEqual(sorted(archive.namelist()), ['nbt-aad.log', 'overview.txt'])
+            text = archive.read('nbt-aad.log').decode() + archive.read('overview.txt').decode()
+        self.assertIn('hello', text)
+        self.assertIn('NBTevo_D15252I', text)
+        for private in ('secret', '00:11:22', vin):
+            self.assertNotIn(private, text)
+
+
+class Package(Base):
+    def test_damaged(self):
+        path = self.folder / 'package' / FILES[0]
+        path.write_bytes(path.read_bytes() + b'x')
+        with self.assertRaisesRegex(Problem, 'damaged'):
+            headunit.load_package(self.folder / 'package')
+        path.unlink()
+        with self.assertRaisesRegex(Problem, 'cannot be read'):
+            headunit.load_package(self.folder / 'package')
+
+    def test_make_refuses(self):
+        with self.assertRaisesRegex(SystemExit, 'path of this PC'):
+            make_package.make(build_output(self.folder / 'a', filling=rb'C:\Users\somebody\x'), self.folder / 'p')
+        built = build_output(self.folder / 'b')
+        (built / 'carplay' / 'nbt-carplay').write_bytes(b'MZ')
+        with self.assertRaisesRegex(SystemExit, 'Not a program'):
+            make_package.make(built, self.folder / 'p')
+        (built / 'carplay' / 'nbt-carplay').unlink()
+        with self.assertRaisesRegex(SystemExit, 'Missing'):
+            make_package.make(built, self.folder / 'p')
+        self.assertFalse((self.folder / 'p').exists())
+
+
+class ByHand(Base):
+    def test_zip(self):
+        """The download for an installation by hand: install and remove with its menu.sh, as its README.txt says."""
+        with zipfile.ZipFile(make_zip.make(self.folder / 'package', self.folder)) as archive:
+            archive.extractall(self.folder)
+            top = self.folder / archive.namelist()[0].split('/')[0]
+            modes = {entry.filename.split('/', 1)[1]: entry.external_attr >> 16 & 0o777 for entry in archive.infolist()}
+        for name, data in self.package[1].items():
+            self.assertEqual((top / name).read_bytes(), data, name)
+            self.assertEqual(modes[name], 0o755 if headunit.is_program(name) else 0o644, name)
+        self.assertEqual((top / 'NbtAad4/VERSION').read_text().strip(), self.package[0])
+        (self.folder / 'ssh.py').write_text(SSH)
+        (self.folder / 'bin').mkdir()
+        stand_in = self.folder / 'bin' / 'ssh'
+        stand_in.write_bytes(('#!/bin/sh\nfor last; do :; done\nexec "%s" "%s" %d %s "$last"\n' % (
+            Path(sys.executable).as_posix(), (self.folder / 'ssh.py').as_posix(), self.car.port, PASSWORD)).encode())
+        stand_in.chmod(0o755)
+        path = os.pathsep.join([str(self.folder / 'bin'), str(Path(SHELL).parent), os.environ['PATH']])
+        readme = (top / 'README.txt').read_text()
+
+        def menu(*words, entry=''):
+            self.assertIn('./menu.sh ' + ' '.join(words), readme)
+            done = subprocess.run([str(Path(SHELL).with_name(Path(SHELL).name.replace('sh', 'bash', 1))), 'menu.sh', *words], cwd=top, text=True,
+                                  env={**os.environ, 'PATH': path, 'SOCK': 'x', 'HOST': 'root@x', 'ENTRY': entry, 'MSYS_NO_PATHCONV': '1'},
+                                  capture_output=True, stdin=subprocess.DEVNULL)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+        menu('install', 'NbtAad4')
+        menu('install-aa', 'NbtAad4/nbt-aad-id4')
+        menu('install', 'NbtCarPlay4')
+        menu('install-carplay', 'NbtAad4/nbt-carplay')
+        for name, data in self.package[1].items():
+            self.assertEqual(self.car.plugin(name).read_bytes(), data, name)
+        self.car.commands.clear()
+        self.install()                              # the installer knows it, and has nothing to copy
+        self.assertFalse([command for command in self.car.commands if '.new' in command])
+        menu('remove', entry='carplay')
+        menu('remove-aa')
+        menu('remove')
+        self.assertFalse(self.car.path(PLUGINS).exists())
+
+
+class WindowTest(Base):
+    def test_whole_installation(self):
+        try:
+            import tkinter
+            tkinter.Tk().destroy()
+        except Exception as error:
+            self.skipTest('no screen: %s' % error)
+        real, port = headunit.HeadUnit, self.car.port
+        with mock.patch.object(app, 'PACKAGE', self.folder / 'package'), \
+                mock.patch.object(headunit, 'HeadUnit', lambda host, password: real(host, password, port)):
+            window = app.Window()
+            questions = []
+            window.boxes = mock.Mock()
+            window.boxes.askyesno.side_effect = lambda title, *_, **__: questions.append(title) or True
+
+            def job(name):
+                window.start(name)
+                ends = time.monotonic() + 60
+                while window.busy and time.monotonic() < ends:
+                    window.root.update()
+                    time.sleep(0.01)
+                return window.text.get('1.0', 'end'), window.status['text']
+
+            window.host.delete(0, 'end')
+            window.host.insert(0, '127.0.0.1')
+            window.start('install')                             # without a password nothing starts
+            self.assertFalse(window.busy)
+            window.password.insert(0, 'wrong')
+            self.assertIn('did not accept the password', job('install')[0])
+            window.password.delete(0, 'end')
+            window.password.insert(0, PASSWORD)
+            self.car.path(headunit.SOFTWARE).write_text('NBTevo_X99999Z\n')
+            text, status = job('install')
+            self.assertEqual(status, 'Done', text)
+            self.assertIn('New software version', questions)
+            self.assert_installed(self.package)
+            self.assertEqual(self.car.calls(), ['reboot'])
+            self.assertNotIn(PASSWORD, text)
+            self.assertEqual(job('uninstall')[1], 'Done')
+            self.assertFalse(self.car.path(PLUGINS).exists())
+            window.root.destroy()
+
+    def test_contact(self):
+        """Each button opens its chat, and one whose app is missing says so."""
+        window = app.Window()
+        window.root.withdraw()
+        window.boxes, opened = mock.Mock(), []
+        with mock.patch.object(app.os, 'startfile', opened.append, create=True), mock.patch.object(app.webbrowser, 'open', opened.append):
+            with mock.patch.object(app, 'can_open', lambda link: True):
+                for button in window.contacts.values():
+                    button.invoke()
+            self.assertEqual(opened, [link for _, link, _ in app.CONTACT])
+            with mock.patch.object(app, 'can_open', lambda link: not link.startswith('viber')):
+                window.contacts['Viber'].invoke()
+        self.assertEqual(len(opened), 3)
+        self.assertIn('Viber', window.boxes.showinfo.call_args[0][1])
+        self.assertTrue(app.can_open('https://example.invalid'))
+        window.root.destroy()
+
+
+if __name__ == '__main__':
+    unittest.main()

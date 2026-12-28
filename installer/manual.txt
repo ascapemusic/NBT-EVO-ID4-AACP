@@ -1,0 +1,57 @@
+NBT EVO ID4: INSTALLATION BY HAND
+Android Auto and Apple CarPlay for the BMW NBT Evo with iDrive 4
+
+The Windows installer does all of this by itself. These files are for people who are at home on a command line.
+You need root access over SSH; this project does not open it for you. Use it at your own risk.
+
+WHAT IS IN HERE
+  NbtAad4      The Android Auto menu entry and the programs for both entries
+  NbtCarPlay4  The Apple CarPlay menu entry. It needs NbtAad4 too
+  menu.sh      Copies the files over SSH, reads every one back and compares it
+  aa.sh        Needed by menu.sh. The same file as in NbtAad4
+
+INSTALL WITH menu.sh (Windows: in Git Bash)
+  Park the car, gear in P, ignition on, with a battery charger if you have one.
+
+  1. Log in once and leave this window open. ADDRESS is the head unit's IP address, usually 169.254.199.99:
+
+     ssh -M -N -S /tmp/nbt.sock -o ServerAliveInterval=15 -o HostKeyAlgorithms=+ssh-rsa -m hmac-sha1 root@ADDRESS
+
+  2. In a second window, in this folder:
+
+     export SOCK=/tmp/nbt.sock HOST=root@ADDRESS
+     ./menu.sh install NbtAad4
+     ./menu.sh install-aa NbtAad4/nbt-aad-id4
+     ./menu.sh install NbtCarPlay4
+     ./menu.sh install-carplay NbtAad4/nbt-carplay
+
+     Without Apple CarPlay, leave out the last two.
+
+  3. Restart the head unit the way you normally do. Never use /sbin/shutdown on it.
+
+COPY WITH ANOTHER PROGRAM
+  Copy both folders, with the hidden files .installed-by-nbt-aad in them, to this folder. Make it if it is not there:
+
+     /net/hu-omap/fs/sda1/opt/hmi/data/ID4/Plugins
+
+  Then make the programs executable:
+
+     P=/fs/sda1/opt/hmi/data/ID4/Plugins
+     on -f /net/hu-omap chmod 755 $P/NbtAad4/nbt-aad-id4 $P/NbtAad4/nbt-carplay $P/NbtAad4/aa.sh
+     on -f /net/hu-omap chmod 755 $P/NbtAad4/libNbtAad4.so $P/NbtCarPlay4/libNbtCarPlay4.so
+
+  This is for a first installation. For an update use menu.sh or the installer: files that are in use cannot be written over.
+
+UNINSTALL
+  Press Stop in both menu entries first. Then:
+
+     ENTRY=carplay ./menu.sh remove
+     ./menu.sh remove-aa
+     ./menu.sh remove
+
+  If remove-aa refuses, do not go on: restart the head unit and try again. The Windows installer can uninstall it too.
+
+SOURCE AND LICENCES
+  The source is in the project's repository on GitHub, at the tag of this release. Free for noncommercial use: see NOTICE.md.
+
+Kordoff @ Cars Done, https://cars-done.com

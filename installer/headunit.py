@@ -1,0 +1,339 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Kordoff @ Cars Done
+"""What the installer does on an NBT Evo with iDrive 4, over SSH. No window here: see app.py.
+
+SSH ends on the processor hu-jacinto. iDrive and our programs are on hu-omap: its files are under OMAP, and "on -f OMAP CMD" runs
+a command there. Everything goes into two folders in iDrive's writable data. Nothing of BMW's is changed."""
+import hashlib
+import json
+import re
+import shlex
+import time
+import zipfile
+from pathlib import Path
+
+import paramiko
+
+OMAP = '/net/hu-omap'
+DATA = '/fs/sda1/opt/hmi/data/ID4'          # on hu-omap this is also /var/opt/hmi/data/rw
+PLUGINS = DATA + '/Plugins'
+FOLDERS = ('NbtAad4', 'NbtCarPlay4')
+SCRIPT = PLUGINS + '/NbtAad4/aa.sh'
+HOTSPOT_COPY = PLUGINS + '/NbtAad4/ap.bak'  # there while the car's own hotspot settings are not back
+MARKER = '.installed-by-nbt-aad'            # the same as menu.sh's: only folders with it are ours
+RAM = '/dev/shmem'
+SOFTWARE = '/fs/sda0/opt/sys/etc/nbt_version.txt'
+KNOWN_SOFTWARE = ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E16382A')      # head unit software this project ran on
+
+ENTRY = ('lib%s.so', '%s.xml', '%s_ALL_Texts.zip', '%s_ALL_Images.zip', '%s.manifest')
+# in the order in which they are switched over: iDrive looks for .manifest, so those two come last
+FILES = ['NbtAad4/nbt-aad-id4', 'NbtAad4/nbt-carplay', 'NbtAad4/aa.sh']
+FILES += ['%s/%s' % (folder, name % folder) for name in ENTRY for folder in FOLDERS]
+
+
+class Problem(Exception):
+    """Something the person at the laptop has to know. The text is shown as it is."""
+
+
+def is_program(name):
+    return name.endswith(('.so', '.sh', '/nbt-aad-id4', '/nbt-carplay'))
+
+
+def load_package(folder):
+    """(version, {name: bytes}). Refuses a package that is not complete or was damaged."""
+    try:
+        listing = json.loads((Path(folder) / 'package.json').read_text(encoding='utf-8'))
+        if sorted(listing['files']) != sorted(FILES):
+            raise Problem('The package does not have the files it should have.')
+        files = {}
+        for name in FILES:
+            files[name] = (Path(folder) / name).read_bytes()
+            if hashlib.sha256(files[name]).hexdigest() != listing['files'][name]:
+                raise Problem('The package is damaged: ' + name)
+        return re.sub(r'[^\w. -]', '', listing['version']), files
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise Problem('The package cannot be read: %s' % error) from error
+
+
+class Report:
+    """Where a job tells how far it is. The window has its own."""
+
+    def log(self, text):
+        print(text)
+
+    def progress(self, fraction, text):     # fraction None: busy, for an unknown time
+        pass
+
+
+class HeadUnit:
+    def __init__(self, host, password, port=22, user='root'):
+        self.client = paramiko.SSHClient()
+        # a cable to one's own car: there is no key to compare with yet. The log shows it
+        self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        # its OpenSSH is from 2009: of the checks that paramiko offers, only hmac-sha1 worked in the car
+        other_macs = [mac for mac in paramiko.Transport._preferred_macs if mac != 'hmac-sha1']
+        try:
+            self.client.connect(host, port=port, username=user, password=password, look_for_keys=False, allow_agent=False,
+                                timeout=15, banner_timeout=60, auth_timeout=60, disabled_algorithms={'macs': other_macs})
+        except paramiko.AuthenticationException as error:
+            self.close()
+            raise Problem('The head unit did not accept the password.') from error
+        except (paramiko.SSHException, OSError, EOFError) as error:
+            self.close()
+            raise Problem('No connection to %s. Check the cable, the ignition and the IP address, and that SSH is open on the '
+                          'head unit.\n(%s)' % (host, error)) from error
+        self.client.get_transport().set_keepalive(15)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        self.client.close()
+
+    def fingerprint(self):
+        key = self.client.get_transport().get_remote_server_key()
+        return '%s %s' % (key.get_name(), hashlib.sha256(key.asbytes()).hexdigest()[:32])
+
+    def run(self, command, data=b'', timeout=120, check=True, last_word=None):
+        """(exit status, output, errors). The status is None if the connection ended first.
+        last_word: after this output the head unit goes down, so silence is no fault any more."""
+        try:
+            channel = self.client.get_transport().open_session(timeout=20)
+            channel.exec_command(command)
+            channel.settimeout(timeout)
+            if data:
+                channel.sendall(data)
+            channel.shutdown_write()
+        except (AttributeError, paramiko.SSHException, OSError, EOFError) as error:
+            raise Problem('The connection to the head unit was lost. (%s)' % error) from error
+        out, errors, heard, limit = bytearray(), bytearray(), time.monotonic(), timeout
+        while True:
+            news = False
+            while channel.recv_ready():
+                out += channel.recv(65536)
+                news = True
+            while channel.recv_stderr_ready():
+                errors += channel.recv_stderr(65536)
+                news = True
+            if news:
+                heard = time.monotonic()
+                if last_word and last_word in out:
+                    limit = 10
+                continue
+            quiet = time.monotonic() - heard
+            if channel.eof_received or channel.closed:
+                if channel.recv_ready() or channel.recv_stderr_ready():
+                    continue                # came in between the two looks
+                break
+            # the status comes before the last output, so the end of the output counts. A command that leaves a program running never
+            # ends it: then five quiet seconds after the status
+            if channel.exit_status_ready() and quiet > 5:
+                break
+            if quiet > limit:
+                channel.close()
+                if limit != timeout:
+                    return None, bytes(out), bytes(errors)
+                raise Problem('The head unit did not answer in time: ' + command)
+            time.sleep(0.01)
+        ended = time.monotonic()
+        while not channel.exit_status_ready() and not channel.closed and time.monotonic() - ended < 10:
+            time.sleep(0.01)
+        status = channel.recv_exit_status() if channel.exit_status_ready() else -1
+        status = None if status == -1 else status
+        channel.close()
+        if check and status is None:
+            raise Problem('The connection to the head unit was lost.')
+        if check and status != 0:
+            what = (errors or out).decode('utf-8', 'replace').strip()
+            raise Problem('The head unit refused a step (%s): %s\n%s' % (status, command, what))
+        return status, bytes(out), bytes(errors)
+
+    # Paths below are as hu-omap sees them
+    def on_omap(self, command, **options):
+        return self.run('on -f %s %s' % (OMAP, command), **options)
+
+    def has(self, path, kind='e'):
+        return self.run('[ -%s %s ]' % (kind, shlex.quote(OMAP + path)), check=False)[0] == 0
+
+    def read(self, path):
+        """the bytes of a file, None without it"""
+        status, data, _ = self.run('cat ' + shlex.quote(OMAP + path), check=False)
+        return data if status == 0 else None
+
+    def write(self, path, data):
+        self.run('cat > ' + shlex.quote(OMAP + path), data=data)
+
+    def remove(self, *paths):
+        self.run('rm -f ' + ' '.join(shlex.quote(OMAP + path) for path in paths))
+
+
+def words(data):
+    return (data or b'').decode('utf-8', 'replace')
+
+
+def software(unit):
+    found = re.search(r'NBT\w+', words(unit.read(SOFTWARE)))
+    return found.group(0) if found else 'unknown'
+
+
+def check(unit, report):
+    """Only reads. Returns the head unit's software version, or raises Problem if this is another head unit."""
+    report.log('Connected. SSH key %s' % unit.fingerprint())
+    if not words(unit.run('uname -a', check=False)[1]).startswith('QNX'):
+        raise Problem('This is not a BMW head unit. Nothing was changed.')
+    if not unit.has('/fs/sda0', 'd'):
+        raise Problem('This is not an NBT Evo. Nothing was changed.')
+    if not unit.has('/fs/sda0/opt/hmi/ID4', 'd'):
+        raise Problem('This NBT Evo does not run iDrive 4. Nothing was changed.')
+    if not unit.has(DATA, 'd') or not unit.has('/fs/sda0/lib/libdce.so.1'):
+        raise Problem("This head unit lacks iDrive 4's data folder or the video decoder. Nothing was changed.")
+    if unit.on_omap('ls /dev/i2c/i2c_1/acp', check=False)[0] != 0:
+        report.log('Note: the Apple chip was not seen. Apple CarPlay needs it.')
+    version = software(unit)
+    there = words(unit.read(PLUGINS + '/NbtAad4/VERSION')).strip()
+    report.log('Head unit software: ' + version)
+    report.log('Installed now: ' + (there or ('yes, version unknown' if unit.has(SCRIPT) else 'nothing')))
+    return version
+
+
+def install(unit, report, package, accept_software=lambda version: False):
+    """package: from load_package. accept_software(version): go on although nobody has tried this software?
+    Three steps: all new files are copied next to the old ones and read back; only then are they switched over, by renaming; then
+    everything is read once more. If the cable is pulled while copying, what was installed before is untouched."""
+    version, files = package
+    report.log('Package: %s, %d files' % (version, len(files)))
+    report.progress(None, 'Checking the head unit')
+    found = check(unit, report)
+    if found not in KNOWN_SOFTWARE and not accept_software(found):
+        raise Problem('Stopped: nobody has tried the software %s yet. Nothing was changed.' % found)
+
+    for folder in FOLDERS:
+        if unit.has(PLUGINS + '/' + folder) and not unit.has('%s/%s/%s' % (PLUGINS, folder, MARKER)):
+            raise Problem('The folder %s is there already, but it is not from this project. Nothing was changed.' % folder)
+    for path in (PLUGINS, *(PLUGINS + '/' + folder for folder in FOLDERS)):
+        if not unit.has(path, 'd'):
+            there = shlex.quote(OMAP + path)
+            unit.run('mkdir %s && echo nbt-aad > %s/%s' % (there, there, MARKER))
+
+    amount, done, new = sum(map(len, files.values())), 0, []
+    try:
+        for name in FILES:
+            report.progress(0.05 + 0.7 * done / amount, 'Copying ' + name.split('/')[1])
+            path, data = PLUGINS + '/' + name, files[name]
+            done += len(data)
+            if unit.read(path) == data:
+                continue
+            new.append(name)
+            unit.write(path + '.new', data)
+            if unit.read(path + '.new') != data:
+                raise Problem('A copy on the head unit is not the same as the original: %s. What was installed before is still '
+                              'there. Please try again.' % name)
+            unit.on_omap('chmod %s %s' % ('755' if is_program(name) else '644', shlex.quote(path + '.new')))
+    except Problem:
+        try:
+            unit.remove(*(PLUGINS + '/' + name + '.new' for name in new))
+        except Problem:
+            pass                            # no connection: the next installation writes over them
+        raise
+    report.log('Copied: %d files. Already there: %d' % (len(new), len(FILES) - len(new)))
+
+    # iDrive keeps the old library open, so it cannot be written over ("Resource busy"). Renaming works
+    report.progress(0.78, 'Switching over')
+    for name in new:
+        path = shlex.quote(PLUGINS + '/' + name)
+        unit.on_omap('mv -f %s %s' % (shlex.quote(PLUGINS + '/' + name + '.new'), path))
+
+    wrong = []
+    for number, name in enumerate(FILES):
+        report.progress(0.8 + 0.18 * number / len(FILES), 'Comparing')
+        path = PLUGINS + '/' + name
+        if is_program(name):
+            unit.on_omap('chmod 755 ' + shlex.quote(path))
+        if unit.read(path) != files[name]:
+            wrong.append(name)
+    if wrong:
+        raise Problem('Not the same as the original: %s.\nDo not restart the head unit. Press Install again.' % ', '.join(wrong))
+    # an entry that once failed to start has switched itself off with these files. Now it gets a new try
+    unit.remove(*('%s/%s/%s' % (PLUGINS, folder, name) for folder in FOLDERS for name in ('loading', 'crashed')))
+    unit.write(PLUGINS + '/NbtAad4/VERSION', (version + '\n').encode())
+    report.log('Installed. All %d files were read back and are the same as in the package.' % len(FILES))
+
+
+def restart(unit, report):
+    """aa.sh stops both programs, puts the car's hotspot settings back and asks BMW's own OnOffDSICommander for a planned restart.
+    It refuses while a software update runs. Never use /sbin/shutdown."""
+    if not unit.has(SCRIPT):
+        raise Problem('The restart needs the programs on the head unit. Install first, or restart it the way you normally do.')
+    report.progress(None, 'Restarting the head unit')
+    status, out, errors = unit.on_omap('sh %s reboot' % shlex.quote(SCRIPT), timeout=300, check=False, last_word=b'ecureset')
+    text = words(out + errors)
+    if 'ecureset' not in text or 'no reboot' in text or status not in (0, None):
+        raise Problem('The head unit did not restart. It said:\n' + (text.strip() or 'nothing'))
+    report.log('The head unit is restarting. It is back in about a minute.')
+
+
+def uninstall(unit, report):
+    ours = [folder for folder in FOLDERS if unit.has('%s/%s/%s' % (PLUGINS, folder, MARKER))]
+    if not ours:
+        raise Problem('Nothing of this project is on the head unit.')
+    if unit.has(SCRIPT):
+        report.progress(None, 'Stopping Android Auto and Apple CarPlay')
+        script = 'sh ' + shlex.quote(SCRIPT)
+        unit.on_omap(script + ' stop-all', timeout=300, check=False)
+        if unit.has(HOTSPOT_COPY):
+            unit.on_omap(script + ' restore', timeout=120, check=False)
+    if unit.has(HOTSPOT_COPY):
+        raise Problem("Not removed: the car's own hotspot settings could not be put back. Restart the head unit and press Uninstall "
+                      'again.')
+    report.progress(0.6, 'Removing the files')
+    # first both .manifest files: without them iDrive ignores the folders, whatever happens to the rest
+    unit.remove(*('%s/%s/%s.manifest' % (PLUGINS, folder, folder) for folder in ours))
+    for folder in ours:
+        unit.on_omap('rm -rf ' + shlex.quote(PLUGINS + '/' + folder), check=False)
+        if unit.has(PLUGINS + '/' + folder):
+            raise Problem('The menu entries are switched off, but the folder %s could not be removed. Restart the head unit and press '
+                          'Uninstall again.' % folder)
+    left = words(unit.run('ls -A ' + shlex.quote(OMAP + PLUGINS), check=False)[1]).split()
+    if left == [MARKER]:                    # made by us, and nobody else uses it
+        unit.on_omap('rm -rf ' + shlex.quote(PLUGINS), check=False)
+    report.log('Removed. The menu entries are gone after the next restart of the head unit.')
+
+
+PRIVATE = [
+    (re.compile(rb'(?i)((?:pass(?:word|phrase)?|psk|wpa_passphrase)["\']?\s*[=:]\s*)("[^"]*"|\'[^\']*\'|[^\s,;]+)'), rb'\1***'),
+    (re.compile(rb'\b(?:[0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\b'), rb'xx:xx:xx:xx:xx:\1'),     # network and Bluetooth addresses
+    (re.compile(rb'\b(?:WB|WM|SC|NM|4U|5U|5Y|3M)[A-HJ-NPR-Z0-9]{15}\b'), rb'***VIN***'),
+]
+
+
+def without_private(data):
+    for pattern, instead in PRIVATE:
+        data = pattern.sub(instead, data)
+    return data
+
+
+def save_logs(unit, report, target):
+    """One zip with what our programs wrote. Files that hold the hotspot's password are never read."""
+    report.progress(None, 'Collecting the logs')
+    lines = ['Head unit software: ' + software(unit),
+             'Installed: ' + (words(unit.read(PLUGINS + '/NbtAad4/VERSION')).strip() or 'unknown')]
+    names = words(unit.run('ls ' + OMAP + RAM, check=False)[1]).split()
+    names = [name for name in names if re.fullmatch(r'nbt-[\w.-]+\.(log|state)|nbt-aad-state', name)]
+    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
+        saved = 0
+        for name in names:
+            data = unit.read(RAM + '/' + name)
+            if data is not None:
+                archive.writestr(name, without_private(data))
+                saved += 1
+        for title, command in (('Settings', 'cat %s%s/NbtAad4/settings' % (OMAP, PLUGINS)),
+                               ('Files', 'ls -l %s' % ' '.join(OMAP + PLUGINS + '/' + folder for folder in FOLDERS)),
+                               ('System', 'uname -a'), ('Programs', 'on -f %s pidin ar' % OMAP)):
+            lines += ['', '--- ' + title, words(unit.run(command, check=False)[1]).rstrip()]
+        archive.writestr('overview.txt', without_private('\n'.join(lines).encode('utf-8')))
+    report.log('Saved %d logs: %s' % (saved, target))
+    report.log('Passwords, addresses and the VIN are taken out as far as the installer knows them. Look through the logs before you post '
+               'them.')
