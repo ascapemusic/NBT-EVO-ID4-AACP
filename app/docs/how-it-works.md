@@ -2,7 +2,7 @@
 
 For developers: what is known about this head unit, and why the programs do things the way they do.
 
-The project also runs on `NBTevo_E15351B`, `NBTevo_E16202A` and `NBTevo_E16382A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.6 ran in a car. Points
+The project also runs on `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E16202A` and `NBTevo_E16382A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.6 ran in a car. Points
 marked **(open)** were read in BMW's programs or tested on a PC, and not confirmed one by one in the car. If you can confirm or
 correct one, please [tell us](../../CONTRIBUTING.md).
 

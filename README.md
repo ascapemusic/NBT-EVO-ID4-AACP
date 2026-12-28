@@ -10,7 +10,7 @@ Android Auto and Apple CarPlay on the car's own screen, with the iDrive controll
 | | |
 |---|---|
 | Head unit | NBT Evo that still runs **iDrive 4** software |
-| Tested software | `NBTevo_D15252I`, `NBTevo_E15351B`, `NBTevo_E16202A`, `NBTevo_E16382A` |
+| Tested software | `NBTevo_D15252I`, `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E16202A`, `NBTevo_E16382A` |
 | Other iDrive 4 software | Untested. If iDrive's internal interface differs, the menu entries do not appear |
 | iDrive 5 or 6 | No. Use [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) |
 | Original NBT | No. Use [nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto) |

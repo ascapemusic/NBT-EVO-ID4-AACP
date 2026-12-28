@@ -46,7 +46,7 @@ Fixed:
 ## 1.6 pre-release
 
 The same functions as 1.5 beta. It was made as a test build and has been tested in cars since, also with the head unit software
-`NBTevo_E16202A` and `NBTevo_E16382A`.
+`NBTevo_E15413A`, `NBTevo_E16202A` and `NBTevo_E16382A`.
 
 - The Android Auto program is smaller and does the same as before
 

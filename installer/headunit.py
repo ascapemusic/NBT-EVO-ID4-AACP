@@ -26,7 +26,7 @@ KEPT = PLUGINS + '/NbtAad4/logs'            # logs on the disk, of this start of
 SOFTWARE = '/fs/sda0/opt/sys/etc/nbt_version.txt'
 DISK = '/fs/sda1'                           # where DATA is
 SPARE = 1024                                # KB that stay free after copying: settings, and what iDrive writes itself
-KNOWN_SOFTWARE = ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E16202A', 'NBTevo_E16382A')      # head unit software this project ran on
+KNOWN_SOFTWARE = ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E16202A', 'NBTevo_E16382A')      # head unit software this project ran on
 
 ENTRY = ('lib%s.so', '%s.xml', '%s_ALL_Texts.zip', '%s_ALL_Images.zip', '%s.manifest')
 # in the order in which they are switched over: iDrive looks for .manifest, so those two come last
