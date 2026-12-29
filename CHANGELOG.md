@@ -2,10 +2,24 @@
 
 | Version | State |
 |---|---|
-| 1.7.1 beta | A test build. Tested on a PC, not in a car yet |
-| 1.7 beta | A test build. Tested on a PC, not in a car yet |
+| 1.7.2 beta | Tested on a PC, not in a car yet |
+| 1.7.1 beta | Tested in a car |
+| 1.7 beta | Tested in a car |
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
+
+## 1.7.2 beta
+
+- Settings: "Volume bar: On / Off" in both menus. Off: our bar is not drawn over the phone's picture, for example in a MINI, which shows the volume in its light
+  ring. iDrive's own bar on its own screens stays. Counts at once
+- CarPlay's own sound, without a cable: play / pause goes by whether music really plays. Before, play soon after a pause could lose up to 1.5 seconds of the music
+- CarPlay's own sound and Siri: the car's Bluetooth links to the iPhone are closed again within about 0.2 seconds, not up to 3, so Siri should no longer move to
+  them. And while Siri thinks, the car's own source no longer plays in between
+- Calls over CarPlay: background noise from the other person, such as a street or a car, no longer turns your microphone down in the middle of your words. And
+  less of the other person's voice should come back to them as an echo
+- CarPlay's log says for every turn what the iPhone sent and which arrow was made of it, without street names
+- "Save logs" found no USB program on the first head unit it was tried on. It now looks on the head unit's own side, in more folders
+- The installer knows the software `NBTevo_E17235A`
 
 ## 1.7.1 beta
 

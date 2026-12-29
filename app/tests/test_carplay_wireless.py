@@ -323,6 +323,12 @@ def main():
             p.pump(0.1)
         t = open(nav).read()
         check("directions for the cluster", "status=1\ntype=8\n" in t and "dist_m=250" in t and "road=Main Street" in t)
+        def turn_said(*want):
+            end = time.time() + 3
+            while time.time() < end and not any(all(w in x for w in want) for x in log):
+                p.pump(0.1)
+            check("the log: " + want[0], sum(all(w in x for w in want) for x in log) == 1)
+        turn_said("turn 0: the iPhone's type 2, no angle, drives on the right -> arrow 8")
 
         # a long route (indices past 63): named before it is sent, exits by number, the driving side, off-ramps
         def nav_has(what, *want):
@@ -341,6 +347,9 @@ def main():
         nav_has("an off-ramp to the left", "\ntype2=21\n")
         p.send(0x5202, prm(1, h(300)) + prm(3, bytes([30])) + prm(8, b"\1") + prm(11, h(90)))
         nav_has("left-hand traffic, with an angle", "\ntype=32\n", "\nhas_angle=1\n", "\nangle=270\n", "road=\n")
+        turn_said("turn 300: the iPhone's type 30, no angle, drives on the right -> arrow 34", ", then type 8 (arrow 21)")
+        turn_said("turn 300: the iPhone's type 30, angle 90, drives on the left -> arrow 32, then type 8 (arrow 21)")
+        check("no street name in it", not any("turn " in x and ("Ring" in x or "Main" in x) for x in log))
         p.send(0x5204, prm(1, h(300)) + prm(2, prm(1, b"\1") + prm(3, h(0))))
         p.send(0x5201, prm(16, h(300)) + prm(18, b"\1"))
         nav_has("a lane picture past 15", "\nlanes=1h\n")

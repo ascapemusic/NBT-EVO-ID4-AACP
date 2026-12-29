@@ -616,10 +616,6 @@ static struct {
     char source[64], title[204], artist[204], album[204];
 } g_np = {0, 0, 0, 0, -1, -1, "", "", "", ""};
 
-int iap2_playing(void)
-{
-    return g_np.state == 2;
-}
 
 static void np_write(void)
 {
@@ -794,6 +790,32 @@ static const struct man* man_at(unsigned index)
     return m->id == index + 1 ? m : &none;
 }
 
+/* one line per turn when it becomes the coming one (or its data came later): what the iPhone sent, and the arrow made of it. Never
+ * a street's name */
+static void turn_log(const struct man* cur, const struct man* next, int on, int two)
+{
+    static unsigned id;
+    static int type, angle, type2;
+    const int t2 = two ? next->type : -1;
+    char a[24] = "no angle", n[64] = "";
+    if (!on || cur->type < 0) {
+        id = 0;
+        return;
+    }
+    if (cur->id == id && cur->type == type && cur->angle == angle && t2 == type2)
+        return;
+    id = cur->id;
+    type = cur->type;
+    angle = cur->angle;
+    type2 = t2;
+    if (cur->has_angle)
+        snprintf(a, sizeof(a), "angle %d", angle);
+    if (t2 >= 0)
+        snprintf(n, sizeof(n), ", then type %d (arrow %d)", t2, nav_type(t2, next->angle, next->lht));
+    say("iap2: turn %u: the iPhone's type %d, %s, drives on the %s -> arrow %d%s", id - 1, type, a, cur->lht ? "left" : "right",
+        nav_type(type, angle, cur->lht), n);
+}
+
 static void nav_write(void)
 {
     char buf[800];
@@ -806,6 +828,7 @@ static void nav_write(void)
     if (!GUIDING)
         g_nav_on = 0;
     const int on = GUIDING, two = on && g_rg.has_next;
+    turn_log(cur, next, on, two);
     const int type = on ? nav_type(cur->type, cur->angle, cur->lht) : 0;
     const int ring = type == 34 || type == 32;
     /* 28 .. 46 = "take the first .. nineteenth exit": without an angle nbt_cluster draws the way by that number, not

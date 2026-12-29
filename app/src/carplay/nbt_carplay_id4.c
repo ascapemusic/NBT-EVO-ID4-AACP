@@ -585,7 +585,7 @@ int main(int argc, char** argv)
         goes_on = airplay_connected() && (!g_stick || wifi_link_is_up());   /* without the stick's network it is just ending */
         if (g_stick && !goes_on)
             ram_write(CP_RAM "relink", "1\n", 2);   /* id4_bt.cpp: the iPhone is called again, for a new link */
-        audio_media_resume();   /* nobody tells any more when music plays again: none of it is held back from here on */
+        audio_reports_over();   /* nobody tells any more when music plays again */
         say("nbt-carplay: Bluetooth part over (%s)%s", n ? "failed" : "ok",
             goes_on ? ", CarPlay goes on over the Wi-Fi" : "");
         for (k = 0; k < (n ? 25u : 5u) && !g_stop; ++k)

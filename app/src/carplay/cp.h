@@ -191,7 +191,6 @@ struct stream;
 int iap2_run(struct stream* s, const struct iap2_carplay* cp);   /* until the link ends */
 extern volatile int iap2_call;   /* the iPhone's call (4155): 0 none, 1 sending, 2 ringing, 3 connecting, 4 active, 5 held, 6 ending */
 int iap2_route(void);   /* -1 no route guidance, else whether the iPhone says its app shows it (5201, 15) */
-int iap2_playing(void);                                          /* the iPhone's last playback state was "playing" */
 int usb_gone(void);                                              /* cp_usb.c: the iPhone was unplugged */
 
 /* ---- cp_airplay.c ---- */
@@ -235,7 +234,9 @@ void audio_session(int on);          /* iDrive 4: the flag for the Bluetooth hel
 void audio_link(int answer);         /* iDrive 4: LINK_SOUND's answers */
 void audio_level(int level, int min);   /* iDrive 4: the car's volume for CarPlay's sound, and the lowest it goes to */
 int audio_far_level(void);           /* the far end of a call, as it goes to the speakers now (0: none) */
-extern volatile int audio_playing;   /* the iPhone's playback state (iAP2 NowPlaying) */
+extern volatile int audio_playing;   /* the iPhone's playback state (iAP2 NowPlaying); -1: its reports have ended */
+int audio_media_on(void);            /* whether music plays now: as reported, without reports as it arrives */
+void audio_reports_over(void);       /* the iAP2 link has ended */
 void audio_set_playing(int playing);
 void audio_media_pause(void);        /* a pause key: queued media dropped, arriving media ignored until it plays again */
 void audio_media_resume(void);
@@ -256,6 +257,7 @@ struct encoder* encoder_open(int rate, int channels);
 int encoder_run(struct encoder* e, const short* pcm, unsigned frames, unsigned char* out, unsigned max);   /* bytes */
 void encoder_close(struct encoder* e);
 int airplay_in_call(void);           /* the iPhone's last modesChanged: in a phone call, over CarPlay or Bluetooth */
+int airplay_in_speech(void);         /* the same: Siri listens, thinks or speaks */
 int audio_call_on(void);             /* a CarPlay call stream (100 / "telephony") is open */
 void input_poll(long long now_ms);   /* cp_input.c, watch thread: play held back during a call */
 struct bp;

@@ -26,7 +26,8 @@ KEPT = PLUGINS + '/NbtAad4/logs'            # logs on the disk, of this start of
 SOFTWARE = '/fs/sda0/opt/sys/etc/nbt_version.txt'
 DISK = '/fs/sda1'                           # where DATA is
 SPARE = 1024                                # KB that stay free after copying: settings, and what iDrive writes itself
-KNOWN_SOFTWARE = ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E16202A', 'NBTevo_E16382A')      # head unit software this project ran on
+KNOWN_SOFTWARE = ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E16202A', 'NBTevo_E16382A',
+                  'NBTevo_E17235A')      # head unit software this project ran on
 
 ENTRY = ('lib%s.so', '%s.xml', '%s_ALL_Texts.zip', '%s_ALL_Images.zip', '%s.manifest')
 # in the order in which they are switched over: iDrive looks for .manifest, so those two come last
@@ -357,9 +358,27 @@ def without_private(data):
     return data
 
 
-USB_PROGRAM = ('/proc/boot/io-usb', '/bin/io-usb', '/sbin/io-usb', '/usr/bin/io-usb', '/usr/sbin/io-usb')
+USB_FOLDERS = ('/proc/boot', '/boot/bin', '/bin', '/sbin', '/usr/bin', '/usr/sbin', '/fs/sda0/bin', '/fs/sda0/sbin', '/fs/sda0/boot/bin')
+USB_SEARCH = ('/boot/', '/bin/', '/sbin/', '/usr/', '/opt/sys/', '/fs/sda0/bin/', '/fs/sda0/sbin/', '/fs/sda0/boot/')     # with /: also through a link
 USB_CHECK = b'Endpoint has wMaxPacketSize of zero'
 USB_LINES = re.compile(r'wMaxPacketSize|CLASS_ResolveConfiguration|bad device|hub_insertion|io-usb')
+
+
+def usb_file(unit):
+    """(place, bytes) of the head unit's USB program, or (None, None). Read on its own side: a folder that is a link there, as /opt is,
+    leads elsewhere over /net."""
+    def first(places):
+        for path in places:
+            status, data, _ = unit.on_omap('cat ' + shlex.quote(path), check=False)
+            if status == 0 and data:
+                return path, data
+        return None, None
+
+    path, data = first(folder + '/io-usb' for folder in USB_FOLDERS)
+    if not path:
+        found = unit.on_omap('find %s -name io-usb' % ' '.join(USB_SEARCH), check=False, timeout=60)[1]
+        path, data = first(line.strip() for line in words(found).splitlines() if line.startswith('/'))
+    return path, data
 
 
 def usb_program(unit):
@@ -367,15 +386,13 @@ def usb_program(unit):
     NBT's does? Only reads. Of BMW's file its size, its hash and its version go into the logs, never the file."""
     lines = []
     try:
-        for path in USB_PROGRAM:
-            data = unit.read(path)
-            if data:
-                marks = re.findall(rb'(?:DATE|VERSION)=[\w./: -]{1,40}', data)
-                lines += ['%s: %d bytes, SHA-256 %s' % (path, len(data), hashlib.sha256(data).hexdigest()), words(b', '.join(marks[:4])),
-                          'It has the check that refuses adapters with Bluetooth: %s' % ('yes' if USB_CHECK in data else 'no')]
-                break
-        else:
-            lines.append('io-usb was not found')
+        path, data = usb_file(unit)
+        if path:
+            marks = re.findall(rb'(?:DATE|VERSION)=[\w./: -]{1,40}', data)
+            lines += ['%s: %d bytes, SHA-256 %s' % (path, len(data), hashlib.sha256(data).hexdigest()), words(b', '.join(marks[:4])),
+                      'It has the check that refuses adapters with Bluetooth: %s' % ('yes' if USB_CHECK in data else 'no')]
+        else:                               # what the folders are, for the next search
+            lines += ['io-usb was not found', words(unit.on_omap('ls -ld ' + ' '.join(USB_FOLDERS), check=False)[1]).rstrip()]
         found = [line.strip() for line in words(unit.on_omap('sloginfo', check=False, timeout=30)[1]).splitlines() if USB_LINES.search(line)]
         lines += ['System log: ' + ('nothing about USB' if not found else '')] + found[-100:]
     except Problem as error:                # the logs themselves matter more

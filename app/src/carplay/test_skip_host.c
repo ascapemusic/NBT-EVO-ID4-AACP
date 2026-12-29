@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Host test (tests/test_carplay_host.sh, part sound): next / previous on the steering wheel with the real cp_audio.c. The new
- * track is played from its first sound, a track change is not taken for a pause, and the tuning file still works. */
+ * track is played from its first sound, a track change is not taken for a pause, and the tuning file still works. Then play / pause
+ * once the iPhone's reports have ended. */
 #include "cp_audio.c"
 #undef NDEBUG
 #include <assert.h>
@@ -36,6 +37,7 @@ static unsigned drain(int value)   /* what the output gets: how much of it is th
 
 int main(void)
 {
+    int k;
     g_opt.wireless = 1;
     q_init(&g_q[Q_MEDIA], "media", RATE * 4, RATE / 4);
     s.type = 102;
@@ -91,6 +93,34 @@ int main(void)
     feed(NEW, 40);
     assert(drain(NEW) >= 40 * N - 2);
     remove(SKIP_FILE);
+
+    /* the reports end while it plays, or while it is paused: from then on what arrives counts, not the last report */
+    for (k = 0; k < 2; ++k) {
+        audio_set_playing(k == 0);
+        audio_reports_over();
+        assert(audio_playing == -1 && !g_quiet.on);
+        feed(OLD, 10);
+        assert(audio_media_on());
+        audio_media_pause();          /* the pause key */
+        assert(!audio_media_on() && g_q[Q_MEDIA].count == 0);
+        feed(OLD, 5);                 /* what the iPhone still sends */
+        assert(g_q[Q_MEDIA].count == 0 && !audio_media_on());
+        audio_media_resume();         /* so the next press plays: nothing of it is lost */
+        feed(NEW, 40);
+        assert(drain(NEW) >= 40 * N - 2);
+        audio_media_pause();
+        g_quiet.since -= 1501;        /* paused for longer, the iPhone sends silence: still a play key */
+        feed(0, 5);
+        g_media_loud -= 500;
+        assert(!g_quiet.on && !audio_media_on());
+        drain(0);
+        audio_media_pause();
+        audio_media_skip();           /* next right after a pause: heard from its start */
+        feed(NEW, 40);
+        assert(drain(NEW) >= 40 * N - 2);
+    }
+    audio_set_playing(0);             /* the next phone's first report is no pause */
+    assert(!g_quiet.on && !audio_media_on());
     printf("test_skip_host OK\n");
     return 0;
 }

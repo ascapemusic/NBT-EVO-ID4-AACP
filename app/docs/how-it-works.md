@@ -2,7 +2,7 @@
 
 For developers: what is known about this head unit, and why the programs do things the way they do.
 
-The project also runs on `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E16202A` and `NBTevo_E16382A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.6 ran in a car. Points
+The project also runs on `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.7.1 ran in cars. Points
 marked **(open)** were read in BMW's programs or tested on a PC, and not confirmed one by one in the car. If you can confirm or
 correct one, please [tell us](../../CONTRIBUTING.md).
 
@@ -98,11 +98,16 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 - The car turns `b8` down to 25 of 100 at most, and that is still heard. So `nbt-carplay` fades the music out over the car's last 16 steps above it (25 to 41): silence
   at 25, as before from 41 on. Directions, Siri and calls are left as they are **(how it feels in a car: open)**.
 - During such a session the car's own hands-free and music links to the iPhone are closed, and asked for again afterwards. They come back within seconds, so they are
-  closed again every second: with the music link there for some seconds, the iPhone moves its music to it. What makes them come back is not known **(open)**.
+  looked for five times a second and closed again: with the music link there for some seconds, the iPhone moves its music to it. What makes them come back is not
+  known **(open)**.
+- Siri has no sound stream while it thinks, up to 10 s in a log. The car's connection is kept for that time, by the iPhone's speech state (`speechMode` in
+  `modesChanged`), at most 20 s. In that log Siri's answers were only 0.2 to 1 s long or missing. That the hands-free link takes them is likely, not proven **(open)**.
 - After next / previous on the steering wheel all sound is played on; the stream does not say where the new song starts. For tests: a number of
   milliseconds (100 to 3000) in `/dev/shmem/nbt-carplay-skip-ms` drops the waiting sound and what arrives for that long, as before (1000).
 - After three refusals of the sound in a row, the next session leaves sound and calls on Bluetooth.
-- The microphone has no echo canceller of the car's in its way, so it is turned down while the other person speaks. The sound router's setup names an
+- The microphone has no echo canceller of the car's in its way, so it is turned down while the other person speaks. Speaking is what stands out of the other side's
+  steady noise. Up to 1.7.1 that noise counted too, and chopped the driver's words: seen on a PC with made-up levels, in a car **(open)**. The log line
+  `mic: down ... % of the last 10 s` tells how much. The sound router's setup names an
   `output_mono_MIC_Prepro`, a microphone the car has worked on. `NBT_CALL_MIC` tries it for calls; whether programs like ours may open it, and what it brings, is
   not known **(open)**. If it brings nothing, the usual microphone is taken within the same call. The log line `mic: ... level` tells.
 
@@ -172,7 +177,7 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
 - **Adapters with Wi-Fi and Bluetooth in one** (TP-Link Archer T2UB Nano, `0bda:c820` or `2357:013c`): `nbt-wifi` finds the Wi-Fi part, which is not the first interface. On the original NBT, `io-usb` refused
   the whole device, because the Bluetooth sound has endpoints of size 0 ("Endpoint has wMaxPacketSize of zero" in the system log). With that check changed the adapter ran there. Nothing like it is done
   here. The check is not in QNX 6.5.0's own `io-usb` (2010) but in the original NBT's (6.5.0 SP1, January 2013). iDrive 4's `libusbdi` is of November 2014, so its `io-usb` probably has the check too, but
-  nobody has looked **(open)**. "Save logs" of the installer now says it (`usb_program` in `installer/headunit.py`). A change needs that `io-usb`, for ARM, at hand.
+  nobody has looked **(open)**. "Save logs" of the installer says it (`usb_program` in `installer/headunit.py`). In 1.7.1 it found no `io-usb`, though it runs: it read over `/net`, where a folder that is a link leads elsewhere. A change needs that `io-usb`, for ARM, at hand.
 - Linux's drivers read numbers at odd addresses. ARM allows that if the system does. `nbt-wifi` tries it at its start, asks the system for it if needed, and says the result in its log
   ("reading numbers at odd addresses").
 - `aa.sh wifilog` shows the log; `nbt-wifi --probe` names the adapter that the USB stack sees.
@@ -196,4 +201,5 @@ One `NBT_NAME=value` per line in the file `settings` in the folder `NbtAad4` on 
 | `NBT_CAR_GPS=0` | The phones use their own position only |
 | `NBT_CAR_SPEED=0` | No speed, gear and handbrake for the phones |
 | `NBT_CAMERA_ACTION=0` | The phone's picture stays over side cameras and night vision |
+| `NBT_MIC_ECHO=0` | CarPlay calls: the microphone is never turned down. The other person may hear an echo |
 | `NBT_CALL_MIC=/output_mono_MIC_Prepro` | CarPlay calls: the microphone after the car's own processing, for one test call |

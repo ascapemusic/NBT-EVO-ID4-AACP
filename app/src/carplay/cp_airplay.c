@@ -1224,10 +1224,16 @@ static void send_simple(const char* type, struct bp* params)
 
 /* the iPhone's last modesChanged: in a phone call (appState 2) */
 static volatile int g_in_call;
+static volatile int g_in_speech;  /* and Siri at work (appState 1, speechMode 1 or 2) */
 
 int airplay_in_call(void)
 {
     return g_in_call;
+}
+
+int airplay_in_speech(void)
+{
+    return g_in_speech;
 }
 
 void airplay_siri(void)
@@ -1705,7 +1711,8 @@ static void handle_command(struct session* s, const struct bp* body)
                     in_call = bp_num_or(states->items[i], "entity", 0) == 1;
                 else if (bp_num_or(states->items[i], "appStateID", -1) == 1) {
                     const long long mode = bp_num_or(states->items[i], "speechMode", -1);
-                    if (mode == 1 || mode == 2)
+                    g_in_speech = mode == 1 || mode == 2;
+                    if (g_in_speech)
                         flag_set(CP_RAM "voice", 0);
                     else
                         flag_clear(CP_RAM "voice");
@@ -1837,6 +1844,7 @@ static void session_end(struct session* s)
         screen_close();
         audio_stream_close(-1);
         audio_session(0);
+        g_in_speech = 0;
     }
     if (s->ev_thread_on)
         pthread_join(s->ev_thread, 0);

@@ -37,16 +37,28 @@ static int g_rate, g_channels, g_frames, g_codec, g_call;
 /* How much of the far end the microphone hears (echo = microphone / far end) is learnt while the far end speaks: quickly
  * down, slowly up, so that the driver's own words count little. The microphone is down to a twelfth while the far end
  * speaks and for 250 ms after it (the way through the car's amplifier and the cabin), and fully open as soon as it is
- * much louder than the learnt echo. */
+ * much louder than the learnt echo. Peaks are compared, which fade within a quarter of a second, because the
+ * echo comes later than the word itself.
+ * Speaking is what stands out of the far end's steady noise (a street, another car): three times its quietest tenth of a
+ * second in the last 2.5 to 5 s. Up to 1.7.1 that noise counted as speaking all the time: the driver's words were learnt as
+ * its echo, and the microphone went down in the middle of them. */
 struct echo {
-    double ratio, gain;
-    int far;
+    double ratio, gain, near, far;    /* near, far: the peaks */
     long long far_at;
+    double smooth, low, low_before;   /* the far end over about a tenth of a second; its lowest in this window and the last */
+    long long window_at;
+    unsigned buffers, down;           /* for the log */
 };
+#define ECHO_START {0.5, 1.0, 0, 0, 0, 0, 1e9, 1e9, 0, 0, 0}
+
+static double echo_noise(const struct echo* e)
+{
+    return e->low < e->low_before ? e->low : e->low_before;
+}
 
 static double echo_gain(struct echo* e, const short* sm, size_t count, unsigned ch, long long now)
 {
-    enum { FAR_ON = 150, HOLD_MS = 250 };
+    enum { FAR_ON = 150, HOLD_MS = 250, NOISE_MS = 2500 };
     const int far = audio_far_level();
     long long sum = 0;
     double near, want = 1.0;
@@ -58,18 +70,30 @@ static double echo_gain(struct echo* e, const short* sm, size_t count, unsigned 
         sum += v < 0 ? -v : v;
     }
     near = (double)sum / (double)count;
-    if (far >= FAR_ON && (far >= e->far || now - e->far_at > HOLD_MS / 2)) {
-        e->far = far;
-        e->far_at = now;
+    if (!e->window_at) {
+        e->window_at = now;
+        e->smooth = far;
     }
-    if (e->far && now - e->far_at <= HOLD_MS) {
-        const double r = near / e->far;
-        if (r <= e->ratio * 2.5)
+    e->smooth += (far - e->smooth) * 0.1;
+    if (now - e->window_at >= NOISE_MS) {
+        e->window_at = now;
+        e->low_before = e->low;
+        e->low = e->smooth;
+    } else if (e->smooth < e->low)
+        e->low = e->smooth;
+    e->near = near > e->near * 0.94 ? near : e->near * 0.94;
+    e->far = far > e->far * 0.94 ? far : e->far * 0.94;
+    if (far >= FAR_ON && far > echo_noise(e) * 3)
+        e->far_at = now;
+    if (e->far_at && now - e->far_at <= HOLD_MS) {
+        const double r = e->near / e->far;
+        if (r <= e->ratio * 2)
             want = 1.0 / 12;
-        e->ratio += (r - e->ratio) * (r < e->ratio ? 0.05 : 0.004);
-    } else
-        e->far = 0;
+        e->ratio += (r - e->ratio) * (r < e->ratio ? 0.02 : 0.004);
+    }
     e->gain += (want - e->gain) * (want < e->gain ? 0.6 : 0.35);
+    ++e->buffers;
+    e->down += e->gain < 0.5;
     return e->gain;
 }
 
@@ -96,7 +120,7 @@ static void* mic_thread(void* arg)
     const unsigned per_packet = g_frames > 0 && g_codec != CODEC_OPUS ? (unsigned)g_frames : (unsigned)g_rate / 50;   /* 20 ms */
     const int echo_on = g_call && !(getenv("NBT_MIC_ECHO") && !strcmp(getenv("NBT_MIC_ECHO"), "0"));
     struct encoder* enc = g_codec == CODEC_OPUS ? encoder_open(g_rate, g_channels) : 0;
-    struct echo echo = {0.5, 1.0, 0, 0};
+    struct echo echo = ECHO_START;
     unsigned char opus[1500];
     short* pkt = (short*)malloc(per_packet * 2 * (unsigned)g_channels);
     unsigned char* wire = (unsigned char*)malloc(12 + per_packet * 2 * (unsigned)g_channels + sizeof(opus) + 16 + 8);
@@ -208,8 +232,14 @@ static void* mic_thread(void* arg)
                 say("mic: %s: level %u over 10 s, the far end %d", endpoint, (unsigned)(level_sum / level_n), audio_far_level());
                 level_sum = level_n = 0;
             }
-        } else if (echo_on)
+        } else if (echo_on) {
             level = gain * echo_gain(&echo, sm, count, in_ch, ms_now());
+            if (count && echo.buffers >= 10 * in_rate / count) {
+                say("mic: down %u %% of the last 10 s: the far end %d, its noise %d, echo %.2f", echo.down * 100 / echo.buffers,
+                    audio_far_level(), (int)echo_noise(&echo), echo.ratio);
+                echo.buffers = echo.down = 0;
+            }
+        }
         for (f = 0; f < count; ++f, sm += in_ch) {
             const int cur = in_ch > 1 ? (sm[0] + sm[1]) / 2 : sm[0];
             while (pos < (unsigned)g_rate) {   /* outputs between prev and cur */

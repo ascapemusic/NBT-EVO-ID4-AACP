@@ -145,12 +145,14 @@ for i in $(seq 100); do [ "$(grep -c "link to the iPhone closed" "$t/log")" = 4 
 check "by cable: an iPhone that does not say who it is, alone on Bluetooth: it is the one" '[ "$(grep -c "link to the iPhone closed" "$t/log")" = 4 ]'
 : > "$t/calls"; kill -TERM $p; wait $p; rc=$?
 check "by cable: stopped in the middle: given back" '[ $rc = 0 ] && [ "$(grep -c "^BSS_GAP_ServiceConnect.*\(HFPGW\|A2DP_SOURCE\)" "$t/calls")" = 2 ]'
-# links that come back at once, as in a car: closed every second for good, and the log does not grow with it
+# links that come back at once, as in a car: closed at once for good, and the log grows by a line a minute only
 rm -f "$t/calls"*; echo 02:AB:CD:00:05:A8 > "$t/nbt-carplay-phone"
 FAKE_BACK=1 snd; sleep 11.5; n1=$(grep -c "^BSS_GAP_ServiceDisconnect.*A2DP_SOURCE" "$t/calls"); l1=$(wc -l < "$t/log")
 sleep 6; n2=$(grep -c "^BSS_GAP_ServiceDisconnect.*A2DP_SOURCE" "$t/calls"); l2=$(wc -l < "$t/log")
-check "links that keep coming back: still closed every second after the first 20 times ($n1, 6 s later $n2)" '[ $n1 -ge 10 ] && [ $((n2-n1)) -ge 4 ]'
+check "links that keep coming back: still closed at once after the first 20 times ($n1, 6 s later $n2)" '[ $n1 -ge 25 ] && [ $((n2-n1)) -ge 12 ]'
 check "and not a line more in the log ($l1, $l2)" '[ $l1 = $l2 ] && [ "$(grep -c "link to the iPhone closed" "$t/log")" = 20 ]'
+rm "$t/nbt-carplay-sound"; sleep 1
+check "their times are in the log, in one line" '[ "$(grep -c "came back, [0-9]* so far, closed at [0-9.]*[AH] " "$t/log")" = 1 ]'
 kill -TERM $p; wait $p
 rm -f "$t/nbt-carplay-sound" "$t/nbt-aad-state" "$t/nbt-carplay-phone"
 rm -f "$t/nbt-aad-id4-ap.cfg" "$t/calls"*

@@ -67,6 +67,8 @@ ROWS = [
      [ON, OFF]),
     (T("MINI screen", "MINI-Bildschirm", "Pantalla MINI", "Écran MINI", "Schermo MINI", "Ecrã MINI", "Экран MINI", "Ekran MINI", "MINI képernyő", "MINI ekranı"),
      [ON, OFF]),
+    (T("Volume bar", "Lautstärkeanzeige", "Barra de volumen", "Barre de volume", "Barra del volume", "Barra de volume", "Шкала громкости", "Pasek głośności", "Hangerősáv", "Ses çubuğu"),
+     [ON, OFF]),
 ]
 # the status line
 STATUS = [

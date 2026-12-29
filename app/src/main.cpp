@@ -846,7 +846,9 @@ static void syncVolOsdSurface(nbt::VideoManager& vm) {
 static void onCarVolume(const nbt::car::CarVolume& v, void*) {
     const int pct = nbt::car::VolumeLevel::percent(v.level, v.max);
     g_volumeOsd.setCarplay(g_owner.get() == nbt::kTransportCarplay);   // the bar names what is on the screen
-    g_volumeOsd.setLevel(pct);
+    char off[8];
+    menuChoice("volume-bar.off", off, sizeof off);   // the menu's Settings page, "Volume bar"
+    if (!*off) g_volumeOsd.setLevel(pct);
     // CarPlay's own sound: the car stops at MIN (25), nbt-carplay fades the music out above it. MIN 0 is the radio's volume.
     if (v.min > 0 && g_carSound.ours()) g_carplay.level(v.level, v.min);
     printf("[Volume] %d%%\n", pct);

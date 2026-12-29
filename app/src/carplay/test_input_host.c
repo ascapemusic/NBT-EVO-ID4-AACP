@@ -54,7 +54,8 @@ static int g_paused, g_resumed, g_skipped;
 void audio_media_pause(void) { g_paused++; }
 void audio_media_resume(void) { g_resumed++; }
 void audio_media_skip(void) { g_skipped++; }
-int iap2_playing(void) { return 1; }
+static int g_music;
+int audio_media_on(void) { return g_music; }
 int iap2_route(void) { return -1; }
 int link_hidden(void) { return 0; }
 unsigned screen_change(void) { return g_picture; }
@@ -215,6 +216,25 @@ int main(void)
             check(button[i].name, !button[i].code ? g_count == 0 :
                   g_count == 2 && g_sent[0].uid == HID_PHONE && g_sent[0].n == 1 && g_sent[0].r[0] == button[i].code && !g_sent[1].r[0]);
         }
+    }
+    {   /* play / pause goes by whether music plays, not by the last report (audio_playing) */
+        static const struct { const char* name; const char* key; int report, music, paused, resumed; } keys[] = {
+            {"play / pause, music plays: pause", "K 85 1", 0, 1, 1, 0}, {"play / pause, no music: play", "K 85 1", 1, 0, 0, 1},
+            {"play / pause, reports over, no music: play", "K 85 1", -1, 0, 0, 1}, {"pause, no music: nothing held back", "K 127 1", 1, 0, 0, 0},
+            {"pause, music plays: pause", "K 127 1", -1, 1, 1, 0}};
+        g_stream = 0;
+        for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+            g_paused = g_resumed = 0;
+            audio_playing = keys[i].report;
+            g_music = keys[i].music;
+            input_line(keys[i].key);
+            check(keys[i].name, g_paused == keys[i].paused && g_resumed == keys[i].resumed);
+        }
+        g_skipped = 0;
+        audio_playing = -1;
+        input_line("K 87 1");
+        input_line("K 88 1");
+        check("next / previous, reports over: nothing stays held back", g_skipped == 2);
     }
     printf(g_bad ? "FAILED: %d\n" : "all as intended\n", g_bad);
     return g_bad != 0;

@@ -187,6 +187,7 @@ static struct {
     int left;             /* frames of the stream still to look at after a skip, 0: none */
     unsigned at, run;     /* frames since the skip; quiet ones in a row */
 } g_look;
+static long long g_media_loud = -100000;   /* when music that can be heard arrived last, also while it is ignored */
 static long long g_skip_at = -100000;   /* the last next / previous key */
 
 static void quiet_end(const char* why)   /* with g_m held */
@@ -222,7 +223,7 @@ static void quiet_start(int kind, const char* why)
     g_q[Q_MEDIA].rd = g_q[Q_MEDIA].count = 0;
     g_q[Q_MEDIA].waiting = 1;
     g_quiet.on = kind;
-    g_quiet.saw_paused = !audio_playing;
+    g_quiet.saw_paused = !audio_playing;   /* without reports (-1): not known */
     g_quiet.since = ms_now();
     g_quiet.ignored = 0;
     ++g_quiet.gen;
@@ -271,6 +272,23 @@ void audio_media_resume(void)
     pthread_mutex_unlock(&g_m);
 }
 
+/* Wireless, the iAP2 link ends a few seconds after CarPlay came up. Its last word was kept for the whole session: a play key
+ * was then taken for a pause, and up to 1.5 s of the music ignored. So from here on what arrives decides (audio_media_on) */
+void audio_reports_over(void)
+{
+    audio_media_resume();
+    audio_playing = -1;
+}
+
+int audio_media_on(void)
+{
+    int on;
+    pthread_mutex_lock(&g_m);
+    on = audio_playing >= 0 ? audio_playing : !g_quiet.on && ms_now() - g_media_loud < 500;
+    pthread_mutex_unlock(&g_m);
+    return on;
+}
+
 void audio_main_audio_active(void)
 {
     pthread_mutex_lock(&g_m);
@@ -290,7 +308,7 @@ void audio_set_playing(int playing)
             g_quiet.saw_paused = 1;
         else if (paused && playing && g_quiet.saw_paused)
             quiet_end("playing again");
-        else if (g_opt.wireless && !g_quiet.on && was && !playing && ms_now() - g_skip_at >= 1000) {   /* a track change is no pause */
+        else if (g_opt.wireless && !g_quiet.on && was > 0 && !playing && ms_now() - g_skip_at >= 1000) {   /* a track change is no pause */
             /* Paused via CarPlay screen / iPhone: flush buffered audio at once and ignore the ~7 s of trailing
              * packets the iPhone sends before TEARDOWN so pause is responsive and the queue does not balloon. */
             const unsigned n = g_q[Q_MEDIA].count;
@@ -532,6 +550,8 @@ static void process_audio_packet(struct stream* s, short* dec, unsigned char* pc
             if (s->hq.t)
                 hqrs_reset(&s->hq);
         }
+        if (loud)
+            g_media_loud = ms_now();
         if (media_quiet())
             frames = 0;   /* sent around and after the pause */
         if (lost && frames && s->last_delta == CONCEAL_N)
@@ -1084,12 +1104,14 @@ static void raise_priority(void)
  * CarPlay is no source of iDrive's. Its sound goes to the browser's input (input_stereo_3) over the browser's connection
  * b8, which nbt-aad has the car build (carplay_sound.hpp): the source that plays is muted for that time and comes back
  * after it. So the output is open, and b8 asked for, only while there is something to hear: a call or Siri from its first
- * moment to its last, anything else until 3 s after it went silent. What comes before the car has switched waits in the
+ * moment to its last, anything else until 3 s after it went silent. Siri has no stream while it thinks (MINI F54, 2026-12: 10 s,
+ * and the car's own source played in between): then the iPhone's speech state counts, for SIRI_MAX_MS at most, and SIRI_END_MS
+ * more for the music that follows. What comes before the car has switched waits in the
  * queues. Answers (audio_link): the car switched / it is off / it refuses / the driver chose another source in iDrive.
  * The last one pauses the iPhone, and its music stays unheard until it is played again. Three refusals in a row: no more
  * CarPlay sound in this run; the session ends, and the iPhone's next one leaves sound and calls to the car's Bluetooth. */
 #define SOUND_FLAG CP_RAM "sound"   /* a session with CarPlay sound: nbt-aad --id4-bt carplay (by cable: sound) keeps the car's phone link off */
-enum { HEAR_MS = 3000, ANSWER_MS = 2500, REFUSED_MAX = 3 };
+enum { HEAR_MS = 3000, SIRI_MAX_MS = 20000, SIRI_END_MS = 1000, ANSWER_MS = 2500, REFUSED_MAX = 3 };
 static volatile int g_link_answer;   /* the latest answer, 0 = none new */
 static volatile int g_link_anew;     /* nbt-aad came (back): it knows nothing of what was asked */
 static int g_asked, g_refused;       /* main thread */
@@ -1118,9 +1140,22 @@ static void sound_ready(int on)
     pthread_mutex_unlock(&g_m);
 }
 
+static int siri_wanted(long long now)   /* main thread */
+{
+    static long long heard, thinks;      /* its stream / its stream or its speech state were there last */
+    if (g_s[0].on && !strcmp(g_s[0].audio_type, "speechRecognition"))
+        heard = thinks = now;
+    else if (heard && airplay_in_speech() && now - heard < SIRI_MAX_MS)
+        thinks = now;
+    if (heard && now - thinks >= SIRI_END_MS)
+        heard = 0;
+    return heard != 0;
+}
+
 static int sound_wanted(long long now)
 {
-    return airplay_connected() && (audio_call_on() || (g_s[0].on && !strcmp(g_s[0].audio_type, "speechRecognition")) ||
+    const int siri = siri_wanted(now);
+    return airplay_connected() && (audio_call_on() || siri ||
                                    (g_loud_ms && now - g_loud_ms < HEAR_MS));
 }
 

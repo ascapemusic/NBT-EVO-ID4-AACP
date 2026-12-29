@@ -1,9 +1,19 @@
 # What to try in a car
 
-Versions 1.0 to 1.6 have been tested in a car. What is new in 1.7 beta and 1.7.1 beta has only run on a PC: the first three tables. The others are for another car or software,
-and to see that what worked before still does. Reports are welcome, good and bad.
+Versions 1.0 to 1.7.1 have been tested in cars, 1.7.1 in a MINI with CarPlay without a cable: X1 to X3 work there, and X4 with CarPlay. The other steps in the first four
+tables have no report from a car yet. The tables after them are for another car or software, and to see that what worked before still does. Reports are welcome, good and bad.
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
+
+**New in 1.7.2**
+
+| | Do this | Should happen |
+|---|---|---|
+| Y1 | Settings > Volume bar: Off, back to the phone's picture, turn the volume. Then On again | No bar over the picture, and the volume still changes. With On it is back, without a Restart |
+| Y2 | CarPlay without a cable, music playing before it connects: play / pause on the steering wheel, and again after 2 to 5 seconds | The music goes on at once, nothing is missing |
+| Y3 | CarPlay without a cable, "Sound and calls" on CarPlay, the iPhone also on the car's Bluetooth, music on: hold the voice button and ask Siri something with a long answer, such as the weather. Five times | The whole answer comes from the car's speakers, no other source plays in between, and the music goes on after it. If not: Save logs, and note the time |
+| Y4 | "Sound and calls" on CarPlay: a call of 3 minutes with somebody in a noisy place, such as a street or another car. Let the passenger do the talking, also longer sentences | The other person hears whole sentences, nothing cut out, and does not hear themself. If not: Save logs, and note the time |
+| Y5 | CarPlay, "Cluster" on Automatic, a route with several left and right turns, with the app you use | The arrow in the cluster is the one CarPlay shows. If not: Save logs soon after, and note the app, the time and both arrows |
 
 **New in 1.7.1**
 
@@ -65,10 +75,10 @@ If the sound by cable is the trouble, step I is the way around it.
 tell us, and **you do not need an adapter for it**. Run this on the head unit over SSH. It only reads:
 
 ```sh
-grep -l "wMaxPacketSize of zero" /net/hu-omap/proc/boot/io-usb /net/hu-omap/bin/io-usb /net/hu-omap/sbin/io-usb /net/hu-omap/usr/sbin/io-usb
+on -f /net/hu-omap grep -l "wMaxPacketSize of zero" /proc/boot/io-usb /boot/bin/io-usb /bin/io-usb /sbin/io-usb /usr/sbin/io-usb /fs/sda0/bin/io-usb
 ```
 
-A file name alone means that the check which refuses these adapters is there. "No such file" for a place is normal: the program is in one of them only. Please
+A file name alone means that the check which refuses these adapters is there. "No such file" for a place is normal: the program is in one or two of them. Please
 report the whole answer, also an empty one, with your software version. Do not send the file itself: it is BMW's.
 
 Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names the adapter's chip and every step. The adapter may get warm.
@@ -77,7 +87,7 @@ Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names t
 
 | | Do this | Should happen |
 |---|---|---|
-| 1 | Both entries in the menu > About | Version: 1.7.1 beta |
+| 1 | Both entries in the menu > About | Version: 1.7.2 beta |
 | 2 | Forget the car on the iPhone and pair it again | It pairs at the first try |
 | 3 | Watch the status line in the menu while a phone connects | It names the steps. Once the phone is there, they are gone |
 | 4 | Settings > Day / night: Day, Night, then Automatic with the lights on and off | The look changes. For Automatic please send the log |

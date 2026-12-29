@@ -157,7 +157,8 @@ class Phone:
                 plain += self.evc.open(d)
                 while b"\r\n\r\n" in plain:
                     h, _, rest = plain.partition(b"\r\n\r\n")
-                    n = [int(x.split(":")[1]) for x in h.decode().split("\r\n") if x.lower().startswith("content-length")][0]
+                    n = [int(x.split(":")[1]) for x in h.decode().split("\r\n") if x.lower().startswith("content-length")] or [0]
+                    n = n[0]
                     if len(rest) < n:
                         break
                     if n:
@@ -165,6 +166,12 @@ class Phone:
                     plain = rest[n:]
         except OSError:
             pass
+
+    def speech(self, mode):
+        """Siri at work (1, 2) or not (-1)"""
+        body = plistlib.dumps({"type": "modesChanged", "params": {"appStates": [
+            {"appStateID": 1, "entity": 1 if mode > 0 else 0, "speechMode": mode}]}}, fmt=plistlib.FMT_BINARY)
+        self.ev.sendall(self.evc.seal(b"POST /command RTSP/1.0\r\nCSeq: 9\r\nContent-Length: %d\r\n\r\n" % len(body) + body))
 
     def gone(self, t=5):
         self.s.settimeout(t)
@@ -342,6 +349,39 @@ def main():
         nav.close()
         s.close()
         L.wait("sound 0", 5)
+
+        # Siri thinks: no stream for some seconds, but the iPhone still says it is at work. The car's own source stays away
+        def back():
+            return any("sound 0" in ln for _, ln in L.all[L.at:])
+        p.speech(1)
+        s = Stream(p, 100, "speechRecognition", 0x20000000, 480, 23, True)
+        L.wait("sound 1", 2)
+        tell("answer 2")
+        s.play(words[:25], 0.02)
+        s.close()
+        time.sleep(6)
+        check("Siri thinks for 6 s: the car's own source does not play in between", not back())
+        at = os.path.getsize(out)
+        s = Stream(p, 100, "speechRecognition", 0x20000000, 480, 24, True)
+        s.play(words, 0.02)
+        time.sleep(0.3)
+        check("and the answer is heard from its start", power(played(at)[-48000 * 4:-48000 * 2], 700, 48000, 2) > 5000 and not back())
+        s.close()
+        time.sleep(4)
+        check("still at work: kept", not back())
+        p.speech(-1)
+        t = time.time()
+        L.wait("sound 0", 3)
+        check("Siri is over: the car's own source after %.1f s" % (time.time() - t), 0.7 < time.time() - t < 2)
+        p.speech(1)
+        s = Stream(p, 100, "speechRecognition", 0x20000000, 480, 25, True)
+        L.wait("sound 1", 2)
+        tell("answer 2")
+        s.close()
+        t = time.time()
+        L.wait("sound 0", 25)
+        check("an iPhone that never says Siri is over: given back after %.0f s" % (time.time() - t), 19 < time.time() - t < 23)
+        p.speech(-1)
 
         # a call: both ways; the microphone hears the speakers a little, then the driver
         mic(300)

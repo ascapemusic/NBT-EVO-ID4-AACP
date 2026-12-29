@@ -1,5 +1,6 @@
 /* nbt_carplay host test: the microphone for calls (cp_mic.c) with a pretend sound router: the car's own processed microphone
- * when asked for, and the usual one when that cannot be opened, brings nothing or is silent.
+ * when asked for, and the usual one when that cannot be opened, brings nothing or is silent. And the echo control: noise from the
+ * far end does not chop the driver's voice (issue 14), and the far end does not hear itself.
  * SPDX-License-Identifier: GPL-3.0-only */
 #include "cp_mic.c"
 #include <unistd.h>
@@ -26,7 +27,8 @@ int aead_seal(const unsigned char k[32], const unsigned char n[12], const unsign
 int net_udp(unsigned short p, unsigned short* b) { (void)p; (void)b; return 7; }
 int net_sendto(int s, const void* b, int n, const struct net_addr* t) { (void)s; (void)b; (void)t; ++g_packets; return n; }
 void net_close(int s) { (void)s; }
-int audio_far_level(void) { return 0; }
+static int g_far_now;
+int audio_far_level(void) { return g_far_now; }
 const char* codec_name(int c) { (void)c; return "x"; }
 struct encoder* encoder_open(int r, int c) { (void)r; (void)c; return 0; }
 int encoder_run(struct encoder* e, const short* i, unsigned f, unsigned char* o, unsigned s) { (void)e; (void)i; (void)f; (void)o; (void)s; return -1; }
@@ -70,8 +72,63 @@ static void run(int mode, int call, int ms)
     pthread_join(t, 0);
 }
 static void ok(const char* w, int y) { if (!y) { printf("WRONG: %s (%s, %u channels, opened %u times)\n", w, g_endpoint, g_ch, g_opens); ++g_bad; } }
+static unsigned g_rand;
+static double u(void) { g_rand = g_rand * 1103515245 + 12345; return ((g_rand >> 16) & 32767) / 32768.0; }
+/* a call of 5 minutes, in buffers of 11.6 ms: the driver says words of 0.35 s; the far end has this noise and speaks (3000, phrases of
+ * 1 to 4 s) in its share of the turns; the microphone hears it 85 ms later, times echo. How much of the driver's words and of the
+ * echo was turned down, in % */
+static void call(double share, double noise, double echo, int* voice, int* away)
+{
+    struct echo e = ECHO_START;
+    double late[5] = {0}, level = 0, t, tick = 0, syllable = 0, phrase = 0, turn = 0;
+    int theirs = 0, speaks = 0, dip = 0, i;
+    long own = 0, own_down = 0, back = 0, back_down = 0;
+    g_rand = 1;
+    for (t = 1; t < 300000; t += 11.61) {
+        short b[256];
+        double near = 100;
+        int driver;
+        if (t >= turn) { theirs = u() < share; turn = t + 3000 + u() * 9000; phrase = t; speaks = 0; }
+        if (t >= phrase) { speaks = !speaks; phrase = t + (speaks ? 1000 + u() * 3000 : 200 + u() * 500); }
+        if (t >= syllable) { dip = !dip; level = dip ? 0.05 + 0.15 * u() : 0.3 + 0.7 * u(); syllable = t + (dip ? 30 + u() * 60 : 80 + u() * 170); }
+        if (t >= tick) {
+            memmove(late + 1, late, sizeof(late) - sizeof(late[0]));
+            late[0] = noise * (0.6 + 0.8 * u()) + (theirs && speaks ? 3000 * level : 0);
+            tick = t + 21.3;
+        }
+        g_far_now = (int)late[0];
+        driver = !theirs && (long)t % 470 < 350;
+        near += (driver ? 1000 * (0.5 + u()) : 0) + echo * late[4];
+        for (i = 0; i < 256; ++i)
+            b[i] = (short)(i % 2 ? near : -near);
+        const int down = echo_gain(&e, b, 256, 1, (long long)t + 1000) < 0.5;
+        if (t < 5000)
+            continue;
+        if (driver) { ++own; own_down += down; }
+        else if (late[4] > noise * 4 + 300) { ++back; back_down += down; }
+    }
+    g_far_now = 0;
+    *voice = own ? (int)(own_down * 100 / own) : 0;
+    *away = back ? (int)(back_down * 100 / back) : 100;
+}
+static void echo_test(void)
+{
+    static const struct { const char* what; double share, noise, echo; } c[] = {
+        {"a quiet line", 0.5, 0, 0.3}, {"noise 200", 0.5, 200, 0.3}, {"noise 400", 0.5, 400, 0.3}, {"noise 800", 0.5, 800, 0.3},
+        {"noise 400, only the driver speaks", 0, 400, 0.3}, {"loud speakers", 0.5, 0, 1}, {"only the far end speaks", 1, 0, 0.3}};
+    unsigned i;
+    for (i = 0; i < sizeof(c) / sizeof(c[0]); ++i) {
+        int voice, away;
+        call(c[i].share, c[i].noise, c[i].echo, &voice, &away);
+        if (voice > 3 || away < 88) {
+            printf("WRONG: echo control, %s: %d %% of the driver's words down, %d %% of the echo\n", c[i].what, voice, away);
+            ++g_bad;
+        }
+    }
+}
 int main(void)
 {
+    echo_test();
     unsetenv("NBT_CALL_MIC");
     run(0, 1, 3000); ok("not asked for: the usual one", !car() && g_ch == 4 && g_opens == 1);
     setenv("NBT_CALL_MIC", "/output_mono_MIC_Prepro", 1);

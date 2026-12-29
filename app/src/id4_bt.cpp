@@ -691,6 +691,8 @@ int sessionUp() {
 // The link goes back to BMW as soon as the session is up (with 8 s the sound came late). Should a session
 // end within kTooSoonS of that, the next ones keep the link for kHoldS first, which worked on the car.
 const double kHoldS = 8, kTooSoonS = 20;
+// How often the car's sound links to the iPhone are looked at while CarPlay has the sound.
+const double kLookS = 0.2;
 
 // CarPlay with its own sound and calls (nbt-carplay --sound; its flag file is there from the session's start to its end). The
 // car's hands-free and music links to the same iPhone would take the calls and the microphone, so they are closed while such
@@ -701,7 +703,7 @@ const char kSoundFlag[] = NBT_ID4_RAM "/nbt-carplay-sound";
 const char kTelFile[] = NBT_ID4_RAM "/nbt-carplay-tel-phone";
 class PhoneSound {
 public:
-    PhoneSound() : next_(0), over_(0), tries_(0), closed_(0), told_(false) {}
+    PhoneSound() : next_(0), over_(0), tries_(0), closed_(0), told_(false), timesFrom_(0) {}
     ~PhoneSound() { file(false); }
     bool off() const { return !off_.empty(); }
     void pass(GcfClient& g, bool wanted, const std::string& phone) {
@@ -713,13 +715,17 @@ public:
             const std::string list = g.call("BSS_GAP_ServiceListGet", "address='" + phone_ + "'", 10);
             const std::vector<std::string> on = id4PhoneSound(list);
             bool tel = false;
-            for (size_t i = 0; i < on.size(); ++i) { close(g, on[i]); tel = tel || on[i][0] == 'H'; }
+            bool all = true;
+            for (size_t i = 0; i < on.size(); ++i) { all = close(g, on[i]) && all; tel = tel || on[i][0] == 'H'; }
             if (!tel && id4BtOk(list)) file(true);
-            // The links come back within seconds, and an iPhone that has the car's music link for some seconds moves its music
-            // there by itself: CarPlay's stops (MINI F54, 2026-12). So never slower than this.
-            next_ = up() + (on.empty() ? 3 : 1);
+            // The links come back within one or two seconds, all the time. An iPhone that has the music link for some seconds moves
+            // its music there, and Siri goes to the hands-free link much sooner: CarPlay's sound stops (MINI F54, 2026-12; until
+            // 1.7.1 a link could be there for 3 seconds before it was seen). So a link that is back is closed at once.
+            next_ = up() + (all ? kLookS : 0.5);
+            times(false);
             return;
         }
+        times(true);
         if (off_.empty()) { file(false); return; }
         if (over_ == 0) { over_ = up(); next_ = up() + 4; }   // another session may follow at once
         if (up() < next_) return;
@@ -758,16 +764,28 @@ private:
         return (full ? std::string(music ? "device='MediaCtrl' instance='BlueMedia' " : "device='PhoneCtrl' instance='Bluephone' ") : std::string()) +
                "address='" + phone_ + "' service='" + service + "'";
     }
-    void close(GcfClient& g, const std::string& service) {
+    bool close(GcfClient& g, const std::string& service) {
         const bool tell = ++closed_ <= 20;   // then only a count: this goes on for a whole drive, and the log is in RAM
         bool ok = disconnect(g, args(service, true), tell);
         const bool first = ok;
         if (!ok) ok = disconnect(g, args(service, false), tell);
-        if (closed_ % 500 == 0) printf("[Id4Cp] [%9.3f] the car's links to the iPhone keep coming back: closed %d times\n", up(), closed_);
+        if (!tell) {
+            char t[24];
+            snprintf(t, sizeof t, " %.1f%c%s", up(), service[0], ok ? "" : "!");
+            if (times_.empty()) timesFrom_ = up();
+            times_ += t;
+        }
         if (tell)
             printf("[Id4Cp] [%9.3f] CarPlay has sound and calls: the car's %s link to the iPhone %s%s\n", up(), service.c_str(),
                    ok ? "closed" : "could NOT be closed", ok && !first ? " (short form)" : "");
         if (std::find(off_.begin(), off_.end(), service) == off_.end()) off_.push_back(service);
+        return ok;
+    }
+    // after the first 20: one line a minute with the times (H hands-free, A music, ! not closed), to compare with nbt-carplay's log
+    void times(bool now) {
+        if (times_.empty() || (!now && up() < timesFrom_ + 60)) return;
+        printf("[Id4Cp] [%9.3f] the car's links to the iPhone came back, %d so far, closed at%s\n", up(), closed_, times_.c_str());
+        times_.clear();
     }
     static bool disconnect(GcfClient& g, const std::string& params, bool tell) {
         return id4BtOk(tell ? ask(g, "BSS_GAP_ServiceDisconnect", params, 8) : g.call("BSS_GAP_ServiceDisconnect", params, 8));
@@ -777,6 +795,8 @@ private:
     double next_, over_;
     int tries_, closed_;
     bool told_;
+    std::string times_;
+    double timesFrom_;
 };
 
 // The iPhone of the running CarPlay session has left the car's Bluetooth (its owner switched it off, or walks away): the file
@@ -847,10 +867,11 @@ int runCarplay(GcfClient& g) {
     int bmwTries = 0;
     PhoneSound sound;
     IphoneAway away;
+    bool looks = false;                      // CarPlay's own sound: the car's links are looked at more often
     while (!g_stop) {
         ramlog::startAgain();
         std::string m;
-        const bool got = g.event(m, 0.5);
+        const bool got = g.event(m, looks ? kLookS : 0.5);
         const int session = sessionUp();
         const bool own = session == 1 && access(kSoundFlag, F_OK) == 0;   // CarPlay's own sound
         if (own && phone.empty()) {   // we were started in the middle of a session
@@ -858,6 +879,7 @@ int runCarplay(GcfClient& g) {
             for (size_t i = 0; i < on.size() && phone.empty(); ++i)
                 if (id4IsIphone(g.call("BSS_GAP_ServiceListGet", "address='" + on[i] + "'", 10))) phone = on[i];
         }
+        looks = own;
         sound.pass(g, own, phone);
         away.known(phone);
         away.pass(g, session == 1, !phone.empty());
@@ -974,16 +996,18 @@ int runSound(GcfClient& g) {
     PhoneSound sound;
     std::string phone;
     double next = 0;
+    bool looks = false;
     printf("[Id4Cp] CarPlay by cable with its own sound: ready\n");
     while (!g_stop) {
         ramlog::startAgain();
-        usleep(500000);
+        usleep(looks ? (useconds_t)(kLookS * 1e6) : 500000);
         const bool session = sessionUp() == 1, own = session && access(kSoundFlag, F_OK) == 0;
         if (!session) { phone.clear(); next = 0; }
         else if (own && phone.empty() && up() >= next) {   // it may connect to the car's Bluetooth later
             phone = cablePhone(g);
             next = up() + 5;
         }
+        looks = own;
         sound.pass(g, own, phone);
     }
     if (sound.off()) sound.reopen(g);

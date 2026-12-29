@@ -266,7 +266,7 @@ int main() {
     // iDrive calls onInit through the vtable
     bmw::PluginApp* pa = reinterpret_cast<bmw::PluginApp*>(app);
     const bool inited = pa->onInit();
-    assert(inited && bmw::g_baseInit == 1 && bmw::g_handlers.size() == 21 && bmw::g_lightCds.size() == 2 && !has("loading") && !has("crashed"));
+    assert(inited && bmw::g_baseInit == 1 && bmw::g_handlers.size() == 22 && bmw::g_lightCds.size() == 2 && !has("loading") && !has("crashed"));
     // park assist: sensors.PDCStatus watched; a change goes to nbt-aad and into the file nbt-aad reads at its start
     assert(bmw::g_cdsProp == "sensors.PDCStatus");
     {
@@ -386,6 +386,7 @@ int main() {
     assert(bmw::g_texts[131] == "Song in cluster: Off" && act(130) && has("song-info.on") && bmw::g_texts[131] == "Song in cluster: On" && act(130) && !has("song-info.on") && bmw::g_texts[131] == "Song in cluster: Off");
     assert(bmw::g_texts[134] == "CarPlay calls in car: Off" && act(133) && has("carplay-calls.on") && bmw::g_texts[134] == "CarPlay calls in car: On" && act(133) && !has("carplay-calls.on"));
     assert(bmw::g_texts[137] == "MINI screen: Off" && act(136) && has("mini-screen.on") && bmw::g_texts[137] == "MINI screen: On" && act(136) && !has("mini-screen.on") && bmw::g_texts[137] == "MINI screen: Off");
+    assert(bmw::g_texts[140] == "Volume bar: On" && act(139) && has("volume-bar.off") && bmw::g_texts[140] == "Volume bar: Off" && act(139) && !has("volume-bar.off") && bmw::g_texts[140] == "Volume bar: On");
     // Day / night: by the car's lights once they have said something, else the phone's own; both choices at once
     {
         struct H { static void light(const char* prop, const char* t) { bmw::BasicString<unsigned short> v(t); bmw::g_lightCds[prop].stub(bmw::g_lightCds[prop].object, v); }
@@ -613,7 +614,7 @@ int main() {
     bmw::IPluginApp* app = pluginAppInfo.create(disp, "NbtCarPlay4", b, b);
     assert(app);
     bmw::PluginApp* pa = reinterpret_cast<bmw::PluginApp*>(app);
-    assert(pa->onInit() && bmw::g_handlers.size() == 21 && bmw::g_lightCds.size() == 2 && !bmw::g_handlers.count(105));   // the same rows as Android Auto's; no picture size
+    assert(pa->onInit() && bmw::g_handlers.size() == 22 && bmw::g_lightCds.size() == 2 && !bmw::g_handlers.count(105));   // the same rows as Android Auto's; no picture size
     focus(true);
     assert(bmw::g_status == "Not installed in this folder");
     touch("../NbtAad4/aa.sh"); touch("../NbtAad4/nbt-aad-id4"); runPosted();

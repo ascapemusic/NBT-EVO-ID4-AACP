@@ -15,7 +15,6 @@
 
 struct cp_options g_opt;
 int iap2_route(void) { return -1; }     /* no iAP2 link here (cp_iap2.c) */
-int iap2_playing(void) { return 1; }
 volatile int iap2_call;                  /* no call */
 volatile int g_stop;
 

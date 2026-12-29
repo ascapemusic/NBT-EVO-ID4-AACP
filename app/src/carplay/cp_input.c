@@ -150,8 +150,9 @@ void input_poll(long long now_ms)
     else if (now_ms - since >= 1500) {
         g_play_later = 0;
         since = 0;
-        say("input: the call is over: %s", iap2_playing() ? "the iPhone plays already" : "play");
-        if (!iap2_playing())
+        const int on = audio_media_on();
+        say("input: the call is over: %s", on ? "the iPhone plays already" : "play");
+        if (!on)
             media(1);
     }
 }
@@ -241,7 +242,7 @@ void input_line(const char* l)
             g_play_later = 1;
             say("input: play / pause during a CarPlay call: kept until it is over");
         } else if (value) {
-            if (audio_playing)   /* this press pauses */
+            if (audio_media_on())   /* this press pauses */
                 audio_media_pause();
             else
                 audio_media_resume();
@@ -256,7 +257,7 @@ void input_line(const char* l)
         break;
     case 127:
         if (value) {
-            if (audio_playing)
+            if (audio_media_on())
                 audio_media_pause();
             media(2);
         }

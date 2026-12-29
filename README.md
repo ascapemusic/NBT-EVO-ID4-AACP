@@ -16,7 +16,7 @@
 [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/carsdone)
 
 **Android Auto and Apple CarPlay on the car's own screen, with the iDrive controller.**<br>
-No extra box and no new screen. iDrive stays as it was.
+No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 
 </div>
 
@@ -25,8 +25,9 @@ No extra box and no new screen. iDrive stays as it was.
 > **[at your own risk](#risk)**.
 
 > [!NOTE]
-> **1.7.1 beta is a test build.** Versions 1.0 to 1.6 have been tested in cars. What is new in 1.7 and 1.7.1 has only been tested on a PC so far.
-> If you want to be on the safe side, take [1.6](../../releases/tag/v1.6-pre-release). What changed: [CHANGELOG.md](CHANGELOG.md).
+> **All versions up to 1.7.1 beta have been tested in cars**, 1.7.1 in a MINI with CarPlay without a cable ([report](../../issues/7)).
+> What is new in 1.7.2 has only been tested on a PC so far, and some of what is new in 1.7 has no report from a car yet: it is marked below.
+> What changed: [CHANGELOG.md](CHANGELOG.md).
 
 <a name="features"></a>
 ## <img src="docs/images/icons/phone.svg" width="28" align="top" alt=""> What you get
@@ -34,18 +35,18 @@ No extra box and no new screen. iDrive stays as it was.
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/images/icons/phone.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>iPhone and Android</b><br>Two entries in the Multimedia menu, Android Auto and Apple CarPlay. Each connects by itself when the car starts.</td>
-<td width="50%" valign="top"><img src="docs/images/icons/wireless.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Wireless or cable</b><br>Over the car's own Wi-Fi hotspot, or with a USB cable.<br><sub>New in 1.7, tried on a PC only: a <a href="#wi-fi-adapters">USB Wi-Fi adapter</a> for cars without a Wi-Fi antenna</sub></td>
+<td width="50%" valign="top"><img src="docs/images/icons/wireless.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Wireless or cable</b><br>Over the car's own Wi-Fi hotspot, or with a USB cable.<br><sub>New in 1.7, no report from a car yet: a <a href="#wi-fi-adapters">USB Wi-Fi adapter</a> for cars without a Wi-Fi antenna</sub></td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/images/icons/controller.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Worked with iDrive</b><br>Controller, buttons, volume bar and the wheel's roller. MEDIA, TEL and NAV work the phone while it is on the screen.<br><sub>New in 1.7, tried on a PC only: the MENU button opens the phone's start screen</sub></td>
-<td valign="top"><img src="docs/images/icons/sound.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Sound and calls</b><br>CarPlay without a cable has its own sound for music, Siri, directions and calls. Android Auto uses the car's Bluetooth.<br><sub>New in 1.7, tried on a PC only: CarPlay's own sound by cable, and Google Assistant with the car's microphone</sub></td>
+<td valign="top"><img src="docs/images/icons/controller.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Worked with iDrive</b><br>Controller, buttons, volume bar and the wheel's roller. MEDIA, TEL and NAV work the phone while it is on the screen.<br><sub>New in 1.7, no report from a car yet: the MENU button opens the phone's start screen</sub></td>
+<td valign="top"><img src="docs/images/icons/sound.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Sound and calls</b><br>CarPlay without a cable has its own sound for music, Siri, directions and calls. Android Auto uses the car's Bluetooth.<br><sub>New in 1.7, no report from a car yet: CarPlay's own sound by cable, and Google Assistant with the car's microphone</sub></td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/images/icons/cluster.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Instrument cluster</b><br>Directions and arrival time. From Waze on CarPlay also the street name and a speed limit sign.<br><sub>New in 1.7, tried on a PC only: song, iPhone calls, and Waze's limit from Android Auto</sub></td>
-<td valign="top"><img src="docs/images/icons/camera.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Makes room for the car</b><br>Android Auto steps aside for the reversing camera and the parking sensors, and comes back.<br><sub>New in 1.7, tried on a PC only: side cameras and night vision</sub></td>
+<td valign="top"><img src="docs/images/icons/cluster.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Instrument cluster</b><br>Directions and arrival time. From Waze on CarPlay also the street name and a speed limit sign.<br><sub>New in 1.7, no report from a car yet: song, iPhone calls, and Waze's limit from Android Auto</sub></td>
+<td valign="top"><img src="docs/images/icons/camera.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Makes room for the car</b><br>Android Auto steps aside for the reversing camera and the parking sensors, and comes back.<br><sub>New in 1.7, no report from a car yet: side cameras and night vision</sub></td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/images/icons/languages.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Settings in the car</b><br>Day or night, picture size, car brand, driver's side and more, all in iDrive's menu.<br><sub>New in 1.7, tried on a PC only: the menu in ten languages</sub></td>
+<td valign="top"><img src="docs/images/icons/languages.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Settings in the car</b><br>Day or night, picture size, car brand, driver's side and more, all in iDrive's menu. For a MINI's round frame: a narrower picture.<br><sub>New in 1.7, no report from a car yet: the menu in ten languages</sub></td>
 <td valign="top"><img src="docs/images/icons/undo.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Nothing of BMW's is changed</b><br>Two new folders in iDrive's data, nothing else. The installer can take them out again.</td>
 </tr>
 </table>
@@ -55,7 +56,7 @@ No extra box and no new screen. iDrive stays as it was.
 
 | Head unit | Works? | |
 |---|:---:|---|
-| **NBT Evo with iDrive 4** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | Software `NBTevo_D15252I`, `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E16202A`, `NBTevo_E16382A` |
+| **NBT Evo with iDrive 4** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | Software `NBTevo_D15252I`, `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E16202A`, `NBTevo_E16382A`, `NBTevo_E17235A` |
 | NBT Evo with iDrive 4, other software | ![not tried](https://img.shields.io/badge/not%20tried-6e7781?style=flat-square) | It may work. If iDrive's internal interface differs, the menu entries do not appear |
 | NBT Evo with iDrive 5 or 6 | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | Use [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) |
 | Original NBT | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | Use [nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto) |
@@ -68,12 +69,13 @@ No extra box and no new screen. iDrive stays as it was.
 
 ### Reports from owners
 
-| Car | Software | Cluster | What was tried, with 1.6 |
+| Car | Software | Cluster | What was tried, with 1.6 if nothing else is said |
 |---|---|---|---|
 | BMW 428i F32, 2015 | `NBTevo_E15413A` | 6WA | Android Auto and CarPlay by cable: work ([report](../../discussions/9)) |
 | BMW F36, 2015 | `NBTevo_E16202A` | 6WA, HUD | CarPlay by cable: works. Wireless stops after a few seconds, no Wi-Fi antenna in the car ([report](../../discussions/10)) |
 | BMW 316d F31, 2015 | `NBTevo_E16382A` | 6WA | CarPlay by cable: works ([report](../../discussions/11)) |
 | BMW F31, 2016 | `NBTevo_E16382A` | 6WA | Android Auto with and without a cable: works ([report](../../discussions/12)) |
+| MINI Cooper S Clubman F54, 2016 | `NBTevo_E17235A` | MINI | CarPlay without a cable: works with 1.7.1 ([report](../../issues/7)) |
 
 [![Add your car](https://img.shields.io/badge/Add%20your%20car-2ea44f?style=for-the-badge)](../../discussions/new?category=car-reports)
 
@@ -131,6 +133,8 @@ An update works the same way and keeps your settings. **Uninstall** is in the in
 | have CarPlay's sound over Bluetooth | **Sound and calls** |
 | keep MEDIA, TEL and NAV for iDrive | **MENU, MEDIA, TEL, NAV** |
 | switch the directions in the cluster off | **Cluster** |
+| keep the picture inside a MINI's round frame | **Settings** > **MINI screen**, then **Restart** |
+| have no volume bar over the phone's picture | **Settings** > **Volume bar** ![new in 1.7.2](https://img.shields.io/badge/new%20in%201.7.2-d29922?style=flat-square) |
 | keep the phone away | **Stop** |
 
 [![Every row explained](https://img.shields.io/badge/Every%20row%20explained-5b7083?style=for-the-badge)](INSTALL.md#the-menu)

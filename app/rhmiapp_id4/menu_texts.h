@@ -71,3 +71,5 @@
 {331, "CarPlay calls in car: Off"},
 {340, "MINI screen: On"},
 {341, "MINI screen: Off"},
+{350, "Volume bar: On"},
+{351, "Volume bar: Off"},

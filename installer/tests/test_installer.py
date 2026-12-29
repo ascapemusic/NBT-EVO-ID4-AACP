@@ -147,7 +147,8 @@ class Car:
             root = '/%s%s' % (root[0].lower(), root[2:])
         there = command
         if command.startswith('on -f /net/hu-omap '):
-            there = re.sub(r"(^|[\s'])/(fs|dev)/", r'\1%s/\2/' % root, command[len('on -f /net/hu-omap '):])
+            there = re.sub(r"(^|[\s'])/(fs|dev|proc/boot|boot|bin|sbin|usr|opt)(?=[/\s]|$)", r'\1%s/\2' % root, command[len('on -f /net/hu-omap '):])
+            there = there.replace('find ', '/usr/bin/find ', 1)     # not Windows' own
         there = there.replace('/net/hu-omap', root)
         done = subprocess.run([SHELL, '-c', PRELUDE + there], input=self.damage(command, bytes(data)), capture_output=True,
                               env={**os.environ, 'ROOT': root})
@@ -334,7 +335,7 @@ class Install(Base):
         self.assert_installed(self.package)
 
     def test_tried_software(self):
-        for version in ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E16202A', 'NBTevo_E16382A'):
+        for version in ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E16202A', 'NBTevo_E16382A', 'NBTevo_E17235A'):
             self.car.path(headunit.SOFTWARE).write_text('version %s\n' % version)
             self.install(accept_software=lambda found: self.fail('asked about ' + found))
             self.assert_installed(self.package)
@@ -474,6 +475,19 @@ class Others(Base):
         self.assertIn('bad device insert', text)
         for private in ('Somebody', '00:11:22', 'BMW-CODE'):
             self.assertNotIn(private, text)
+
+    def test_logs_usb_program_elsewhere(self):
+        """The USB program is looked for on the head unit's own side, where its links lead to the right place, and by a search at last."""
+        self.install()
+        for place in ('/boot/bin/io-usb', '/usr/lib/somewhere/io-usb'):
+            program = self.car.path(place)
+            program.parent.mkdir(parents=True)
+            program.write_bytes(b'\x7fELF Endpoint has wMaxPacketSize of zero\0')
+            text = self.overview()
+            self.assertIn('refuses adapters with Bluetooth: yes', text)
+            self.assertIn(place + ': ', text)
+            self.assertFalse([c for c in self.car.commands if 'io-usb' in c and not c.startswith('on -f /net/hu-omap ')])
+            program.unlink()
 
     def test_logs_without_system_log(self):
         """The logs are saved also when the system log cannot be read."""
