@@ -29,7 +29,7 @@ static bool readAll(int fd, uint8_t* b, size_t n) {
     return true;
 }
 
-CarplayLink::CarplayLink() : sound_(NULL), soundUser_(NULL), listen_(-1), fd_(-1), shown_(-1), wanted_(false), granted_(false), told_(false) {
+CarplayLink::CarplayLink() : sound_(NULL), soundUser_(NULL), listen_(-1), fd_(-1), shown_(-1), level_(-1), min_(-1), wanted_(false), granted_(false), told_(false) {
     memset(&cb_, 0, sizeof(cb_));
     pthread_mutex_init(&out_mutex_, NULL);
     pthread_mutex_init(&session_mutex_, NULL);
@@ -75,8 +75,10 @@ void CarplayLink::loop() {
         pthread_mutex_lock(&out_mutex_);
         fd_ = fd;
         shown_ = -1;
+        const int lv = level_, mn = min_;
         pthread_mutex_unlock(&out_mutex_);
         printf("[CarPlay] nbt-carplay is there\n");
+        if (lv >= 0) level(lv, mn);
         serve(fd);
         pthread_mutex_lock(&session_mutex_);
         end();
@@ -167,6 +169,15 @@ void CarplayLink::shown(bool carplay) {
 void CarplayLink::soundAnswer(int answer) {
     const uint8_t v = (uint8_t)answer;
     send('A', &v, 1);
+}
+
+void CarplayLink::level(int level, int min) {
+    const uint8_t v[2] = { (uint8_t)level, (uint8_t)min };
+    pthread_mutex_lock(&out_mutex_);
+    level_ = level;
+    min_ = min;
+    pthread_mutex_unlock(&out_mutex_);
+    send('L', v, 2);
 }
 
 void CarplayLink::key(uint32_t code, bool down) {

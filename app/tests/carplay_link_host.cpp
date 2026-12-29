@@ -2,7 +2,7 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // Host test helper (tests/test_carplay_wireless.py): nbt-aad's end of the CarPlay link with the real carplay_link.cpp.
 // Prints what main.cpp would be told; stdin: "key CODE 0|1", "turn N", "focus", "shown 0|1", "busy 0|1" (Android Auto runs),
-// "answer N" (carplay_sound.hpp), "giveway". A second argument: the car has a way for CarPlay's sound.
+// "answer N" (carplay_sound.hpp), "level N MIN" (the car's volume), "giveway". A second argument: the car has a way for CarPlay's sound.
 #include "carplay_link.hpp"
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +34,7 @@ int main(int argc, char** argv) {
         else if (sscanf(b, "shown %d", &a) == 1) l.shown(a != 0);
         else if (sscanf(b, "busy %d", &a) == 1) g_busy = a != 0;
         else if (sscanf(b, "answer %d", &a) == 1) l.soundAnswer(a);
+        else if (sscanf(b, "level %d %d", &a, &c) == 2) l.level(a, c);
         else if (!strncmp(b, "giveway", 7)) l.giveWay();
         l.service();
     }

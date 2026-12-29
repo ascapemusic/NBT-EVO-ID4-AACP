@@ -5,6 +5,9 @@ before it uses one. Their licences: [THIRD-PARTY-LICENSES.txt](../../THIRD-PARTY
 
 ## In this repository, and installed with the rest (828 916 bytes)
 
+On the head unit they are one file, `wifi/wifi-firmware.pack`: `make_pack.py` puts them one after the other, unchanged. `nbt-wifi` takes out the part for the
+adapter's chip. Without the pack, or if that part is damaged, it takes the single file from the same folder, as up to 1.7 beta.
+
 | File | For the chips | Bytes | SHA-256 |
 |---|---|---|---|
 | `rtl8821aufw.bin` | RTL8821AU, RTL8811AU | 27804 | `3655d83ca6c56ed934f86402c9e3452e4b329ec970b1b07be8c52281a4f55df3` |
@@ -34,4 +37,4 @@ The drivers for these chips are in `nbt-wifi`, but their firmware is large, and 
 | `WIFI_RAM_CODE_MT7925_1_1.bin` | MT7925U | 1391224 | `968a760775503fdc695b8e62b8a82251feb3fa791b9feda38486b6c6a6c24a07` |
 
 They come from [linux-firmware](https://gitlab.com/kernel-firmware/linux-firmware), commit `8ac1360fee2a2144c9ece5a629fc868562ac5985`, folders `rtw89` and `mediatek`. Other
-versions are refused. Put the files for your chip in a folder and copy them with `menu.sh install-wifi` ([INSTALL.md](../../INSTALL.md#usb-wi-fi-adapters)).
+versions are refused. They are not part of the pack: put the files for your chip in a folder and copy them, as they are, with `menu.sh install-wifi` ([INSTALL.md](../../INSTALL.md#usb-wi-fi-adapters)).

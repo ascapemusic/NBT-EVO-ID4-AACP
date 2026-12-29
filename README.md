@@ -25,7 +25,7 @@ No extra box and no new screen. iDrive stays as it was.
 > **[at your own risk](#risk)**.
 
 > [!NOTE]
-> **1.7 beta is a test build.** Versions 1.0 to 1.6 have been tested in cars. What is new in 1.7 has only been tested on a PC so far.
+> **1.7.1 beta is a test build.** Versions 1.0 to 1.6 have been tested in cars. What is new in 1.7 and 1.7.1 has only been tested on a PC so far.
 > If you want to be on the safe side, take [1.6](../../releases/tag/v1.6-pre-release). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 <a name="features"></a>

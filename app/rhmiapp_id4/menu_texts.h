@@ -69,3 +69,5 @@
 {321, "Song in cluster: Off"},
 {330, "CarPlay calls in car: On"},
 {331, "CarPlay calls in car: Off"},
+{340, "MINI screen: On"},
+{341, "MINI screen: Off"},

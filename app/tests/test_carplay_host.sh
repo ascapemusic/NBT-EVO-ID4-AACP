@@ -73,6 +73,11 @@ wireless) python3 tests/test_carplay_wireless.py "$t/nbt-carplay" "$t/link" ;;
 slow) python3 tests/test_carplay_slow.py "$t/nbt-carplay" "$t/link" ;;   # an iPhone that falls behind, or reads nothing
 sound)   # --sound: CarPlay's own sound and calls
 mkdir "$t/a2i"; gcc $F -shared -fPIC -Isrc/carplay -o "$t/a2i/liba2i_client.so" tests/fake_a2i.c -lm
+gcc -Dmain=car_main $F $S "${I[@]}" -c -o "$t/car_main.o" src/carplay/nbt_carplay_id4.c   # next / previous: cp_audio.c is part of the test
+gcc $F $S -Wall -Wextra "${I[@]}" -o "$t/skip-test" src/carplay/test_skip_host.c "$t/car_main.o" src/carplay/cp_iap2.c \
+    src/carplay/cp_wired.c src/carplay/cp_usb.c src/carplay/cp_power.c src/carplay/cp_lockdown.c src/carplay/cp_ncm.c src/carplay/cp_loc_feed.c src/carplay/cp_location.c tests/carplay_fake_acp.c tests/carplay_fake_usb.c \
+    ${common/src\/carplay\/cp_audio.c/} "$O/lib.a" -lpthread -ldl -lm
+part "$t/skip-test"
 gcc $F "${I[@]}" -o "$t/opus" tests/opus_tool.c src/carplay/cp_codec.c "$O/lib.a" -lpthread -lm
 python3 tests/test_carplay_sound_host.py "$t/nbt-carplay" "$t/link" "$t/opus" "$t/a2i" "$t/ram-" ;;
 units)
@@ -121,6 +126,11 @@ part "$t/wifi-units"
 awk '/^#define LINKQ \(/{p=1} /the largest buffer the stack gives/{p=0} p' src/wifi/nbt_wifi.c > "$t/link.inc"
 gcc $F $A -w -I"$t" $W -o "$t/link-queue" tests/wifi/test_link_queue_host.c src/wifi/wifi_link.c -lpthread
 part "$t/link-queue"
+python3 firmware/make_pack.py "$t"; mkdir "$t/plug-fw"   # all adapters' firmware in one file
+awk '/^#define FIRMWARE_PACK/{p=1} p; p&&/^} FIRMWARE/{r=1} r&&/};$/{p=r=0}' src/wifi/nbt_wifi.c > "$t/firmware.inc"
+awk '/^static unsigned char\* fw_checked/{p=1} /^static int make_passphrase/{p=0} p' src/wifi/nbt_wifi.c >> "$t/firmware.inc"
+gcc $F $A -Wall -I"$t" "${I[@]}" -o "$t/firmware" tests/wifi/test_firmware_host.c "$O/lib.a" -lpthread
+part "$t/firmware" firmware/wifi "$t/wifi-firmware.pack" "$t/plug-fw"
 gcc $F $A -w $W -o "$t/stick-face" tests/wifi/test_stick_face_host.c -lpthread; part "$t/stick-face"
 gcc $F $A -w $W -o "$t/stick-read" tests/wifi/test_stick_read_host.c -lpthread; part "$t/stick-read"
 gcc $F $A -Wall $W -Isrc/carplay -o "$t/frames" tests/wifi/test_frames_host.c; part "$t/frames"
@@ -129,7 +139,8 @@ part "$t/r88eu" firmware/wifi/rtl8188eufw.bin; ! grep "misaligned" "$t/part.log"
 stick)
 gcc $F -w -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-sanitize=shift -DLWIP_IPV6=0 -DWIFI_AP_FILE="\"$t/ap\"" -Isrc/wifi/lwip_port "${I[@]}" -Isrc/wifi -Isrc/wifi/rtwn \
     -o "$t/nbt-wifi" $(ls src/wifi/*.c src/wifi/rtwn/*.c | grep -v "/wifi_usb.c") tests/wifi/fake_stick.c "$O"/relay/*.o "$O/lib.a" -lpthread
-AP_FILE=$t/ap python3 tests/test_wifi_air.py "$t/nbt-wifi" "$t/nbt-carplay" "$t/link" firmware/wifi "$t/ram-" ;;
+python3 firmware/make_pack.py "$t/pack"
+AP_FILE=$t/ap python3 tests/test_wifi_air.py "$t/nbt-wifi" "$t/nbt-carplay" "$t/link" "$t/pack" "$t/ram-" ;;
 cable)
 gcc $F $S "${I[@]}" -o "$t/ncm" src/carplay/test_ncm_host.c src/carplay/cp_ncm.c src/carplay/cp_net_lwip.c src/carplay/cp_net_posix.c \
     src/carplay/cp_net_two.c src/carplay/cp_util.c "$O/lib.a" -lpthread -lm

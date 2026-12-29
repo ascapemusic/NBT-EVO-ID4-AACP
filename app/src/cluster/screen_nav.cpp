@@ -221,6 +221,8 @@ void ScreenNav::run() {
     const int sign = signWanted();
     const char* const side = getenv("NBT_DRIVER_SIDE");  // aa.sh, from the Settings page; nbt-carplay tells the iPhone the same
     sn_dock_right = side && !strcmp(side, "right");
+    const char* const mini = getenv("NBT_MINI");
+    sn_margin = mini && !strcmp(mini, "1") ? 40 : 0;     // the picture nbt-carplay asks the iPhone for (cp_airplay.c)
     g_names = envFlag("NBT_WAZE_NAMES") != 0;
     bool on = false, other = false, first = true;
     long long looked = -10000, next = 0, since = nowMs(), copySum = 0, readSum = 0, most = 0;

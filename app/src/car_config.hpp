@@ -11,6 +11,12 @@
 namespace nbt {
 
 enum { kPanelWidth = 1280, kPanelHeight = 480 };
+// "MINI screen" in Settings (NBT_MINI=1): a MINI's round frame hides the picture's sides, so this much stays black on each.
+enum { kMiniMargin = 40 };
+inline int sideMargin() {
+    const char* m = getenv("NBT_MINI");
+    return m && m[0] == '1' && !m[1] ? kMiniMargin : 0;
+}
 
 // What the phone draws. The panel shows its top 480 rows 1:1; the phone is told to keep its controls there (sdr_builder).
 enum { kCanvasWidth = 1280, kCanvasHeight = 720 };

@@ -497,11 +497,13 @@ ServiceDiscovery sessionManifest(const SdrIdentity& id) {
     auxVideo.videoSink.unknown8 = AAK_NAVIGATION;
     m.channels.push_back(auxVideo);
     m.channels.push_back(keysOnlyInputChannel(AA_CH_AUX_INPUT, DISPLAY_ID_AUX));
-    // The phone keeps its controls inside the part of its canvas the panel shows: the top 480 of 720 rows, 1:1.
-    const int dpi = mainVideoDpi();
+    // The phone keeps its controls inside the part of its canvas the panel shows: the top 480 of 720 rows, 1:1; with
+    // "MINI screen" on also 40 px off the left and right edge.
+    const int dpi = mainVideoDpi(), side = sideMargin();
     m.channels.push_back(videoChannel(AA_CH_MAIN_VIDEO, VIDEO_1280X720, MAIN_VIDEO_MARGIN_WIDTH, MAIN_VIDEO_MARGIN_HEIGHT,
-                                      VideoInsets(0, kCanvasHeight - kPanelHeight, 0, 0), dpi, DISPLAY_ID_MAIN, DISPLAY_MAIN));
-    printf("[SDR] main video: %dx%d, %d rows hidden, DPI %d\n", kCanvasWidth, kCanvasHeight, kCanvasHeight - kPanelHeight, dpi);
+                                      VideoInsets(0, kCanvasHeight - kPanelHeight, side, side), dpi, DISPLAY_ID_MAIN, DISPLAY_MAIN));
+    printf("[SDR] main video: %dx%d, %d rows hidden, %d px free left and right, DPI %d\n", kCanvasWidth, kCanvasHeight,
+           kCanvasHeight - kPanelHeight, side, dpi);
     m.channels.push_back(mainInputChannel());
 
     // The sound goes over Bluetooth. Without a media sink the phone plays music over A2DP; without this sink or the

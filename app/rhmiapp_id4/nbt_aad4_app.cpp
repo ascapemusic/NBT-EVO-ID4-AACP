@@ -247,8 +247,8 @@ const unsigned kSettingsState = 17; // <hmiState id="17" parentId="10">
 const unsigned kActSettings = 101, kActLimit = 102, kActSide = 103, kActBrand = 104, kActSize = 105;   // its row on the page, its own rows
 const unsigned kLimitModel = 112, kSideModel = 113, kBrandModel = 114, kSizeModel = 115;    // their texts; 105 / 115 in Android Auto's page only
 // Settings, since 1.5 (one choice for both entries, taken at once)
-const unsigned kActNight = 106, kActFront = 107, kActVoice = 108, kActEta = 109, kActSong = 130, kActCalls = 133;       // Arrival time and song: since 1.7
-const unsigned kNightModel = 116, kFrontModel = 117, kVoiceModel = 118, kEtaModel = 119, kSongModel = 131, kCallsModel = 134;
+const unsigned kActNight = 106, kActFront = 107, kActVoice = 108, kActEta = 109, kActSong = 130, kActCalls = 133, kActMini = 136;       // Arrival time and song: since 1.7
+const unsigned kNightModel = 116, kFrontModel = 117, kVoiceModel = 118, kEtaModel = 119, kSongModel = 131, kCallsModel = 134, kMiniModel = 137;
 const unsigned kStatusModel = 44;   // <textIdModel id="44">: the status line
 const unsigned kAutostartModel = 45;   // <raBoolModel id="45">: "Start with the car"
 const char kRunLog[] = "/dev/shmem/" NBT_ID4_RAM_NAME "-run.log";   // aa.sh's own output
@@ -952,8 +952,8 @@ bool onKeys(void*, const bmw::Parcel&) {
 }
 // ---- the Settings page ----
 // One choice for both entries, as files in <NbtAad4's dir>: speed-limit.off (id4_cluster.cpp reads it all the time),
-// driver.right, car.brand (mini, rr; none: BMW) and picture.size (smallest, small, medium, large; none: normal). aa.sh and
-// nbt-carplay read those three when they start: each phone's own Restart brings them. Since 1.5 also, taken at once: day.night
+// driver.right, car.brand (mini, rr; none: BMW), picture.size (smallest, small, medium, large; none: normal) and mini-screen.on
+// (40 px black left and right, for a MINI's round frame). aa.sh and nbt-carplay read those four when they start: each phone's own Restart brings them. Since 1.5 also, taken at once: day.night
 // (day, night; none: by the car's lights, nightTick()), phone.front (start, never; none: always; phone_front.hpp) and
 // voice-button.car (a held voice button is not sent to the phone; main.cpp). Since 1.7 cluster.noeta, as the NBT's: no arrival
 // time and distance in the on-board computer (id4_cluster.cpp looks every 2 s).
@@ -991,6 +991,7 @@ void showSettings() {
     setText(kEtaModel, progHas("cluster.noeta") ? "Arrival time: Off" : "Arrival time: On");
     setText(kSongModel, progHas("song-info.on") ? "Song in cluster: On" : "Song in cluster: Off");
     setText(kCallsModel, progHas("carplay-calls.on") ? "CarPlay calls in car: On" : "CarPlay calls in car: Off");
+    setText(kMiniModel, progHas("mini-screen.on") ? "MINI screen: On" : "MINI screen: Off");
 }
 bool onSettings(void*, const bmw::Parcel&) {
     if (!underAndroidAuto("settings")) g_settingsAsked = true;
@@ -1036,6 +1037,7 @@ bool onEta(void*, const bmw::Parcel&) { return underAndroidAuto("arrival time") 
 bool onSong(void*, const bmw::Parcel&) { return underAndroidAuto("song in cluster") || setTo("song-info.on", progHas("song-info.on") ? "" : "on"); }
 // The iPhone's recent calls and its call in the cluster, the iPhone shown as connected (src/car/car_calls.hpp); CarPlay's next Restart
 bool onCalls(void*, const bmw::Parcel&) { return underAndroidAuto("carplay calls") || setTo("carplay-calls.on", progHas("carplay-calls.on") ? "" : "on"); }
+bool onMini(void*, const bmw::Parcel&) { return underAndroidAuto("MINI screen") || setTo("mini-screen.on", progHas("mini-screen.on") ? "" : "on"); }
 // Connection: Wireless (Bluetooth + the car's hotspot), Wired (USB cable) or Wi-Fi adapter (Bluetooth + a USB Wi-Fi stick, for
 // cars without a Wi-Fi antenna; only with its program installed). Taken by aa.sh at the next start.
 enum { kWireless, kWired, kAdapter };
@@ -1183,6 +1185,7 @@ bool appOnInit(void* self) {
     addAction(self, kActEta, &onEta);
     addAction(self, kActSong, &onSong);
     addAction(self, kActCalls, &onCalls);
+    addAction(self, kActMini, &onMini);
     g_child = exists("hold-child");
     g_onPage = g_onChild = false;
     addFocus(self, kPageState, &onPageFocus);

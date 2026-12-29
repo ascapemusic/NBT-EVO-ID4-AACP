@@ -233,6 +233,7 @@ void audio_stream_control(int type, unsigned short port);   /* the iPhone's cont
 void audio_stream_close(int type);   /* -1: all */
 void audio_session(int on);          /* iDrive 4: the flag for the Bluetooth helper */
 void audio_link(int answer);         /* iDrive 4: LINK_SOUND's answers */
+void audio_level(int level, int min);   /* iDrive 4: the car's volume for CarPlay's sound, and the lowest it goes to */
 int audio_far_level(void);           /* the far end of a call, as it goes to the speakers now (0: none) */
 extern volatile int audio_playing;   /* the iPhone's playback state (iAP2 NowPlaying) */
 void audio_set_playing(int playing);
@@ -275,6 +276,7 @@ void input_media_pause(void);     /* the media key pause, from us */
 
 enum { LINK_UP = 'C', LINK_DOWN = 'E', LINK_CONFIG = 'P', LINK_FRAME = 'V', LINK_EXIT = 'X',   /* to nbt-aad */
        LINK_SOUND = 'A',   /* to it: 1 / 0 the car plays CarPlay's sound / no longer; from it: LINK_SOUND_* */
+       LINK_LEVEL = 'L',   /* from it: the car's volume for CarPlay's sound, its minimum (a byte each) */
        LINK_KEY = 'K', LINK_KEYFRAME = 'F', LINK_SHOWN = 'S', LINK_REFUSED = 'N', LINK_DROP = 'D' };   /* from it */
 enum { LINK_SOUND_OFF = 1, LINK_SOUND_ON, LINK_SOUND_FAILED, LINK_SOUND_LEFT, LINK_SOUND_ANEW };   /* ANEW: only here */
 int link_start(void);

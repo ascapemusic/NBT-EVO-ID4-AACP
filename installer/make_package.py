@@ -12,9 +12,12 @@ import sys
 import zipfile
 from pathlib import Path
 
-from headunit import FILES, FIRMWARE, load_package
+from headunit import FILES, load_package
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / 'app' / 'firmware'))
+import make_pack
+
 PACKAGE = HERE.parent / 'out' / 'installer' / 'package'
 
 
@@ -23,9 +26,11 @@ def make(built, package=PACKAGE):
                'NbtAad4/nbt-carplay': built / 'carplay' / 'nbt-carplay',
                'NbtAad4/nbt-wifi': built / 'wifi' / 'nbt-wifi',
                'NbtAad4/aa.sh': HERE.parent / 'app' / 'tools' / 'id4_test' / 'aa.sh'}
-    sources.update(('NbtAad4/wifi/' + name, HERE.parent / 'app' / 'firmware' / 'wifi' / name) for name in FIRMWARE)
     files = {}
     for name in FILES:
+        if name.endswith('/' + make_pack.NAME):
+            files[name] = make_pack.pack()
+            continue
         source = sources.get(name, built / 'menu' / name)
         if not source.is_file():
             raise SystemExit('Missing: %s. Build it first, see BUILDING.md.' % source)

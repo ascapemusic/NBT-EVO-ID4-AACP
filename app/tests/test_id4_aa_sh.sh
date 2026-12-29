@@ -27,7 +27,7 @@ fi
 echo "start \$w carplay=\$NBT_CARPLAY" >> $t/order
 echo "\$NBT_AA_SWITCH" > $t/switch-\$w
 echo "\$NBT_KEY_MAP" > $t/keys-\$w
-echo "\$NBT_DRIVER_SIDE \$NBT_VEHICLE \$NBT_VID_DPI" > $t/looks-\$w
+echo "\$NBT_DRIVER_SIDE \$NBT_VEHICLE \$NBT_VID_DPI" > $t/looks-\$w; echo "\$NBT_MINI" > $t/mini-\$w
 echo "\$NBT_STEP_FILE" > $t/step-\$w
 echo "\$NBT_WIRELESS \$NBT_USB \$NBT_AA_STICK \$NBT_AP_IP \$NBT_AA_PORT \${NBT_AP_CFG##*/} \$NBT_ID4_HOTSPOT \$NBT_ID4_CP_STICK" > $t/way-\$w
 trap 'echo "stop \$w" >> $t/order; [ \$w = main ] && [ -e $t/ram/nbt-aad-id4.announced ] && touch $t/early; exit 0' TERM
@@ -46,7 +46,7 @@ X
 cat > "$t/plug/nbt-carplay" <<X
 #!/bin/bash
 echo "start nbt-carplay \$*" >> $t/order
-echo "\$NBT_DRIVER_SIDE \$PWD" > $t/looks-cp; echo "\$NBT_CALLS" > $t/calls-cp
+echo "\$NBT_DRIVER_SIDE \$PWD" > $t/looks-cp; echo "\$NBT_CALLS" > $t/calls-cp; echo "\$NBT_MINI" > $t/mini-cp
 [ "\$1" = --address-off ] && exit 0
 [ -f $t/crash ] && exit 1
 trap 'echo "stop nbt-carplay" >> $t/order; exit 0' TERM
@@ -76,7 +76,7 @@ if [ $1 = both ]; then
 aa start bt
 check "Android Auto alone" '[ $rc = 0 ] && up "$MAIN" && up "$HOT" && announced && ! up "$CP" && ! up "$CPB" && grep -q "^start main carplay=1" "$t/order"'
 check "the TEL button is the phone app's" '[ "$(cat "$t/keys-main")" = 65540 ]'
-check "nothing chosen on the Settings page" '[ "$(cat "$t/looks-main")" = "left bmw " ]'
+check "nothing chosen on the Settings page" '[ "$(cat "$t/looks-main")" = "left bmw " ] && [ "$(cat "$t/mini-main")" = 0 ]'
 LOGS='--keep-logs'
 check "the logs are kept in the folder logs, by one program" 'up "$LOGS" && [ "$(cat "$t/logs-to")" = "$t/plug/logs" ] && [ $(wc -l < "$t/logs-n") = 1 ]'
 aa start bt; check "twice: refused" '[ $rc = 1 ] && grep -q "already running" "$t/out"'
@@ -97,12 +97,13 @@ sleep 1.5; rm -f "$t/early"
 aa stop; check "the service is gone before the phone is let go" '[ ! -e "$t/early" ] && [ "$(cat "$t/switch-main")" = "$t/ram/nbt-aad-id4.aa-on" ]'
 check "off with its phone connected: nbt-aad started afresh, hotspot and CarPlay stay" '[ $rc = 0 ] && [ $(n "stop main") = 1 ] && up "$MAIN" && [ $(n "stop run") = 0 ] && up "$CP" && ! announced'
 phone idle -; rm -f "$t/ram/nbt-aad-id4.announced"
-echo right > "$t/plug/driver.right"; echo mini > "$t/plug/car.brand"; echo large > "$t/plug/picture.size"
+echo right > "$t/plug/driver.right"; echo mini > "$t/plug/car.brand"; echo large > "$t/plug/picture.size"; echo on > "$t/plug/mini-screen.on"
 aa restart; check "Android Auto's Restart leaves CarPlay" '[ $rc = 0 ] && up "$CP" && announced && [ $(n "stop nbt-carplay") = 0 ] && [ $(n "stop run") = 0 ]'
-check "the Settings page's choices, after Restart" '[ "$(cat "$t/looks-main")" = "right mini 150" ]'
+check "the Settings page's choices, after Restart" '[ "$(cat "$t/looks-main")" = "right mini 150" ] && [ "$(cat "$t/mini-main")" = 1 ]'
 echo rr > "$t/plug/car.brand"; echo NBT_VID_DPI=145 > "$t/plug/settings"
 check "the calls in the car are off by default" '[ "$(cat "$t/calls-cp")" = 0 ]'; touch "$t/plug/carplay-calls.on"
 aa cp-restart; check "the calls in the car, after CarPlay's Restart" '[ "$(cat "$t/calls-cp")" = 1 ]'; rm "$t/plug/carplay-calls.on"
+check "the MINI's screen, for CarPlay too" '[ "$(cat "$t/mini-cp")" = 1 ]'; rm "$t/plug/mini-screen.on"
 check "CarPlay's Restart leaves Android Auto" '[ $rc = 0 ] && up "$CP" && announced && [ $(n "stop nbt-carplay") = 1 ] && [ $(n "stop main") = 2 ]'
 check "CarPlay: the driver's side, and the folder with car.brand" '[ "$(cat "$t/looks-cp")" = "right $t/plug" ]'
 rm "$t/plug/driver.right" "$t/plug/car.brand" "$t/plug/settings"

@@ -12,7 +12,7 @@
 // ours, both after a DevA registration, g: BSS_GAP_ServiceConnect, n: never, p: the phone calls us). The link's node is
 // FAKE_NODE. As on the unit, only one DevB service fits, and that is Android Auto's unless FAKE_IPHONE=p.
 // The car's hands-free (HFPGW) and music (A2DP_SOURCE) links: closed and connected in the forms PhoneCtrl and MediaCtrl use;
-// FAKE_SHORT=1: closed only without device and instance. FAKE_LOG: where the calls are written. FAKE_STALE=1: the service name is taken.
+// FAKE_SHORT=1: closed only without device and instance; FAKE_BACK=1: closed, they are back at once. FAKE_LOG: where the calls are written. FAKE_STALE=1: the service name is taken.
 #include "gcf_client.hpp"
 #include <pthread.h>
 #include <stdio.h>
@@ -125,8 +125,9 @@ extern "C" int sss_write(void*, const char* b, unsigned n) {
             const bool open = meth == "BSS_GAP_ServiceConnect", brief = !open && getenv("FAKE_SHORT");
             const bool h = par == (brief ? "" : "device='PhoneCtrl' instance='Bluephone' ") + to + "'HFPGW'";
             const bool m = par == (brief ? "" : "device='MediaCtrl' instance='BlueMedia' ") + to + "'A2DP_SOURCE'";
-            if (h) hfp = open;
-            if (m) a2dp = open;
+            const bool back = getenv("FAKE_BACK") != NULL;
+            if (h) hfp = open || back;
+            if (m) a2dp = open || back;
             out = h || m ? e : "error=BSS_GAP_ERROR_DEFAULT";
         }
         else if (getenv("FAKE_IPHONE") && meth == "BSS_GAP_ServiceDisconnect") {

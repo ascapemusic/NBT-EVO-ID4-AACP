@@ -134,6 +134,8 @@ static void* link_thread(void* arg)
                 g_hidden = d[0] == 0;
             else if (h[0] == LINK_SOUND && n && d[0] >= LINK_SOUND_OFF && d[0] <= LINK_SOUND_LEFT)
                 audio_link(d[0]);
+            else if (h[0] == LINK_LEVEL && n == 2)
+                audio_level(d[0], d[1]);
             else if (h[0] == LINK_DROP) {
                 say("link: an Android phone takes over, the iPhone is off the car's Bluetooth: this session ends");
                 airplay_drop();

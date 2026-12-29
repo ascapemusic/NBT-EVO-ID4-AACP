@@ -715,7 +715,9 @@ public:
             bool tel = false;
             for (size_t i = 0; i < on.size(); ++i) { close(g, on[i]); tel = tel || on[i][0] == 'H'; }
             if (!tel && id4BtOk(list)) file(true);
-            next_ = up() + (on.empty() ? 3 : closed_ < 20 ? 1 : 10);
+            // The links come back within seconds, and an iPhone that has the car's music link for some seconds moves its music
+            // there by itself: CarPlay's stops (MINI F54, 2026-12). So never slower than this.
+            next_ = up() + (on.empty() ? 3 : 1);
             return;
         }
         if (off_.empty()) { file(false); return; }
@@ -757,13 +759,18 @@ private:
                "address='" + phone_ + "' service='" + service + "'";
     }
     void close(GcfClient& g, const std::string& service) {
-        bool ok = id4BtOk(ask(g, "BSS_GAP_ServiceDisconnect", args(service, true), 8));
+        const bool tell = ++closed_ <= 20;   // then only a count: this goes on for a whole drive, and the log is in RAM
+        bool ok = disconnect(g, args(service, true), tell);
         const bool first = ok;
-        if (!ok) ok = id4BtOk(ask(g, "BSS_GAP_ServiceDisconnect", args(service, false), 8));
-        if (++closed_ <= 20)
+        if (!ok) ok = disconnect(g, args(service, false), tell);
+        if (closed_ % 500 == 0) printf("[Id4Cp] [%9.3f] the car's links to the iPhone keep coming back: closed %d times\n", up(), closed_);
+        if (tell)
             printf("[Id4Cp] [%9.3f] CarPlay has sound and calls: the car's %s link to the iPhone %s%s\n", up(), service.c_str(),
                    ok ? "closed" : "could NOT be closed", ok && !first ? " (short form)" : "");
         if (std::find(off_.begin(), off_.end(), service) == off_.end()) off_.push_back(service);
+    }
+    static bool disconnect(GcfClient& g, const std::string& params, bool tell) {
+        return id4BtOk(tell ? ask(g, "BSS_GAP_ServiceDisconnect", params, 8) : g.call("BSS_GAP_ServiceDisconnect", params, 8));
     }
     std::string phone_;
     std::vector<std::string> off_;

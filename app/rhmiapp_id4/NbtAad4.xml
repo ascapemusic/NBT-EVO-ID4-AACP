@@ -33,6 +33,7 @@
       <raAction id="109"/>
       <raAction id="130"/>
       <raAction id="133"/>
+      <raAction id="136"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -88,6 +89,7 @@
       <textIdModel id="119" textId="310"><synonyms/></textIdModel>
       <textIdModel id="131" textId="321"><synonyms/></textIdModel>
       <textIdModel id="134" textId="331"><synonyms/></textIdModel>
+      <textIdModel id="137" textId="341"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="10"/>
@@ -277,6 +279,7 @@
           <button action="133" id="135" model="134" text="CarPlay calls in car"/>
           <button action="103" id="123" model="113" text="Driver's side"/>
           <button action="104" id="124" model="114" text="Car brand"/>
+          <button action="136" id="138" model="137" text="MINI screen"/>
           <button action="105" id="125" model="115" text="Picture size"/>
           <button action="106" id="126" model="116" text="Day / night"/>
           <button action="107" id="127" model="117" text="Phone to front"/>

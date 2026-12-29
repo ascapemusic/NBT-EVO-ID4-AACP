@@ -168,9 +168,12 @@ volatile int audio_playing;
  * the pause within 1.5 s (the key did not pause), media is taken again (the iPhone also sends FLUSH on a pause).
  * After next / previous: no request comes and nothing in the stream marks the new track (car 2026-11-24: timestamps
  * and sequence numbers run on, no marker bit, nothing on the control port); NowPlaying reports it after 0.6 s while the
- * old one still arrives, and 2.5 s cut the new one's start. Stream 102 is buffered audio sent ahead by its
- * audioLatencyMs (1000): the quiet lasts that long, or the milliseconds in CP_RAM skip-ms (100-3000, read at
- * each key: for tuning). A timestamp jump, if one comes, ends it earlier. Ignored packets are counted in the log;
+ * old one still arrives. Ignoring what arrives for a time cut the new one's start, with 2.5 s and still with 1 s (MINI
+ * F54, 2026-12); in the same car the skips were fine whenever nothing was dropped. So all of it is played, as after a skip
+ * on the iPhone: the old track runs on for a moment, the new one starts with its first sound. For tuning in a car: with the
+ * milliseconds in CP_RAM skip-ms (100-3000, read at each key) the queue is dropped and arriving media ignored that long; a
+ * timestamp jump, if one comes, ends it earlier. The quiet places in
+ * the first 3 s after the key are logged: the new track may start after one. Ignored packets are counted in the log;
  * timestamp jumps, marker bits and control port packets are logged too. All of this only wireless (--wireless):
  * over the cable the media is LPCM sent as it plays, and pause / next / previous behave as before. */
 #define SKIP_FILE CP_RAM "skip-ms"
@@ -180,11 +183,35 @@ static struct {
     long long since;
     unsigned ignored, skip_ms, gen;
 } g_quiet;
+static struct {
+    int left;             /* frames of the stream still to look at after a skip, 0: none */
+    unsigned at, run;     /* frames since the skip; quiet ones in a row */
+} g_look;
+static long long g_skip_at = -100000;   /* the last next / previous key */
 
 static void quiet_end(const char* why)   /* with g_m held */
 {
     say("audio: %s, media taken (%u packets ignored in %lld ms)", why, g_quiet.ignored, ms_now() - g_quiet.since);
     g_quiet.on = 0;
+}
+
+/* with g_m held: arriving media after a skip, places of 20 ms and more without sound (never the sound itself) */
+static void look_for_start(const short* p, unsigned frames, unsigned channels, unsigned rate)
+{
+    unsigned i, c;
+    for (i = 0; i < frames && g_look.left > 0; ++i, ++g_look.at, --g_look.left) {
+        int quiet = 1;
+        for (c = 0; c < channels; ++c)
+            quiet = quiet && p[i * channels + c] <= 16 && p[i * channels + c] >= -16;
+        if (quiet)
+            ++g_look.run;
+        else {
+            if (g_look.run >= rate / 50)
+                say("audio: after the skip: sound again at %u ms, %u ms quiet before it",
+                    (unsigned)(1000ull * g_look.at / rate), 1000 * g_look.run / rate);
+            g_look.run = 0;
+        }
+    }
 }
 
 static void quiet_start(int kind, const char* why)
@@ -222,12 +249,17 @@ void audio_media_skip(void)
         b[n] = 0;
         ms = atoi(b);
     }
-    /* Match iOS's audioLatencyMs (1000 ms) so no tail of the previous track leaks through, and arm the same 500 ms
-     * one-shot startup preroll as fresh SETUP so the post-skip streaming gap never causes underrun stutters. */
-    g_quiet.skip_ms = ms >= 100 && ms <= 3000 ? (unsigned)ms : 1000;
-    quiet_start(QUIET_SKIP, "next / previous");
+    g_quiet.skip_ms = ms >= 100 && ms <= 3000 ? (unsigned)ms : 0;
+    if (g_quiet.skip_ms)
+        quiet_start(QUIET_SKIP, "next / previous");
     pthread_mutex_lock(&g_m);
-    g_q[Q_MEDIA].start_reserve = RATE / 2;
+    if (g_quiet.skip_ms)   /* the same 500 ms one-shot startup preroll as fresh SETUP: no stutter in the gap after the skip */
+        g_q[Q_MEDIA].start_reserve = RATE / 2;
+    else if (g_quiet.on)
+        quiet_end("next / previous");
+    g_look.left = 3 * 44100;
+    g_look.at = g_look.run = 0;
+    g_skip_at = ms_now();
     pthread_mutex_unlock(&g_m);
 }
 
@@ -258,7 +290,7 @@ void audio_set_playing(int playing)
             g_quiet.saw_paused = 1;
         else if (paused && playing && g_quiet.saw_paused)
             quiet_end("playing again");
-        else if (g_opt.wireless && !g_quiet.on && was && !playing) {
+        else if (g_opt.wireless && !g_quiet.on && was && !playing && ms_now() - g_skip_at >= 1000) {   /* a track change is no pause */
             /* Paused via CarPlay screen / iPhone: flush buffered audio at once and ignore the ~7 s of trailing
              * packets the iPhone sends before TEARDOWN so pause is responsive and the queue does not balloon. */
             const unsigned n = g_q[Q_MEDIA].count;
@@ -490,6 +522,8 @@ static void process_audio_packet(struct stream* s, short* dec, unsigned char* pc
         (void)hqrs_table((unsigned)s->rate, (unsigned)RATE);   /* made here if new, not under g_m */
     pthread_mutex_lock(&g_m);
     if (s->queue == Q_MEDIA) {
+        if (g_look.left > 0 && s->rate > 0)
+            look_for_start(s->dec ? dec : (const short*)pcm, frames, (unsigned)s->channels, (unsigned)s->rate);
         if (s->quiet_gen != g_quiet.gen) {
             s->quiet_gen = g_quiet.gen;
             s->pos = 0;
@@ -883,6 +917,24 @@ static int g_running;
 static volatile int g_audio_stop;
 static int g_ready;   /* b8 is built; under g_m */
 static double g_duck = 1.0;
+/* iDrive 4: the car turns this input down to 25 of 100 at most, which is still heard. So the music fades out over the car's
+ * last FADE_LEVELS above its minimum, to silence at the minimum. Directions, Siri and calls stay as they are. */
+enum { FADE_LEVELS = 16 };
+static volatile int g_above = FADE_LEVELS;   /* the car's level above its minimum; not known: no fade */
+static double g_fade = 1.0;                  /* main thread */
+
+void audio_level(int level, int min)
+{
+    const int n = level - min;
+    g_above = n < 0 ? 0 : n > FADE_LEVELS ? FADE_LEVELS : n;
+}
+
+static double fade_target(void)
+{
+    const double n = g_above;
+    return n * n / (FADE_LEVELS * FADE_LEVELS);
+}
+
 static volatile int g_far;   /* how loud a call's far end is right now (cp_mic.c) */
 
 static int out_open(struct out* o)
@@ -937,6 +989,7 @@ static void mix_main(short* o, unsigned frames)
 {
     unsigned i;
     const int call = audio_call_on();   /* the iPhone pauses its music for a call; what still comes is not heard */
+    const double fade = fade_target();
     long long far_sum = 0;
     pthread_mutex_lock(&g_m);
     if (call && g_opt.link_port && g_q[Q_VOICE].count > RATE * 3 / 10) {   /* a call must not lag behind */
@@ -953,8 +1006,12 @@ static void mix_main(short* o, unsigned frames)
             g_duck -= 1.0 / 2400;
         else if (!p && g_duck < 1.0)
             g_duck += 1.0 / 24000;
-        l = (m ? (int)(ml * g_duck) : 0) + pl;
-        r = (m ? (int)(mr * g_duck) : 0) + pr;
+        if (g_fade < fade)   /* 50 ms from end to end: no clicks */
+            g_fade = g_fade + 1.0 / 2400 < fade ? g_fade + 1.0 / 2400 : fade;
+        else if (g_fade > fade)
+            g_fade = g_fade - 1.0 / 2400 > fade ? g_fade - 1.0 / 2400 : fade;
+        l = (m ? (int)(ml * g_duck * g_fade) : 0) + pl;
+        r = (m ? (int)(mr * g_duck * g_fade) : 0) + pr;
         clamp(&l);
         clamp(&r);
         far_sum += pl < 0 ? -pl : pl;
@@ -974,8 +1031,10 @@ static void mix_link(short* o, unsigned frames)   /* iDrive 4: silence until the
 {
     if (g_ready)
         mix_main(o, frames);
-    else
+    else {
+        g_fade = fade_target();   /* it starts at the right loudness */
         memset(o, 0, frames * 4);
+    }
 }
 
 /* one buffer: wait until the input wants it, fill, hand it over; 0 = nothing done */

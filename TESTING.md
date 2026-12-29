@@ -1,9 +1,19 @@
 # What to try in a car
 
-Versions 1.0 to 1.6 have been tested in a car. What is new in 1.7 beta has only run on a PC: the first table. The other two are for another car or software,
+Versions 1.0 to 1.6 have been tested in a car. What is new in 1.7 beta and 1.7.1 beta has only run on a PC: the first three tables. The others are for another car or software,
 and to see that what worked before still does. Reports are welcome, good and bad.
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
+
+**New in 1.7.1**
+
+| | Do this | Should happen |
+|---|---|---|
+| X1 | CarPlay without a cable, "Sound and calls" on CarPlay: turn the music down all the way, then up again | It gets quieter step by step down to silence, and comes back. The volume bar may stop before silence |
+| X2 | The same, 15 minutes of music, with the iPhone also on the car's Bluetooth | The music does not pause or move to Bluetooth by itself |
+| X3 | The same: next and previous on the steering wheel, ten times, also quickly | Each song starts from its beginning, nothing is cut |
+| X4 | A MINI: Settings > MINI screen: On, Restart, once with each phone | The round frame hides nothing at the left and right edge. Waze's arrow and speed limit still come to the cluster |
+| X5 | Update from 1.7 with a USB Wi-Fi adapter, then use the adapter | It works as before. `nbt-aad-id4-wifi.log` names `wifi-firmware.pack` |
 
 **New in 1.7**
 
@@ -67,7 +77,7 @@ Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names t
 
 | | Do this | Should happen |
 |---|---|---|
-| 1 | Both entries in the menu > About | Version: 1.7 beta |
+| 1 | Both entries in the menu > About | Version: 1.7.1 beta |
 | 2 | Forget the car on the iPhone and pair it again | It pairs at the first try |
 | 3 | Watch the status line in the menu while a phone connects | It names the steps. Once the phone is there, they are gone |
 | 4 | Settings > Day / night: Day, Night, then Automatic with the lights on and off | The look changes. For Automatic please send the log |

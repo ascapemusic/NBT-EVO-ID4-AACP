@@ -150,6 +150,14 @@ public:
         return b;
     }
 
+    // Built or being built: the car reports the new source's volume before it answers.
+    bool ours() {
+        pthread_mutex_lock(&m_);
+        const bool b = state_ == kBuilt || state_ == kBuilding;
+        pthread_mutex_unlock(&m_);
+        return b;
+    }
+
 private:
     enum State { kIdle, kBuilding, kBuilt, kRemoving };
 

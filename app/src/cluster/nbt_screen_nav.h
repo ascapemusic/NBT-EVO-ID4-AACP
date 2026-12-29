@@ -584,6 +584,8 @@ static int sn_region(const uint8_t* y, int stride, int w, int h, struct sn_resul
  * at the left edge, and both regions move with them (set by screen_nav.cpp from NBT_DRIVER_SIDE) */
 enum { SN_DOCK = 70 };
 static int sn_dock_right;
+/* "MINI screen": the picture is this many pixels narrower on each side, black there (screen_nav.cpp, from NBT_MINI) */
+static int sn_margin;
 
 /* the card in a picture (luma, w x h, stride): 1 and *r if one was read */
 static int sn_read(const uint8_t* y, int w, int h, int stride, struct sn_result* r)
@@ -603,7 +605,8 @@ static int sn_read(const uint8_t* y, int w, int h, int stride, struct sn_result*
     }
     for (int i = 0; i < 2; ++i) {
         const int off = sn_dock_right ? SN_DOCK : 0;
-        const int x0 = w * (reg[i][0] - off) / 1000, y0 = h * reg[i][1] / 1000, x1 = w * (reg[i][2] - off) / 1000,
+        const int pw = w - 2 * sn_margin;
+        const int x0 = sn_margin + pw * (reg[i][0] - off) / 1000, y0 = h * reg[i][1] / 1000, x1 = sn_margin + pw * (reg[i][2] - off) / 1000,
                   y1 = h * reg[i][3] / 1000;
         memset(r, 0, sizeof(*r));
         sn_at.ok = 0;

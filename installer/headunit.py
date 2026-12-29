@@ -30,9 +30,9 @@ KNOWN_SOFTWARE = ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_
 
 ENTRY = ('lib%s.so', '%s.xml', '%s_ALL_Texts.zip', '%s_ALL_Images.zip', '%s.manifest')
 # in the order in which they are switched over: iDrive looks for .manifest, so those two come last
-FIRMWARE = ('mt7610u.bin', 'mt7662.bin', 'mt7662_rom_patch.bin', 'rtl8188eufw.bin', 'rtl8821aufw.bin', 'rtw8812a_fw.bin',
-            'rtw8814a_fw.bin', 'rtw8821c_fw.bin', 'rtw8822b_fw.bin', 'rtw8822c_fw.bin')        # app/firmware/wifi
-WIFI = ['NbtAad4/nbt-wifi'] + ['NbtAad4/wifi/' + name for name in FIRMWARE]     # for USB Wi-Fi adapters: left out when there is no room
+OLD_FIRMWARE = ('mt7610u.bin', 'mt7662.bin', 'mt7662_rom_patch.bin', 'rtl8188eufw.bin', 'rtl8821aufw.bin', 'rtw8812a_fw.bin',
+                'rtw8814a_fw.bin', 'rtw8821c_fw.bin', 'rtw8822b_fw.bin', 'rtw8822c_fw.bin')    # up to 1.7 beta; now all in one file
+WIFI = ['NbtAad4/nbt-wifi', 'NbtAad4/wifi/wifi-firmware.pack']      # for USB Wi-Fi adapters: left out when there is no room
 FILES = ['NbtAad4/nbt-aad-id4', 'NbtAad4/nbt-carplay'] + WIFI + ['NbtAad4/aa.sh']
 FILES += ['%s/%s' % (folder, name % folder) for name in ENTRY for folder in FOLDERS]
 
@@ -295,6 +295,8 @@ def install(unit, report, package, accept_software=lambda version: False):
             wrong.append(name)
     if wrong:
         raise Problem('Not the same as the original: %s.\nDo not restart the head unit. Press Install again.' % ', '.join(wrong))
+    if WIFI[0] in names:                    # only now: until here the old nbt-wifi may still have needed them
+        unit.remove(*('%s/NbtAad4/wifi/%s' % (PLUGINS, name) for name in OLD_FIRMWARE))
     # an entry that once failed to start has switched itself off with these files. Now it gets a new try
     unit.remove(*('%s/%s/%s' % (PLUGINS, folder, name) for folder in FOLDERS for name in ('loading', 'crashed')))
     unit.write(PLUGINS + '/NbtAad4/VERSION', (version + '\n').encode())

@@ -21,7 +21,7 @@ Nothing of BMW's is changed. Everything goes into two new folders in iDrive's wr
 1. Download the installer from the **Releases** page. Compare its SHA-256 with the one on that page:
 
    ```powershell
-   Get-FileHash .\NBT-Evo-ID4-Installer-1.7-beta.exe
+   Get-FileHash .\NBT-Evo-ID4-Installer-1.7.1-beta.exe
    ```
 
 2. Start it. It is not signed, so Windows warns you: *More info*, then *Run anyway*.
@@ -40,7 +40,7 @@ An update works the same way. Your settings in the car are kept.
 
 For people who are at home on a command line. There are two sources for the files:
 
-- **The zip from the Releases page**, `NBT-Evo-ID4-1.7-beta-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
+- **The zip from the Releases page**, `NBT-Evo-ID4-1.7.1-beta-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
   in the zip.
 - **Your own build.** First [build the programs](BUILDING.md); they are then in `out`. The easiest way from there is to run the
   [installer from its source](installer/README.md). Without it, follow the steps below.
@@ -79,7 +79,8 @@ Every file is read back and compared.
 For a [USB Wi-Fi adapter](#usb-wi-fi-adapters), in addition:
 
 ```sh
-./menu.sh install-wifi ../../../out/wifi/nbt-wifi ../../firmware/wifi
+python ../../firmware/make_pack.py ../../../out/wifi/firmware
+./menu.sh install-wifi ../../../out/wifi/nbt-wifi ../../../out/wifi/firmware
 ```
 
 **3. Restart** the head unit the way you normally do. iDrive reads new menu entries only when it starts.
@@ -106,7 +107,7 @@ For a [USB Wi-Fi adapter](#usb-wi-fi-adapters), in addition:
 | Reboot head unit | Press twice. Refused while a gear is engaged |
 
 **Settings:** day or night look, whether a phone that connects takes the screen, who gets the held voice button, speed limit sign, arrival time and song in the
-cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen) and the picture size of Android Auto. Some count only after Restart.
+cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen), MINI screen (a narrower picture for a MINI's round frame) and the picture size of Android Auto. Some count only after Restart.
 
 While it runs, the car's hotspot has settings of its own. Stop gives the car its settings back.
 

@@ -69,7 +69,9 @@ install-wifi)
         car "cat $D/$f.new" < /dev/null | cmp - "$src" || { echo "copy differs: $f"; exit 1; }
         car "on -f /net/hu-omap mv -f ${D#/net/hu-omap}/$f.new ${D#/net/hu-omap}/$f" < /dev/null && echo "copied and compared: $f"
     done
-    car "on -f /net/hu-omap chmod 755 ${D#/net/hu-omap}/nbt-wifi" < /dev/null ;;
+    car "on -f /net/hu-omap chmod 755 ${D#/net/hu-omap}/nbt-wifi" < /dev/null
+    # up to 1.7 beta these were files of their own; now they are in the one file
+    [ ! -f "$fw/wifi-firmware.pack" ] || car "cd $D/wifi && rm -f mt7610u.bin mt7662.bin mt7662_rom_patch.bin rtl8188eufw.bin rtl8821aufw.bin rtw8812a_fw.bin rtw8814a_fw.bin rtw8821c_fw.bin rtw8822b_fw.bin rtw8822c_fw.bin" < /dev/null ;;
 remove-wifi) car "rm -rf $D/nbt-wifi $D/wifi $D/wifi.conf $D/wifi.psk; ls $D" < /dev/null ;;
 remove-aa)
     car "[ -f $D/ap.bak ] && { echo 'the copy of the car hotspot settings is still there: run aa.sh restore first'; exit 1; }; rm -f $D/nbt-aad-id4 $D/aa.sh $D/autostart; ls $D" < /dev/null ;;

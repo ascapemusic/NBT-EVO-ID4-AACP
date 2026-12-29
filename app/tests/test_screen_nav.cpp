@@ -71,10 +71,16 @@ static void letters(const char* s, int x, int base, bool blur) {
     }
 }
 static const char* g_street = "";
-static bool g_blur, g_dockRight;
+static bool g_blur, g_dockRight, g_mini;
 static void toLeft(uint8_t* p, int w, int h, int by) {              // the dock from the left edge to the right one
     std::vector<uint8_t> t(w);
     for (int y = 0; y < h; ++y, p += w) { memcpy(&t[0], p + by, w - by); memcpy(&t[w - by], p, by); memcpy(p, &t[0], w); }
+}
+static void narrower(uint8_t* p, int w, int h, int by, int black) {  // "MINI screen": both halves moved in, black outside
+    for (int y = 0; y < h; ++y, p += w) {
+        memmove(p + by, p, w / 2 - by); memmove(p + w / 2, p + w / 2 + by, w / 2 - by);
+        memset(p, black, by); memset(p + w - by, black, by);
+    }
 }
 static void scene(bool card, const char* metres, bool left, int limit) {
     pthread_mutex_lock(&g_m);
@@ -107,6 +113,7 @@ static void scene(bool card, const char* metres, bool left, int limit) {
         digit(limit % 10, cx + 2, cy - 18, 3, 235, 20);
     }
     if (g_dockRight) { toLeft(g_y, W, H, 90); toLeft(g_u, W / 2, H / 2, 45); toLeft(g_v, W / 2, H / 2, 45); }
+    if (g_mini) { narrower(g_y, W, H, 40, 16); narrower(g_u, W / 2, H / 2, 20, 128); narrower(g_v, W / 2, H / 2, 20, 128); }
     pthread_mutex_unlock(&g_m);
 }
 static std::string dir, nav, sign;
@@ -202,7 +209,20 @@ int main() {
     assert(has(nav, "\nroad=LONGWY\n", 8000) && has(sign, "limit=50\n", 4000));
     s.stop();
     unsetenv("NBT_DRIVER_SIDE");
-    g_dockRight = false; g_street = ""; scene(true, "500", false, 50);
+    g_dockRight = false;
+    // "MINI screen": the picture is 40 px narrower on each side, the dock left or right
+    setenv("NBT_MINI", "1", 1);
+    for (int i = 0; i < 2; ++i) {
+        unlink(nav.c_str()); unlink(sign.c_str());
+        if (i) setenv("NBT_DRIVER_SIDE", "right", 1);
+        g_mini = true; g_dockRight = i; scene(true, i ? "600" : "400", false, 50);
+        s.start(&get, 0, W, H);
+        assert(has(nav, i ? "\ndist_m=600\n" : "\ndist_m=400\n", 5000) && text(nav).find(right) != std::string::npos);
+        assert(has(nav, "\nroad=LONGWY\n", 8000) && has(sign, "limit=50\n", 4000));
+        s.stop();
+    }
+    unsetenv("NBT_MINI"); unsetenv("NBT_DRIVER_SIDE");
+    g_mini = g_dockRight = false; g_street = ""; scene(true, "500", false, 50);
     // Android Auto: only the sign, and only while the phone guides; its file is never written
     unlink(nav.c_str());
     scene(true, "500", false, 50);

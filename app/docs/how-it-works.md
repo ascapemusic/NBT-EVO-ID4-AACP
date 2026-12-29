@@ -95,11 +95,21 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 - **Sound without a cable:** UDP 53 on the car's address is taken, so CarPlay gets a second address on the hotspot's network and
   sends sound, microphone and clock over port 53 there. The sound goes to `input_stereo_3`, with connection `b8` of BMW's ConnectionMaster (MOST function
   block 03, build 0x053, remove 0x054).
-- During such a session the car's own hands-free and music links to the iPhone are closed, and asked for again afterwards.
+- The car turns `b8` down to 25 of 100 at most, and that is still heard. So `nbt-carplay` fades the music out over the car's last 16 steps above it (25 to 41): silence
+  at 25, as before from 41 on. Directions, Siri and calls are left as they are **(how it feels in a car: open)**.
+- During such a session the car's own hands-free and music links to the iPhone are closed, and asked for again afterwards. They come back within seconds, so they are
+  closed again every second: with the music link there for some seconds, the iPhone moves its music to it. What makes them come back is not known **(open)**.
+- After next / previous on the steering wheel all sound is played on; the stream does not say where the new song starts. For tests: a number of
+  milliseconds (100 to 3000) in `/dev/shmem/nbt-carplay-skip-ms` drops the waiting sound and what arrives for that long, as before (1000).
 - After three refusals of the sound in a row, the next session leaves sound and calls on Bluetooth.
 - The microphone has no echo canceller of the car's in its way, so it is turned down while the other person speaks. The sound router's setup names an
   `output_mono_MIC_Prepro`, a microphone the car has worked on. `NBT_CALL_MIC` tries it for calls; whether programs like ours may open it, and what it brings, is
   not known **(open)**. If it brings nothing, the usual microphone is taken within the same call. The log line `mic: ... level` tells.
+
+## MINI screen
+
+Settings, "MINI screen" (file `mini-screen.on`, `NBT_MINI=1` for the programs), read at each phone's Restart. Android Auto: insets of 40 px left and right,
+the video stays 1280 x 720. CarPlay: a view area 1200 wide that starts at 40. The Waze reader looks 40 px further in.
 
 ## The iPhone's calls in the car
 

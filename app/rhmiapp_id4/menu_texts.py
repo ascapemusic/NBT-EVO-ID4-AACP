@@ -65,6 +65,8 @@ ROWS = [
      [ON, OFF]),
     (T("CarPlay calls in car", "CarPlay-Anrufe im Auto", "Llamadas de CarPlay en el coche", "Appels CarPlay dans la voiture", "Chiamate CarPlay in auto", "Chamadas CarPlay no carro", "Звонки CarPlay в машине", "Rozmowy CarPlay w aucie", "CarPlay-hívások az autóban", "CarPlay aramaları araçta"),
      [ON, OFF]),
+    (T("MINI screen", "MINI-Bildschirm", "Pantalla MINI", "Écran MINI", "Schermo MINI", "Ecrã MINI", "Экран MINI", "Ekran MINI", "MINI képernyő", "MINI ekranı"),
+     [ON, OFF]),
 ]
 # the status line
 STATUS = [

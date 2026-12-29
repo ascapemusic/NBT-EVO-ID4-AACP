@@ -245,7 +245,8 @@ set_env() {
     large) NBT_VID_DPI=150; export NBT_VID_DPI ;;        # at 160 the microphone slid under an app icon
     esac
     NBT_CALLS=0; [ -f $HERE/carplay-calls.on ] && NBT_CALLS=1    # the iPhone's calls for the cluster: nbt-carplay asks for them
-    export NBT_DRIVER_SIDE NBT_CALLS
+    NBT_MINI=0; [ -f $HERE/mini-screen.on ] && NBT_MINI=1        # "MINI screen": 40 px black left and right in both phones' picture
+    export NBT_DRIVER_SIDE NBT_CALLS NBT_MINI
     [ -f $HERE/settings ] && [ "$BIN" != $D/nbt-aad-id4 ] && set -- `grep '^NBT_[A-Z0-9_]*=[^ ]*$' $HERE/settings` "$@"
     for a in "$@"; do
         case "$a" in

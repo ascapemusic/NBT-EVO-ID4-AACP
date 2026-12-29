@@ -67,32 +67,34 @@ struct wusb_id WUSB_IDS[sizeof(WIFI_STICKS) / sizeof(WIFI_STICKS[0])];
  * rtw88 stick is left alone till then, so that the reset does not fall into the start that loads its firmware. */
 #define LAUNCHER_MS 5000
 static const char* g_dir = WIFI_DIR;
-/* the firmware: rtwn's, rtw88's (WUSB_IDS[].rtw88) */
+/* the firmware: rtwn's, rtw88's (WUSB_IDS[].rtw88). firmware/make_pack.py reads this table */
+#define FIRMWARE_PACK "wifi-firmware.pack"
 static const struct {
     int chip;
     const char* name;   /* as the chip's driver asks for it (request_firmware) */
-    const char* file;   /* in the folder wifi in g_dir */
+    const char* file;
     unsigned size;
     const char* sha256;
+    int packed;         /* 1: in FIRMWARE_PACK; 0: not in our package, a file of its own */
 } FIRMWARE[] = {
-    {0, "rtl8821aufw.bin", "rtl8821aufw.bin", 27804u, "3655d83ca6c56ed934f86402c9e3452e4b329ec970b1b07be8c52281a4f55df3"},
-    {1, "rtw88/rtw8822b_fw.bin", "rtw8822b_fw.bin", 161240u, "a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418"},
-    {2, "rtw88/rtw8821c_fw.bin", "rtw8821c_fw.bin", 139472u, "2ef409bc418549fcf294061dd0cae1fc22fd9da79b60524950b25de18732f3f0"},
-    {3, "rtw88/rtw8812a_fw.bin", "rtw8812a_fw.bin", 27030u, "abdcca4e8bf76ebfba23d433de310ffefebd0ff9d01990639d4cd9602b32b71a"},
-    {4, "rtw88/rtw8814a_fw.bin", "rtw8814a_fw.bin", 68320u, "aa6bf9d62b2d2d8a37254fd6d917ba2839888cdedc21850d4481874cb1d3d7cb"},
-    {5, "rtw88/rtw8822c_fw.bin", "rtw8822c_fw.bin", 202600u, "3deecb31210986d98cdbfb000391e08d602a6eee4ffc883969faa2b907ab03ba"},
-    {6, "rtw89/rtw8851b_fw-1.bin", "rtw8851b_fw-1.bin", 1408706u, "1c4ccb5fa06bf5649146025e95993db66876a1fbc0bd766ec05686587f69c1b7"},
-    {7, "rtw89/rtw8852a_fw-1.bin", "rtw8852a_fw-1.bin", 1958648u, "fdb5513cf7372440d7980a61aa4b753b192b056734a978458ae4a4ef7f4b2c1e"},
-    {8, "rtw89/rtw8852b_fw-2.bin", "rtw8852b_fw-2.bin", 1594394u, "0b8b054e2e4ac0a5643bb13ad4618d0f1f369a02720602afb9ff0c8ec987aaba"},
-    {9, "rtw89/rtw8852c_fw-2.bin", "rtw8852c_fw-2.bin", 2720246u, "e988277807b3b5e7e9c695bad12c5c6a08488f3d787091208c680813585845f3"},
-    {10, "mediatek/mt7610u.bin", "mt7610u.bin", 80288u, "5a4268e9021bb587426ba624b425f1e660bfc82cd63b36ad3ce6fb9ce6751760"},
-    {11, "mt7662_rom_patch.bin", "mt7662_rom_patch.bin", 26350u, "6f0e871268f6e4d99196d90d89bcc09fe493d010366260a2cfcaa5dd66095f8c"},
-    {11, "mt7662.bin", "mt7662.bin", 81908u, "f7e52492f58088cae50e51a54cca68e4abc5b74f7d0b6b731dbb4c04465a94b6"},
-    {12, "mediatek/WIFI_MT7961_patch_mcu_1_2_hdr.bin", "WIFI_MT7961_patch_mcu_1_2_hdr.bin", 92192u, "66adf9aef58a44ae8d3b572f81eb8d9c7ca7a67e72d2367ae9c2972a080d7935"},
-    {12, "mediatek/WIFI_RAM_CODE_MT7961_1.bin", "WIFI_RAM_CODE_MT7961_1.bin", 888788u, "2a4718927c29a557463a42b7cb79172dac985bf4a2d9889c61c8c1defece48b8"},
-    {13, "mediatek/mt7925/WIFI_MT7925_PATCH_MCU_1_1_hdr.bin", "WIFI_MT7925_PATCH_MCU_1_1_hdr.bin", 188192u, "c880a125a2928087fe3ac8a57798aff22a26ea2c57cf55f8c8cea4f1410354e5"},
-    {13, "mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin", "WIFI_RAM_CODE_MT7925_1_1.bin", 1391224u, "968a760775503fdc695b8e62b8a82251feb3fa791b9feda38486b6c6a6c24a07"},
-    {14, "rtl8188eufw.bin", "rtl8188eufw.bin", 13904u, "1241ddbfc87f0495e0bf09d8b94c94680b60a3d8eeab89462b3c4d8d3e8a1ee0"}};
+    {0, "rtl8821aufw.bin", "rtl8821aufw.bin", 27804u, "3655d83ca6c56ed934f86402c9e3452e4b329ec970b1b07be8c52281a4f55df3", 1},
+    {1, "rtw88/rtw8822b_fw.bin", "rtw8822b_fw.bin", 161240u, "a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418", 1},
+    {2, "rtw88/rtw8821c_fw.bin", "rtw8821c_fw.bin", 139472u, "2ef409bc418549fcf294061dd0cae1fc22fd9da79b60524950b25de18732f3f0", 1},
+    {3, "rtw88/rtw8812a_fw.bin", "rtw8812a_fw.bin", 27030u, "abdcca4e8bf76ebfba23d433de310ffefebd0ff9d01990639d4cd9602b32b71a", 1},
+    {4, "rtw88/rtw8814a_fw.bin", "rtw8814a_fw.bin", 68320u, "aa6bf9d62b2d2d8a37254fd6d917ba2839888cdedc21850d4481874cb1d3d7cb", 1},
+    {5, "rtw88/rtw8822c_fw.bin", "rtw8822c_fw.bin", 202600u, "3deecb31210986d98cdbfb000391e08d602a6eee4ffc883969faa2b907ab03ba", 1},
+    {6, "rtw89/rtw8851b_fw-1.bin", "rtw8851b_fw-1.bin", 1408706u, "1c4ccb5fa06bf5649146025e95993db66876a1fbc0bd766ec05686587f69c1b7", 0},
+    {7, "rtw89/rtw8852a_fw-1.bin", "rtw8852a_fw-1.bin", 1958648u, "fdb5513cf7372440d7980a61aa4b753b192b056734a978458ae4a4ef7f4b2c1e", 0},
+    {8, "rtw89/rtw8852b_fw-2.bin", "rtw8852b_fw-2.bin", 1594394u, "0b8b054e2e4ac0a5643bb13ad4618d0f1f369a02720602afb9ff0c8ec987aaba", 0},
+    {9, "rtw89/rtw8852c_fw-2.bin", "rtw8852c_fw-2.bin", 2720246u, "e988277807b3b5e7e9c695bad12c5c6a08488f3d787091208c680813585845f3", 0},
+    {10, "mediatek/mt7610u.bin", "mt7610u.bin", 80288u, "5a4268e9021bb587426ba624b425f1e660bfc82cd63b36ad3ce6fb9ce6751760", 1},
+    {11, "mt7662_rom_patch.bin", "mt7662_rom_patch.bin", 26350u, "6f0e871268f6e4d99196d90d89bcc09fe493d010366260a2cfcaa5dd66095f8c", 1},
+    {11, "mt7662.bin", "mt7662.bin", 81908u, "f7e52492f58088cae50e51a54cca68e4abc5b74f7d0b6b731dbb4c04465a94b6", 1},
+    {12, "mediatek/WIFI_MT7961_patch_mcu_1_2_hdr.bin", "WIFI_MT7961_patch_mcu_1_2_hdr.bin", 92192u, "66adf9aef58a44ae8d3b572f81eb8d9c7ca7a67e72d2367ae9c2972a080d7935", 0},
+    {12, "mediatek/WIFI_RAM_CODE_MT7961_1.bin", "WIFI_RAM_CODE_MT7961_1.bin", 888788u, "2a4718927c29a557463a42b7cb79172dac985bf4a2d9889c61c8c1defece48b8", 0},
+    {13, "mediatek/mt7925/WIFI_MT7925_PATCH_MCU_1_1_hdr.bin", "WIFI_MT7925_PATCH_MCU_1_1_hdr.bin", 188192u, "c880a125a2928087fe3ac8a57798aff22a26ea2c57cf55f8c8cea4f1410354e5", 0},
+    {13, "mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin", "WIFI_RAM_CODE_MT7925_1_1.bin", 1391224u, "968a760775503fdc695b8e62b8a82251feb3fa791b9feda38486b6c6a6c24a07", 0},
+    {14, "rtl8188eufw.bin", "rtl8188eufw.bin", 13904u, "1241ddbfc87f0495e0bf09d8b94c94680b60a3d8eeab89462b3c4d8d3e8a1ee0", 1}};
 
 /* the Linux drivers' sticks through one table of calls: rtw88's (upstream's rtw88_nbt.h), rtw89's and mt76's
  * (wifi_drv.h; weak: a family not linked in is reported as such) */
@@ -669,50 +671,83 @@ static void* link_thread(void* arg)
 
 /* ---- the firmware, the passphrase ---- */
 
-/* firmware file k (FIRMWARE[]): the file at path, else in the folder wifi in g_dir */
-static unsigned char* load_firmware(const char* path, int k, unsigned* size)
+/* n bytes of the firmware k, read from where (0: they could not be read): the same bytes if they are the right ones, else 0 */
+static unsigned char* fw_checked(unsigned char* b, long n, int k, const char* where, unsigned* size)
 {
     unsigned char hash[32];
-    char hex[65], name[160];
+    char hex[65];
+    unsigned i;
+    if (!b) {
+        say("wifi: firmware %s (%s) could not be read", FIRMWARE[k].file, where);
+        return 0;
+    }
+    mbedtls_sha256(b, (size_t)n, hash, 0);
+    for (i = 0; i < 32; ++i)
+        sprintf(hex + 2 * i, "%02x", hash[i]);
+    if ((unsigned)n != FIRMWARE[k].size || strcmp(hex, FIRMWARE[k].sha256)) {
+        say("wifi: firmware %s (%s): %ld bytes, SHA-256 %s; expected %u bytes, %s", FIRMWARE[k].file, where, n, hex,
+            FIRMWARE[k].size, FIRMWARE[k].sha256);
+        free(b);
+        return 0;
+    }
+    say("wifi: firmware %s (%s, %ld bytes, SHA-256 ok)", FIRMWARE[k].file, where, n);
+    *size = (unsigned)n;
+    return b;
+}
+
+/* n bytes from off; n < 0: the whole file. *got: how many */
+static unsigned char* fw_read(FILE* f, long off, long n, long* got)
+{
+    unsigned char* b;
+    if (n < 0) {
+        fseek(f, 0, SEEK_END);
+        n = ftell(f);
+    }
+    *got = n;
+    b = n > 0 && !fseek(f, off, SEEK_SET) ? (unsigned char*)malloc((size_t)n) : 0;
+    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) {
+        free(b);
+        b = 0;
+    }
+    return b;
+}
+
+/* firmware file k (FIRMWARE[]): the file at path; else its part of FIRMWARE_PACK in the folder wifi in g_dir, where the packed
+ * ones follow each other in the table's order (firmware/make_pack.py); else a file of its own there: up to 1.7 beta all were,
+ * and the Wi-Fi 6 and 7 ones still are */
+static unsigned char* load_firmware(const char* path, int k, unsigned* size)
+{
+    char name[160];
     unsigned char* b;
     FILE* f;
-    long n;
-    unsigned i;
+    long n, off = 0;
+    int i;
+    if (!path && FIRMWARE[k].packed) {
+        snprintf(name, sizeof(name), "%s/wifi/" FIRMWARE_PACK, g_dir);
+        if ((f = fopen(name, "rb")) != 0) {
+            for (i = 0; i < k; ++i)
+                off += FIRMWARE[i].packed ? (long)FIRMWARE[i].size : 0;
+            b = fw_read(f, off, (long)FIRMWARE[k].size, &n);
+            fclose(f);
+            if ((b = fw_checked(b, n, k, FIRMWARE_PACK, size)) != 0)
+                return b;
+        }
+    }
     if (!path) {
         snprintf(name, sizeof(name), "%s/wifi/%s", g_dir, FIRMWARE[k].file);
         path = name;
     }
     f = fopen(path, "rb");
     if (!f) {
-        if (FIRMWARE[k].size > 300000)   /* the Wi-Fi 6 ones, 10 MB together, are not in the package */
+        if (!FIRMWARE[k].packed)   /* the Wi-Fi 6 and 7 ones, 10 MB together, are not in the package */
             say("wifi: this stick needs the firmware file %s (%s), which is not in our package: see INSTALL.md", path, FIRMWARE[k].name);
         else
-            say("wifi: firmware %s missing: install Android Auto again", path);
+            say("wifi: firmware %s missing: install Android Auto again", FIRMWARE[k].file);
         return 0;
     }
-    fseek(f, 0, SEEK_END);
-    n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    b = n > 0 ? (unsigned char*)malloc((size_t)n) : 0;
-    if (!b || fread(b, 1, (size_t)n, f) != (size_t)n) {
-        fclose(f);
-        free(b);
-        say("wifi: firmware %s could not be read", path);
-        return 0;
-    }
+    b = fw_read(f, 0, -1, &n);
     fclose(f);
-    mbedtls_sha256(b, (size_t)n, hash, 0);
-    for (i = 0; i < 32; ++i)
-        sprintf(hex + 2 * i, "%02x", hash[i]);
-    if ((unsigned)n != FIRMWARE[k].size || strcmp(hex, FIRMWARE[k].sha256)) {
-        say("wifi: firmware %s: %ld bytes, SHA-256 %s; expected %u bytes, %s", path, n, hex, FIRMWARE[k].size,
-            FIRMWARE[k].sha256);
-        free(b);
-        return 0;
-    }
-    say("wifi: firmware %s (%ld bytes, SHA-256 ok)", path, n);
-    *size = (unsigned)n;
-    return b;
+    return fw_checked(b, n, k, path, size);
 }
 
 static int make_passphrase(char* out, unsigned size)

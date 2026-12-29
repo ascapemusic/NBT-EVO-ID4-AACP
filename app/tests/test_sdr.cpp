@@ -127,6 +127,15 @@ static void testPicture() {
         assert(num(touch, 1) == 1280 && num(touch, 2) == 720);
     }
     unsetenv("NBT_VID_DPI");
+    // "MINI screen": the phone also keeps 40 px off the left and right edge
+    const struct { const char* env; int side; } kMini[] = { { "1", 40 }, { "0", 0 }, { "", 0 }, { "10", 0 } };
+    for (size_t i = 0; i < sizeof(kMini) / sizeof(kMini[0]); ++i) {
+        setenv("NBT_MINI", kMini[i].env, 1);
+        const Bytes v = sub(sub(channel(session(), AA_CH_MAIN_VIDEO), 3), 4), insets = sub(sub(v, 11), 1);
+        assert(num(v, 1) == VIDEO_1280X720 && num(insets, 1) == 0 && num(insets, 2) == 240);
+        assert(num(insets, 3) == kMini[i].side && num(insets, 4) == kMini[i].side);
+    }
+    unsetenv("NBT_MINI");
 }
 
 static void testDriverSide() {

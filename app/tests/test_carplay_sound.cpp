@@ -79,10 +79,10 @@ struct Rig {
     void build(uint32_t t) {
         s.want(true);
         s.service(t);
-        assert(only(0x053) && recorded() && g_told.empty());
+        assert(only(0x053) && recorded() && g_told.empty() && !s.built() && s.ours());   // the car's volume comes before its answer
         from03(0x053, kOpResultAck, handle());
         s.service(t + 100);
-        assert(one(CarplaySound::kOn) && s.built());
+        assert(one(CarplaySound::kOn) && s.built() && s.ours());
     }
 };
 
@@ -171,7 +171,7 @@ int main() {
         assert(g_told.empty() && asked().empty());
         table("002400");                             // the car took ours away
         r.s.service(4000);
-        assert(one(CarplaySound::kOff) && !r.s.built() && !recorded());
+        assert(one(CarplaySound::kOff) && !r.s.built() && !r.s.ours() && !recorded());
     }
     {   // a change right after the build is the build's own
         Rig r;

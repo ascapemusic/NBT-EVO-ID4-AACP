@@ -2,14 +2,28 @@
 
 | Version | State |
 |---|---|
+| 1.7.1 beta | A test build. Tested on a PC, not in a car yet |
 | 1.7 beta | A test build. Tested on a PC, not in a car yet |
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
 
-## After 1.7 beta, not released yet
+## 1.7.1 beta
 
+New:
+
+- Settings: "MINI screen: Off / On" in both menus, for a MINI's round frame. On: the phone's picture is 1200 wide, with 40 px black on the left and right. Off at
+  first. Restart Android Auto or CarPlay after a change
 - "Save logs" says whether the head unit's USB program refuses adapters with Wi-Fi and Bluetooth in one, such as the TP-Link Archer T2UB Nano. It only
   reads, and nothing of BMW's file goes into the logs
+- USB Wi-Fi adapters: the firmware for all of them is one file on the head unit, not ten. An update deletes the ten old ones. Firmware for Wi-Fi 6 and 7 that you
+  added yourself stays
+- The installer knows the software `NBTevo_E15413A`
+
+Fixed:
+
+- CarPlay's own sound: the music can be turned down to silence. Before, the car stopped at 25%
+- CarPlay's own sound: the car's Bluetooth music link is kept closed all the time, so the iPhone should no longer move its music there by itself
+- CarPlay without a cable: next / previous on the steering wheel no longer cuts the start of the song. The old song plays on for a moment, as after a skip on the iPhone
 
 ## 1.7 beta
 

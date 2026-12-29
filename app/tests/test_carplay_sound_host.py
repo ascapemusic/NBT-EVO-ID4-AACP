@@ -211,6 +211,10 @@ def looks(d, brand, env, right, label, icon=None):
         info = plistlib.loads(Rtsp(s).request("GET", "/info")[1])
         s.close()
         want = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src/carplay/icons", icon), "rb").read() if icon else None
+        disp, mini = info["displays"][0], ("NBT_MINI", "1") in env
+        area = disp["viewAreas"][0]
+        check("the picture for %s screen" % ("a MINI's" if mini else "a BMW's"), (area["originXPixels"], area["widthPixels"], area["heightPixels"]) ==
+              ((40, 1200, 480) if mini else (0, 1280, 480)) and ("safeArea" in area) is not mini)
         check("%s, driver on the %s" % (label, "right" if right else "left"), info["rightHandDrive"] is right and info["oemIconLabel"] == label and
               info["name"] == "BMW 12345" and (want is None or [i["imageData"] for i in info["oemIcons"]] == [want]))
     finally:
@@ -285,6 +289,27 @@ def main():
         check("music at the output: 440 Hz, level %d, no gap (%d samples)" % (level, longest), 7000 < level < 9000 and longest < 60)
         check("the output is closed", open(d + "/log").read().split("\n")[-2] == "close input_stereo_3")
         m.close()
+
+        # the car's volume goes down to 25 only: the music fades out above that, and starts silent without a click
+        at = os.path.getsize(out)
+        m = Stream(p, 102, "media", 0x400000, 1024, 40)
+        th = threading.Thread(target=m.play, args=(music, 1024 / 44100))
+        th.start()
+        L.wait("sound 1")
+        tell("level 25 25")
+        tell("answer 2")
+        time.sleep(1.5)
+        quiet = played(at)
+        check("the car at its minimum: the music is silent", len(quiet) > 48000 * 4 and not any(quiet))
+        for lv, want in ((33, 2000), (60, 8000)):
+            tell("level %d 25" % lv)
+            time.sleep(0.7)
+            v = power(played(at)[-48000:], 440, 48000, 2)
+            check("the car at %d: level %d of 8000" % (lv, v), want * 0.85 < v < want * 1.15)
+        th.join()
+        L.wait("sound 0", 6)
+        m.close()
+        tell("level 25 25")   # Siri and what follows is heard at the minimum too
 
         # Siri: heard at once, with the microphone
         mic(2000)
@@ -417,8 +442,8 @@ def main():
     car.wait()
     link.wait()
     looks(d, "", (), False, "BMW")
-    looks(d, "mini\n", (("NBT_DRIVER_SIDE", "right"),), True, "MINI", "carplay-icon-mini.png")
-    looks(d, "rr\n", (("NBT_DRIVER_SIDE", "left"),), False, "Rolls-Royce", "carplay-icon-rr.png")
+    looks(d, "mini\n", (("NBT_DRIVER_SIDE", "right"), ("NBT_MINI", "1")), True, "MINI", "carplay-icon-mini.png")
+    looks(d, "rr\n", (("NBT_DRIVER_SIDE", "left"), ("NBT_MINI", "0")), False, "Rolls-Royce", "carplay-icon-rr.png")
     print("ALL OK")
 
 

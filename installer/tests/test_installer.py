@@ -273,6 +273,22 @@ class Install(Base):
         self.assertEqual(self.car.plugin('NbtAad4/settings').read_text(), 'NBT_WAZE=0\n')
         self.assertFalse(self.car.plugin('NbtAad4/crashed').exists())
 
+    def test_firmware_in_one_file(self):
+        """up to 1.7 beta every adapter's firmware was a file of its own: gone after an update, other files there stay"""
+        self.install()
+        wifi = self.car.plugin('NbtAad4/wifi')
+        for name in headunit.OLD_FIRMWARE + ('rtw8851b_fw-1.bin',):
+            (wifi / name).write_bytes(b'x')
+        newer = self.new_package('1.1 test', 'newer')
+        self.car.pull = lambda command: 'NbtAad4.xml.new' in command
+        with self.assertRaises(Problem):
+            self.install(newer)
+        self.assertEqual(len(list(wifi.glob('*.bin'))), 11)      # not before all the new files are there
+        self.car.pull = lambda command: False
+        self.install(newer)
+        self.assert_installed(newer)
+        self.assertEqual(sorted(path.name for path in wifi.iterdir()), ['rtw8851b_fw-1.bin', 'wifi-firmware.pack'])
+
     def test_same_again_copies_nothing(self):
         self.install()
         self.car.commands.clear()
