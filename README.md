@@ -43,7 +43,7 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 </tr>
 <tr>
 <td valign="top"><img src="docs/images/icons/cluster.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Instrument cluster</b><br>Directions and arrival time. From Waze on CarPlay also the street name and a speed limit sign.<br><sub>New in 1.7, no report from a car yet: iPhone calls, and Waze's limit from Android Auto. The song does not show in every 6WA cluster (<a href="#known-limits">why</a>)</sub></td>
-<td valign="top"><img src="docs/images/icons/camera.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Makes room for the car</b><br>The phone's picture steps aside for the reversing camera, the parking sensors and the side cameras, and comes back. Works in cars.<br><sub>Night vision is built in too. Nobody with a night vision camera has written to us yet</sub></td>
+<td valign="top"><img src="docs/images/icons/camera.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Makes room for the car</b><br>The phone's picture steps aside for the reversing camera, the parking sensors and the side cameras, and comes back. Works in cars.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/images/icons/languages.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Settings in the car</b><br>Day or night, picture size, car brand, driver's side and more, all in iDrive's menu. For a MINI's round frame: a narrower picture.<br><sub>New in 1.7, no report from a car yet: the menu in ten languages</sub></td>
@@ -56,7 +56,7 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 
 | Head unit | Works? | |
 |---|:---:|---|
-| **NBT Evo with iDrive 4** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | Software `NBTevo_D15252I`, `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E16202A`, `NBTevo_E16382A`, `NBTevo_E17235A` |
+| **NBT Evo with iDrive 4** | ![works](https://img.shields.io/badge/works-2ea44f?style=flat-square) | Software `NBTevo_D15252I`, `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E15501A`, `NBTevo_E16202A`, `NBTevo_E16382A`, `NBTevo_E17235A` |
 | NBT Evo with iDrive 4, other software | ![not tried](https://img.shields.io/badge/not%20tried-6e7781?style=flat-square) | It may work. If iDrive's internal interface differs, the menu entries do not appear |
 | NBT Evo with iDrive 5 or 6 | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | Use [NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto) |
 | Original NBT | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | Use [nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto) |
@@ -75,10 +75,11 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 | BMW 428i F32, 2015 | `NBTevo_E15413A` | 6WA | Android Auto and CarPlay by cable: work. With 1.7 also without a cable, over a TP-Link T2U Wi-Fi adapter ([report](../../discussions/9)) |
 | BMW F36, 2015 | `NBTevo_E16202A` | 6WA, HUD | CarPlay by cable: works. Wireless stops after a few seconds, no Wi-Fi antenna in the car ([report](../../discussions/10)) |
 | BMW 420d F36, 2015 | `NBTevo_E16202A` | 6WA, HUD | With 1.7.2, CarPlay by cable: CarPlay's own sound, directions in the head-up display, camera and Side View work. The song in the cluster, and MEDIA, NAV and TEL for the phone, do not ([report](../../discussions/18)) |
-| BMW F80, 2016 | `NBTevo_E16202A` | not said | Android Auto without a cable: works with 1.7.1, tried briefly ([report](../../discussions/16)) |
+| BMW F80, 2016 | `NBTevo_E16202A` | not sure, HUD | Android Auto without a cable: works with 1.7.1, tried briefly ([report](../../discussions/16)) |
 | BMW 420d F33 | `NBTevo_E16382A` | not known | CarPlay by cable: works with 1.7.1 ([report](../../discussions/17)) |
 | BMW F31, 2016 | `NBTevo_D15252I` | 6WA | Android Auto and CarPlay by cable: work with 1.7.2 ([report](../../discussions/23)) |
 | BMW 320d F30, 2015 | `NBTevo_E16382A` | 6WA | With 1.7.2, Android Auto and CarPlay with and without a cable: all work. Without a cable over a TP-Link Archer T2U Nano, also by itself after a restart of the car ([report](../../discussions/25)) |
+| BMW F30, 2016 | `NBTevo_E16382A` | 6WA | With 1.7.1, CarPlay without a cable, over a TP-Link Archer T2U: works, with two faults. The microphone cut out in calls, 1.7.2 should help. The cluster showed left for a right turn, cause not known yet ([issue](../../issues/14), [issue](../../issues/15)) |
 | BMW M235i F23, 2016 | `NBTevo_E16382A` | not said | CarPlay by cable: works ([report](../../discussions/24)) |
 | BMW M235i, 2016 | `NBTevo_E15501A` | 6WA | With 1.7.2, CarPlay without a cable: works, with the phone close to the head unit. By cable it drops and comes back, and CarPlay's own sound did not play; not solved yet ([report](../../discussions/13), [issue](../../issues/19)) |
 | BMW 316d F31, 2015 | `NBTevo_E16382A` | 6WA | CarPlay by cable: works ([report](../../discussions/11)) |
@@ -90,7 +91,7 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 <a name="wi-fi-adapters"></a>
 ## <img src="docs/images/icons/wireless.svg" width="28" align="top" alt=""> Wi-Fi adapters ![new in 1.7](https://img.shields.io/badge/new%20in%201.7-d29922?style=flat-square)
 
-Only for wireless, and only if your car has no Wi-Fi antenna or a weak one. **They work in iDrive 4 cars**: a TP-Link T2U in a BMW 428i ([report](../../discussions/9)), a T2U Nano in a 320d ([report](../../discussions/25)), and a T2UB Nano in a car with `NBTevo_D15252I`. More reports are very welcome.
+Only for wireless, and only if your car has no Wi-Fi antenna or a weak one. **They work in iDrive 4 cars**: a TP-Link T2U in a BMW 428i ([report](../../discussions/9)) and an F30 ([issue](../../issues/14)), a T2U Nano in a 320d ([report](../../discussions/25)), and a T2UB Nano in a car with `NBTevo_D15252I`. More reports are very welcome.
 
 | Adapter | Chip | |
 |---|---|---|

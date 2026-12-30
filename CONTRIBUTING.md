@@ -19,7 +19,7 @@ If something is broken, use the form **Bug report**.
 
 | What | Why |
 |---|---|
-| Other iDrive 4 software versions | Six are tested (see the [README](README.md#is-it-for-my-car)). The key hold, which keeps the controller out of iDrive's menu, knows one HMI version. Another one needs its own addresses in `app/rhmiapp_id4/idrive_key_hold.hpp` |
+| Other iDrive 4 software versions | Seven are tested (see the [README](README.md#is-it-for-my-car)). The key hold, which keeps the controller out of iDrive's menu, knows one HMI version. Another one needs its own addresses in `app/rhmiapp_id4/idrive_key_hold.hpp` |
 | 6WB instrument cluster | Nobody has reported from one yet |
 | Day / night, Automatic | The values of the car's lights are not known. They are in the menu entry's log |
 | What is new in 1.7 beta | Tested in one MINI, with CarPlay without a cable. Android Auto and the rest need reports: [TESTING.md](TESTING.md) |

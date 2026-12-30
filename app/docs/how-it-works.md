@@ -2,7 +2,7 @@
 
 For developers: what is known about this head unit, and why the programs do things the way they do.
 
-The project also runs on `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.7.1 ran in cars. Points
+The project also runs on `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E15501A`, `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.7.2 ran in cars. Points
 marked **(open)** were read in BMW's programs or tested on a PC, and not confirmed one by one in the car. If you can confirm or
 correct one, please [tell us](../../CONTRIBUTING.md).
 
@@ -148,7 +148,7 @@ with iDrive 4's own program and are the same. **Not seen in an iDrive 4 car yet 
 ## Cameras
 
 Reverse is the gear's message. Side view is block E2 function 691, night vision E2 / 663 (`src/car/cameras.hpp`): read out of iDrive's program. Side view
-works in an F36 with `NBTevo_E16202A` (log and report, 1.7.2). Night vision was **not seen in a car yet (open)**. Each change is logged. Open in the menu brings the phone's picture back over a camera until that closes.
+works in an F36 with `NBTevo_E16202A` (log and report, 1.7.2). Night vision was **not seen in a car yet (open)**: cars with iDrive 4 only have it if it was retrofitted. Each change is logged. Open in the menu brings the phone's picture back over a camera until that closes.
 
 ## Position and speed
 

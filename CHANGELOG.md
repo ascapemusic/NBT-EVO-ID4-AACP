@@ -9,6 +9,10 @@
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
 
+## Next version
+
+- The installer knows the software `NBTevo_E15501A`
+
 ## 1.7.3 beta
 
 - CarPlay with its own sound and calls: while it runs, the iPhone's "Telephone" and "Audio" are switched off in the car's Bluetooth settings, and afterwards back to

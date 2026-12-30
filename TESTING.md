@@ -61,7 +61,7 @@ Park the car, gear in P, for everything that does not need a drive. On a drive t
 | Q | The same, then the steering wheel's phone button, the roller, and a push on someone who expects it | The recent calls in the cluster. The push calls |
 | R | The same, and somebody calls you: once Accept, once Reject, with the roller | Name or number in the cluster, and both do what they say |
 | S | Turn the setting Off, end CarPlay, wait a minute | iDrive's phone list and normal calls over Bluetooth work as before |
-| T | A car with side cameras or night vision: open them with the phone's picture on | The camera shows at once, and the phone's picture comes back after it |
+| T | A car with side cameras, or with retrofitted night vision: open them with the phone's picture on | The camera shows at once, and the phone's picture comes back after it |
 | U | iDrive in another language | The menu entries are in it. Tell us what reads wrong |
 | V | Restart the head unit, then "Save logs" | The zip has a folder `kept` |
 
