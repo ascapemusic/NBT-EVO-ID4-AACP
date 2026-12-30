@@ -400,6 +400,16 @@ def usb_program(unit):
     return lines
 
 
+def idrive_places(unit):
+    """Lines for the overview: where this iDrive has what the key hold needs. Our own program on the head unit looks (since 1.7.3) and
+    only reads iDrive's file; addresses and checksums come back, nothing of BMW's program."""
+    try:
+        text = words(unit.on_omap('sh %s idrive-places' % shlex.quote(SCRIPT), check=False, timeout=90)[1]).strip()
+    except Problem as error:                # the logs themselves matter more
+        return ['Not all could be read: %s' % error]
+    return text.splitlines()[:400] if text.startswith('iDrive') else ['The version on the head unit cannot look for them']
+
+
 def save_logs(unit, report, target):
     """One zip with what our programs wrote. Files that hold the hotspot's password are never read."""
     report.progress(None, 'Collecting the logs')
@@ -429,6 +439,7 @@ def save_logs(unit, report, target):
                                ('System', 'uname -a'), ('Programs', 'on -f %s pidin ar' % OMAP)):
             lines += ['', '--- ' + title, words(unit.run(command, check=False)[1]).rstrip()]
         lines += ['', '--- USB program'] + usb_program(unit)
+        lines += ['', '--- Places for the buttons in iDrive'] + idrive_places(unit)
         archive.writestr('overview.txt', without_private('\n'.join(lines).encode('utf-8')))
     report.log('Saved %d logs: %s' % (saved, target))
     report.log('Passwords, addresses and the VIN are taken out as far as the installer knows them. Look through the logs before you post '

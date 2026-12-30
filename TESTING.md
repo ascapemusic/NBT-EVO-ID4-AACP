@@ -1,9 +1,22 @@
 # What to try in a car
 
-Versions 1.0 to 1.7.1 have been tested in cars, 1.7.1 in a MINI with CarPlay without a cable: X1 to X3 work there, and X4 with CarPlay. The other steps in the first four
-tables have no report from a car yet. The tables after them are for another car or software, and to see that what worked before still does. Reports are welcome, good and bad.
+Versions 1.0 to 1.7.2 have been tested in cars. X1 to X3 work in a MINI with CarPlay without a cable, and X4 with CarPlay. In a BMW F36 with 1.7.2 F works for music, and T with
+Side View. A Wi-Fi adapter (W2 to W5, without details) works in a BMW 428i. The other steps in the first six tables have no report from a car yet. The tables after them are for another car or software, and to see that what worked before still does. Reports are welcome, good and bad.
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
+
+**New in 1.7.3**
+
+| | Do this | Should happen |
+|---|---|---|
+| Z1 | Start the installer first, then plug in the ENET cable, ignition on | Within a minute or two: "Head unit found at ...", and the right address in the field |
+| Z2 | A 6WA cluster, no route: Settings > Song in cluster: On, play music with a phone | The song's name in the cluster or head-up display, and a bar. **On a 6WA with only the older fields this is a trial.** Please tell us what you see, also "nothing", with a photo |
+| Z3 | The same, then start a route, end it, and switch the setting Off | The directions look as before. After the route the song is back. Off: BMW's own display is back |
+| Z4 | Any software other than `NBTevo_D15252I`: open SSH, press Save logs, and send the zip | `overview.txt` has a part "Places for the buttons in iDrive". It changes nothing in the car |
+| Z5 | CarPlay without a cable, "Sound and calls" on CarPlay, wait a minute, then look at the iPhone in the car's Bluetooth settings | "Telephone" is off. "Audio" is off too, or still on: both are right, please tell us which |
+| Z6 | The same: ask Siri five things with long answers, then make a call of 2 minutes. A route too, if you have a 6WA cluster | Every answer is whole, the call stays in CarPlay, and the directions are in the cluster as before |
+| Z7 | CarPlay > Stop, or walk away with the iPhone. Wait half a minute and come back | "Telephone" and "Audio" are as they were before, and a normal call over the car's Bluetooth works. CarPlay connects by itself the next time |
+| Z8 | CarPlay runs: park, switch the ignition off and leave. Next drive | CarPlay connects by itself as before. If not: look whether "Telephone" and "Audio" are on, and Save logs |
 
 **New in 1.7.2**
 
@@ -29,10 +42,10 @@ Park the car, gear in P, for everything that does not need a drive. On a drive t
 
 | | Do this | Should happen |
 |---|---|---|
-| A | Phone's picture on the screen: press MENU once, with each phone | The phone's start screen. On an HMI version the controller hold does not know, MENU stays iDrive's |
+| A | Phone's picture on the screen: press MENU once, with each phone | The phone's start screen. On any software other than `NBTevo_D15252I` MENU stays iDrive's |
 | B | Press MENU twice, quickly | iDrive's main menu |
 | C | Menu row "MENU, MEDIA, TEL, NAV" on iDrive, then MENU once with the phone's picture on. Then back to Phone | iDrive's menu |
-| D | Wireless CarPlay runs. Switch Bluetooth off on the iPhone, wait 15 seconds, connect an Android phone | CarPlay ends and Android Auto starts within about a minute |
+| D | Wireless CarPlay runs with "Sound and calls: Bluetooth". Switch Bluetooth off on the iPhone, wait 15 seconds, connect an Android phone | CarPlay ends and Android Auto starts within about a minute |
 | E | Wireless CarPlay runs, the iPhone's Bluetooth is on. Connect an Android phone | CarPlay stays |
 | F | CarPlay by cable, the iPhone's Bluetooth off: music, Siri, directions, then a call of 2 minutes | All of it from the car's speakers, Siri and the other person hear you. Note any echo |
 | G | The same with the iPhone's Bluetooth on and connected to the car | The same, and the music does not pause by itself |
@@ -43,7 +56,7 @@ Park the car, gear in P, for everything that does not need a drive. On a drive t
 | L | Android Auto: say "Hey Google" or hold the voice button, and ask something | It hears you through the car's microphone |
 | M | Maps on each phone in a tunnel or a car park, or with the phone in a bag | The position goes on |
 | N | Waze on Android Auto on a road with a limit | The speed limit sign in the cluster |
-| O | Settings > Song in cluster: On, play music with each phone | The song's name in the cluster. BMW's own lines come back when it is Off |
+| O | Settings > Song in cluster: On, play music with each phone | The song's name in the cluster. BMW's own lines come back when it is Off. On a 6WA with only the older fields: see Z2 |
 | P | Settings > CarPlay calls in car: On, Restart CarPlay ("Sound and calls" on CarPlay). iDrive's phone screen | The iPhone is shown as connected |
 | Q | The same, then the steering wheel's phone button, the roller, and a push on someone who expects it | The recent calls in the cluster. The push calls |
 | R | The same, and somebody calls you: once Accept, once Reject, with the roller | Name or number in the cluster, and both do what they say |
@@ -71,8 +84,8 @@ If the sound by cable is the trouble, step I is the way around it.
 | W8 | One entry on the adapter, the other on Wireless | Each phone comes over its own way |
 | W9 | Connection: Wireless again, Restart in both entries, adapter out | As before, over the car's hotspot |
 
-**TP-Link Archer T2UB Nano, or another adapter with Bluetooth in it:** the head unit may refuse it, as the original NBT does. We are looking for owners who can
-tell us, and **you do not need an adapter for it**. Run this on the head unit over SSH. It only reads:
+**TP-Link Archer T2UB Nano, or another adapter with Bluetooth in it:** it is tested in a car with `NBTevo_D15252I`. With other software the head unit may refuse it. We are looking for
+owners who can tell us, and **you do not need an adapter for it**. Run this on the head unit over SSH. It only reads:
 
 ```sh
 on -f /net/hu-omap grep -l "wMaxPacketSize of zero" /proc/boot/io-usb /boot/bin/io-usb /bin/io-usb /sbin/io-usb /usr/sbin/io-usb /fs/sda0/bin/io-usb
@@ -87,10 +100,10 @@ Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names t
 
 | | Do this | Should happen |
 |---|---|---|
-| 1 | Both entries in the menu > About | Version: 1.7.2 beta |
+| 1 | Both entries in the menu > About | Version: 1.7.3 beta |
 | 2 | Forget the car on the iPhone and pair it again | It pairs at the first try |
 | 3 | Watch the status line in the menu while a phone connects | It names the steps. Once the phone is there, they are gone |
-| 4 | Settings > Day / night: Day, Night, then Automatic with the lights on and off | The look changes. For Automatic please send the log |
+| 4 | Settings > Day / night: Day, Night, then Automatic with the lights on and off | The look changes. Automatic: night with the lights on |
 | 5 | Settings > Phone to front: Never, then reconnect the phone | It stays behind iDrive until you press Open |
 | 6 | Settings > Voice button held: Car, then Phone | The car's voice control, then the phone's assistant |
 | 7 | Android Auto > Settings > Picture size: each of the five, Restart after each | Five different sizes, and nothing lies over the microphone |
@@ -104,7 +117,7 @@ Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names t
 |---|---|---|
 | 11 | Android Auto and CarPlay without a cable, also after a restart of the head unit | They connect by themselves |
 | 12 | CarPlay: music, pause, next, then Siri and a call | Sound within about a second, and a call without an echo |
-| 13 | MEDIA, TEL and NAV with the phone on the screen | What is playing, the phone app, the navigation app. iDrive's menu does not move behind the picture |
+| 13 | MEDIA, TEL and NAV with the phone on the screen | With `NBTevo_D15252I`: what is playing, the phone app, the navigation app, and iDrive's menu does not move behind the picture. Other software: they stay iDrive's |
 | 14 | Connection: Wired (USB), Restart, plug in the phone. For an iPhone tap Trust | The phone's picture. Android Auto's sound comes over Bluetooth, so that phone has to be paired |
 | 15 | A route, cluster row on Automatic | Arrow, distance and arrival time in the cluster. With Waze on CarPlay also street name and speed limit |
 | 16 | Reverse gear and the parking sensors, with Android Auto on the screen | The camera or the sensor picture shows at once, and Android Auto comes back after it |

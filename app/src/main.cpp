@@ -100,6 +100,7 @@
 #include "cluster/media_state.hpp"        // the song, for the same
 #include "cluster/nav_state_file.hpp"     // directions for --id4-cluster
 #include "id4_cluster.hpp"
+#include "idrive_places.hpp"               // what the key hold needs to know of another iDrive software (--idrive-places)
 #include "log_keep.hpp"                   // the logs, on the disk (--keep-logs)
 #include "id4_bt.hpp"                     // Bluetooth service and hotspot (--id4-bt)
 #include "carplay_link.hpp"               // CarPlay: nbt-carplay's picture and keys
@@ -114,6 +115,7 @@
 #include "car/vehicle.hpp"
 #include "car/gear.hpp"
 #include "car/car_calls.hpp"               // the iPhone's calls in the cluster and in iDrive
+#include "car/phone_link.hpp"
 #include "car/cameras.hpp"
 #include "car/volume_input.hpp"
 #include "car/input_activity.hpp"
@@ -171,6 +173,7 @@ static nbt::car::CcsInput g_ccs;             // iDrive controller and voice butt
 static nbt::car::VolumeInput g_carVolume;    // the car's volume for the bar: a consumer of g_most
 static nbt::car::InputActivity g_carInput;   // any car control the driver touched: a consumer of g_most
 static nbt::car::Cameras g_cameras;          // side view, night vision
+static nbt::car::PhoneLink g_phoneLink;          // the iPhone's ticks in the car's Bluetooth settings
 static nbt::car::CarCalls g_carCalls;
 static nbt::car::CarGear g_carGear;          // the car's gear: a consumer of g_most
 static nbt::car::CarFile g_carFile;          // the same for CarPlay
@@ -975,7 +978,10 @@ static void carCallsService() {
         s_ms = monoMs() | 1u;
         s_on = *w != 0;
     }
-    g_carCalls.service(monoMs(), s_on, g_session.external() != NULL && access("/dev/shmem/nbt-carplay-sound", F_OK) == 0);
+    const bool own = g_session.external() != NULL && access("/dev/shmem/nbt-carplay-sound", F_OK) == 0;   // CarPlay with its own sound
+    static const bool s_ticks = nbt::envFlag("NBT_PHONE_TICKS") != 0;
+    g_phoneLink.service(monoMs(), own && s_ticks);
+    g_carCalls.service(monoMs(), s_on, own);
 }
 
 // The controller and the wheel's buttons (DSI callback thread).
@@ -1119,6 +1125,7 @@ int main(int argc, char* argv[]) {
     if (argc > 1 && !strcmp(argv[1], "--id4-bt")) return nbt::runId4BtCommand(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "--id4-cluster")) return nbt::runId4ClusterCommand(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "--keep-logs")) return nbt::logkeep::run(argc, argv);
+    if (argc > 1 && !strcmp(argv[1], "--idrive-places")) return nbt::idriveplaces::run(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "--screenshot")) return nbt::runScreenshotCommand(argc, argv);
     if (argc > 1 && (!strcmp(argv[1], "--license") || !strcmp(argv[1], "--licence"))) {
         nbt::printNbtAadLicense();
@@ -1202,6 +1209,9 @@ int main(int argc, char* argv[]) {
         if (g_most.requireConsumer("CarPlay calls", g_carCalls.attach(g_most, "/dev/shmem/nbt-carplay-", "/dev/shmem/nbt-aad-phone-shown",
                                                                       &carCallKey, NULL, &g_mainWake)))
             g_ccs.wheelTake(&onWheelCalls, NULL);
+        const char* disk = getenv("NBT_CLUSTER_DIR");
+        g_most.requireConsumer("iPhone's Bluetooth", g_phoneLink.attach(g_most, disk && *disk ? disk : "/dev/shmem",
+                                                                        "/dev/shmem/nbt-carplay-bt-phone", "/dev/shmem/nbt-aad-phone-off"));
         g_carplay.start((uint16_t)NBT_CARPLAY_PORT, cb);
         g_carplayOn = true;
     }
@@ -1530,6 +1540,7 @@ int main(int argc, char* argv[]) {
     video.setVisible(false);   // give iDrive back first: any of the stop() calls below may block
     g_carSound.release();      // and the car's own sound
     g_carCalls.stop();         // the cluster's list closed, iDrive has the truth about its phone
+    g_phoneLink.stop();        // the iPhone's ticks in the car's Bluetooth settings are given back
     keysBackMay(false);
     g_volumeOsd.setShown(false);
     printf("[Main] [+%.2f s] picture hidden\n", upSec() - t0);

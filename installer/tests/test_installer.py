@@ -5,10 +5,12 @@
 
     python tests/test_installer.py          needs paramiko and a shell (Git Bash on Windows)"""
 import hashlib
+import logging
 import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -23,6 +25,7 @@ import paramiko
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app  # noqa: E402
+import finder  # noqa: E402
 import headunit  # noqa: E402
 import make_package  # noqa: E402
 import make_zip  # noqa: E402
@@ -44,6 +47,7 @@ sys.exit(channel.recv_exit_status())
 '''
 SHELL = r'C:\Program Files\Git\usr\bin\sh.exe' if sys.platform == 'win32' else '/bin/sh'
 KEY = paramiko.RSAKey.generate(2048)
+QNX = 'SSH-2.0-OpenSSH_5.2 QNX_Secure_Shell-20090621'          # what a head unit's SSH says first
 # df -k as an NBT Evo prints it: long names are cut, and one that is mounted below /fs/sda1 comes after it
 DF = '''/dev/hd0t177           138596336  42038740  96557596      31%%  /mnt/data/      
 /dev/sda0t177             204768     82128    122640      41%%  /fs/sda31/      
@@ -84,7 +88,7 @@ class Server(paramiko.ServerInterface):
 class Car:
     """The pretend head unit. damage(command, data) may change what arrives; pull(command): the cable comes off at this command"""
 
-    def __init__(self, folder):
+    def __init__(self, folder, address='127.0.0.1'):
         self.root = Path(folder)
         self.commands, self.transports = [], []
         self.damage, self.pull = lambda command, data: data, lambda command: False
@@ -96,7 +100,7 @@ class Car:
         (self.root / 'uname').write_text('QNX hu-jacinto 6.5.0\n')
         (self.root / 'answer-reboot').write_text('reboot: on hu-jacinto /opt/car/bin/OnOffDSICommander ecureset\n')
         self.free(474516)
-        self.door = socket.create_server(('127.0.0.1', 0))
+        self.door = socket.create_server((address, 0))
         self.port = self.door.getsockname()[1]
         threading.Thread(target=self.serve, daemon=True).start()
 
@@ -125,6 +129,7 @@ class Car:
             transport = paramiko.Transport(connection, disabled_algorithms={
                 'keys': ['rsa-sha2-512', 'rsa-sha2-256'], 'macs': [m for m in paramiko.Transport._preferred_macs if m != 'hmac-sha1']})
             transport.add_server_key(KEY)
+            transport.local_version = QNX
             self.transports.append(transport)
             try:
                 transport.start_server(server=Server(self))
@@ -489,6 +494,28 @@ class Others(Base):
             self.assertFalse([c for c in self.car.commands if 'io-usb' in c and not c.startswith('on -f /net/hu-omap ')])
             program.unlink()
 
+    def test_logs_idrive_places(self):
+        """Save logs asks our program where the buttons' places are in this iDrive; an older version of ours cannot say, and says so."""
+        self.install()
+        answer = self.car.root / 'answer-idrive-places'
+        answer.write_text("start usb|wlan|bt|stick [NBT_NAME=value ...], restart\n")
+        self.assertIn('cannot look for them', self.overview())
+        answer.write_text('iDrive: 3D1999 Build 77\na key: 1 found\n  00151c78 size 38c crc d0380771 calls 24:0010ff94 60:001334d4\n')
+        before = self.car.files()
+        text = self.overview()
+        self.assertEqual(self.car.files(), before)
+        self.assertIn('--- Places for the buttons in iDrive\niDrive: 3D1999 Build 77\na key: 1 found\n'
+                      '  00151c78 size 38c crc d0380771 calls 24:0010ff94 60:001334d4', text)
+        self.assertEqual(self.car.calls()[-1], 'idrive-places')
+        real = headunit.HeadUnit.on_omap
+
+        def silent(unit, command, **options):
+            if command.endswith(' idrive-places'):
+                raise Problem('The head unit did not answer in time')
+            return real(unit, command, **options)
+        with mock.patch.object(headunit.HeadUnit, 'on_omap', silent):
+            self.assertIn('Not all could be read', self.overview())
+
     def test_logs_without_system_log(self):
         """The logs are saved also when the system log cannot be read."""
         self.install()
@@ -570,7 +597,212 @@ class ByHand(Base):
         self.assertFalse(self.car.path(PLUGINS).exists())
 
 
+class Door:
+    """something with an open SSH port that says this, and remembers what it was told"""
+
+    def __init__(self, address, says, port=0):
+        self.heard, self.visits, self.says = b'', 0, says
+        self.door = socket.create_server((address, port))
+        self.port = self.door.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                visitor = self.door.accept()[0]
+            except OSError:
+                return
+            self.visits += 1
+            with visitor:
+                visitor.settimeout(5)
+                try:
+                    visitor.sendall(self.says)
+                    while part := visitor.recv(1000):
+                        self.heard += part
+                except OSError:
+                    pass
+
+
+class Search(unittest.TestCase):
+    """The search for the head unit's address. The cable is this PC's own network 127.0.x.x"""
+    CABLE = ('127.0.0.1', 7)
+
+    def setUp(self):
+        for name, value in (('NET', '127.0.'), ('USUAL', ('127.0.199.99', '127.0.199.119')), ('neighbours', lambda index: [])):
+            patch = mock.patch.object(finder, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def door(self, address, says=QNX.encode() + b'\r\n', port=0):
+        door = Door(address, says, port)
+        self.addCleanup(door.door.close)
+        patch = mock.patch.object(finder, 'PORT', door.port)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return door
+
+    def test_usual_address(self):
+        door = self.door('127.0.199.99')
+        self.assertEqual(finder.choose(finder.near(self.CABLE)), ('127.0.199.99', 'Head unit found at 127.0.199.99'))
+        time.sleep(0.2)
+        self.assertEqual((door.visits, door.heard), (1, b''))       # one look, and not a byte was sent
+
+    def test_not_far_from_it(self):
+        self.door('127.0.199.7')
+        self.assertEqual(finder.choose(finder.near(self.CABLE))[0], '127.0.199.7')
+
+    def test_one_that_answered_before(self):
+        self.door('127.0.44.5')
+        self.assertEqual(finder.near(self.CABLE), [])
+        with mock.patch.object(finder, 'neighbours', lambda index: ['127.0.44.5'] if index == 7 else []):
+            self.assertEqual(finder.choose(finder.near(self.CABLE))[0], '127.0.44.5')
+
+    def test_anywhere(self):
+        self.door('127.0.2.200')
+        parts = []
+        self.assertEqual(finder.choose(finder.everywhere(self.CABLE, progress=parts.append))[0], '127.0.2.200')
+        self.assertEqual(parts[0], 0)
+        self.assertLess(len(parts), 8)                              # it stops where it finds one
+
+    def test_all_addresses(self):
+        with mock.patch.object(finder, 'knock_all', lambda own, addresses, *_: addresses):
+            tried = finder.everywhere(self.CABLE)
+        self.assertEqual((len(tried), len(set(tried)), tried[0], tried[-1]), (65533, 65533, '127.0.0.2', '127.0.255.254'))
+
+    def test_stopped(self):
+        self.door('127.0.2.200')
+        self.assertEqual(finder.everywhere(self.CABLE, lambda: True), [])
+
+    def test_another_computer(self):
+        """a PC with SSH on the same cable is told, but not filled in: the password must not go there"""
+        first = self.door('127.0.199.20', b'SSH-2.0-OpenSSH_for_Windows_9.5\r\n')
+        address, text = finder.choose(finder.near(self.CABLE))
+        self.assertEqual(address, '')
+        self.assertIn('127.0.199.20, but it does not look like', text)
+        self.door('127.0.199.30', port=first.port)
+        self.assertEqual(finder.choose(finder.near(self.CABLE))[0], '127.0.199.30')
+
+    def test_two_head_units(self):
+        first = self.door('127.0.199.99')
+        self.door('127.0.199.119', port=first.port)
+        address, text = finder.choose(finder.near(self.CABLE))
+        self.assertEqual(address, '')
+        self.assertIn('More than one answers: 127.0.199.99, 127.0.199.119', text)
+
+    def test_strange_answers(self):
+        for says in (b'', b'\x1b]0;\xff\x00' * 500 + b'\n', b'x' * 70000):
+            door = self.door('127.0.199.8', says)
+
+            with mock.patch.object(finder, 'USUAL', ('127.0.199.8',)):
+                found = finder.near(self.CABLE) if says else []
+            if says:
+                self.assertTrue(set(found[0][1]) <= set(map(chr, range(32, 127))) and len(found[0][1]) <= 80)
+            door.door.close()
+
+    @unittest.skipUnless(sys.platform == 'win32', 'reads the tables of Windows')
+    def test_tables_of_windows(self):
+        """only a wired network without a router, with its cable in; and on it only what really answered"""
+        def line(address, index, state=1):
+            return struct.pack('<4sIIIIHH', socket.inet_aton(address), index, 0, 0, 0, 0, state)
+
+        def seen(address, index, kind=3, hardware=b'\x02\0\0\0\0\x01'):
+            return struct.pack('<II8s4sI', index, len(hardware), hardware, socket.inet_aton(address), kind)
+        places = [line('192.168.1.5', 3), line('169.254.10.1', 4), line('169.254.20.1', 5, 9), line('169.254.30.1', 6), line('169.254.40.1', 8)]
+        devices = [seen('169.254.1.1', 4), seen('169.254.1.2', 4, 2), seen('169.254.1.3', 9), seen('169.254.1.4', 4, hardware=bytes(6)),
+                   seen('169.254.255.255', 4, 4), seen('224.0.0.22', 4, 4), seen('192.168.1.1', 4)]
+        tables = {'GetIpAddrTable': places, 'GetIpNetTable': devices}
+        self.assertTrue(finder.windows_table('GetIpAddrTable'))     # the real one can be read
+        self.assertIn('127.0.0.1', [socket.inet_ntoa(row[0]) for row in finder.rows(finder.windows_table('GetIpAddrTable'), '<4sIIIIHH')])
+        with mock.patch.object(finder, 'NET', '169.254.'), \
+                mock.patch.object(finder, 'windows_table', lambda name: struct.pack('<I', len(tables[name])) + b''.join(tables[name])), \
+                mock.patch.object(finder, 'adapter_type', {4: 6, 5: 6, 6: 71, 8: 53}.get):
+            self.assertEqual(finder.cables(), [('169.254.10.1', 4)])
+            self.assertEqual(self.real_neighbours(4), ['169.254.1.1'])
+
+    real_neighbours = staticmethod(finder.neighbours)
+
+
 class WindowTest(Base):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(finder, 'cables', lambda: [])     # the tests never search a real network
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @staticmethod
+    def window():
+        app.KEPT.append(app.Window())
+        return app.KEPT[-1]
+
+    def test_search(self):
+        """The window fills in the address by itself, leaves a typed one alone, tries all addresses if it has to, and stops when a job starts"""
+        car = Car(self.folder / 'far', '127.0.3.9')
+        self.addCleanup(car.close)
+        noise = logging.getLogger('paramiko')                       # the pretend head unit complains about visitors without a login
+        self.addCleanup(noise.setLevel, noise.level)
+        noise.setLevel(logging.CRITICAL + 1)
+        cables, close = [], ['127.0.3.9']
+        real = headunit.HeadUnit
+        with mock.patch.object(finder, 'NET', '127.0.'), mock.patch.object(finder, 'USUAL', ('127.0.199.99',)), \
+                mock.patch.object(finder, 'PORT', car.port), mock.patch.object(finder, 'cables', lambda: cables), \
+                mock.patch.object(finder, 'neighbours', lambda index: close), \
+                mock.patch.object(app, 'PACKAGE', self.folder / 'package'), \
+                mock.patch.object(headunit, 'HeadUnit', lambda host, password: real(host, password, car.port)):
+            window = self.window()
+            window.boxes = mock.Mock()
+
+            def until(ready):
+                ends = time.monotonic() + 40
+                while not ready() and time.monotonic() < ends:
+                    window.root.update()
+                    time.sleep(0.01)
+                self.assertTrue(ready(), window.hint['text'])
+
+            until(lambda: 'No car on the cable' in window.hint['text'])
+            self.assertEqual(window.host.get(), app.HOST)
+            cables.append(('127.0.0.1', 7))                         # the cable is plugged in later
+            until(lambda: 'found at 127.0.3.9' in window.hint['text'])
+            self.assertEqual(window.host.get(), '127.0.3.9')
+
+            close.clear()                                           # now only the search of all addresses can find it
+            window.host.delete(0, 'end')
+            window.host.insert(0, '10.0.0.1')
+            window.search()
+            until(lambda: 'Searching all addresses' in window.hint['text'])
+            until(lambda: 'you typed another address' in window.hint['text'])
+            self.assertEqual(window.host.get(), '10.0.0.1')
+            window.host.delete(0, 'end')                            # an empty one is filled in
+            window.search()
+            until(lambda: window.host.get() == '127.0.3.9')
+
+            window.password.insert(0, 'wrong')
+            window.known = False
+            window.search()
+            window.start('install')
+            self.assertTrue(window.halt.is_set())
+            until(lambda: not window.busy)
+            self.assertEqual(window.status['text'], 'Stopped')
+            self.assertFalse(window.halt.is_set())                  # not found yet and it failed: the search goes on
+            window.password.delete(0, 'end')
+            window.password.insert(0, PASSWORD)
+            window.start('install')
+            until(lambda: not window.busy)
+            self.assertEqual(window.status['text'], 'Done', window.text.get('1.0', 'end'))
+            self.assertTrue(window.halt.is_set())
+            self.assertEqual(car.calls(), ['reboot'])
+            with mock.patch.object(finder, 'cables', mock.Mock(side_effect=OSError)):
+                window.search()
+                until(lambda: 'Please type the address' in window.hint['text'])
+            window.root.destroy()
+
+    def test_command_line_finds_it(self):
+        with mock.patch.object(finder, 'cables', lambda: [('127.0.0.1', 7)]), mock.patch('builtins.print'):
+            with mock.patch.object(finder, 'near', lambda cable: [('169.254.8.8', QNX)]):
+                self.assertEqual(app.find(), '169.254.8.8')
+            with mock.patch.object(finder, 'near', lambda cable: [('169.254.8.8', 'SSH-2.0-other')]):
+                self.assertEqual(app.find(), app.HOST)
+        self.assertEqual(app.find(), app.HOST)
+
     def test_whole_installation(self):
         try:
             import tkinter
@@ -580,7 +812,7 @@ class WindowTest(Base):
         real, port = headunit.HeadUnit, self.car.port
         with mock.patch.object(app, 'PACKAGE', self.folder / 'package'), \
                 mock.patch.object(headunit, 'HeadUnit', lambda host, password: real(host, password, port)):
-            window = app.Window()
+            window = self.window()
             questions = []
             window.boxes = mock.Mock()
             window.boxes.askyesno.side_effect = lambda title, *_, **__: questions.append(title) or True
@@ -614,7 +846,7 @@ class WindowTest(Base):
 
     def test_contact(self):
         """Each button opens its chat, and one whose app is missing says so."""
-        window = app.Window()
+        window = self.window()
         window.root.withdraw()
         window.boxes, opened = mock.Mock(), []
         with mock.patch.object(app.os, 'startfile', opened.append, create=True), mock.patch.object(app.webbrowser, 'open', opened.append):

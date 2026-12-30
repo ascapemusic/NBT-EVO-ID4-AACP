@@ -98,6 +98,9 @@ for w in p a i s n; do
         for i in $(seq 100); do [ -e "$t/nbt-carplay-alone" ] && break; sleep 0.1; done
         check "gone: an Android phone may take over" '[ -e "$t/nbt-carplay-alone" ] && [ "$(grep -c "may take over" "$t/log")" = 1 ]'
         rm "$t/calls.away"; sleep 4; check "back: no longer" '[ ! -e "$t/nbt-carplay-alone" ]'
+        echo both > "$t/nbt-aad-phone-off"; touch "$t/calls.away"; sleep 9
+        check "nbt-aad has taken it off the car's Bluetooth for CarPlay: not gone" '[ ! -e "$t/nbt-carplay-alone" ]'
+        rm "$t/nbt-aad-phone-off" "$t/calls.away"; sleep 4
         touch "$t/calls.away"; for i in $(seq 100); do [ -e "$t/nbt-carplay-alone" ] && break; sleep 0.1; done
         printf "connected 12 1 0 0 0 aa\n" > "$t/nbt-aad-state"; sleep 1.5
         check "Android Auto runs: over" '[ ! -e "$t/nbt-carplay-alone" ]'
@@ -109,17 +112,24 @@ for w in p a i s n; do
         sleep 4; check "CarPlay has the sound: the car's hands-free and music links closed, once" '[ "$(grep -c "link to the iPhone closed (short form)" "$t/log")" = 2 ]'
         check "and the iPhone's link kept" '! grep -q "link closed, for BMW" "$t/log" && ! grep -q "^BSS_USPP_Disconnect" "$t/calls"'
         check "the closed telephone link's iPhone is noted for nbt-aad, for root only, not in the log" '[ "$(stat -c %a "$t/nbt-carplay-tel-phone")" = 600 ] && grep -q "^..:..:..:..:..:..$" "$t/nbt-carplay-tel-phone"'
+        check "which iPhone, for nbt-aad: Audio is needed as long as our link is there; for root only" '[ "$(stat -c %a "$t/nbt-carplay-bt-phone")" = 600 ] && [ "$(cat "$t/nbt-carplay-bt-phone")" = "02:AB:CD:00:05:A8 tel" ]'
+        echo tel > "$t/nbt-aad-phone-off"
         rm "$t/nbt-carplay-sound"; printf "idle 12 0 0 0 0 -\n" > "$t/nbt-aad-state"
-        sleep 2; check "not at once after it" '! grep -q "service=.HFPGW" <(grep "^BSS_GAP_ServiceConnect" "$t/calls")'
+        sleep 7; check "after it: not before nbt-aad has given the ticks back" '! grep -q "service=.HFPGW" <(grep "^BSS_GAP_ServiceConnect" "$t/calls") && [ ! -e "$t/nbt-carplay-bt-phone" ]'
+        rm "$t/nbt-aad-phone-off"
         for i in $(seq 200); do [ "$(grep -c "the car has the iPhone's" "$t/log")" = 2 ] && break; sleep 0.1; done
         check "and no longer noted" '[ ! -e "$t/nbt-carplay-tel-phone" ]'
         check "the session over: both come back" '[ "$(grep -c "the car has the iPhone.s" "$t/log")" = 2 ]'
         touch "$t/nbt-carplay-sound"; printf "connected 12 1 0 0 0 carplay\n" > "$t/nbt-aad-state"
         for i in $(seq 100); do [ "$(grep -c "link to the iPhone closed" "$t/log")" = 4 ] && break; sleep 0.1; done
+        mv "$t/nbtcp0" "$t/node.was"
+        for i in $(seq 50); do grep -q both "$t/nbt-carplay-bt-phone" && break; sleep 0.1; done
+        check "our link has ended: Audio is not needed either" '[ "$(cat "$t/nbt-carplay-bt-phone")" = "02:AB:CD:00:05:A8 both" ]'
+        mv "$t/node.was" "$t/nbtcp0"
         : > "$t/calls"
     fi
     sleep 0.6; kill -TERM $p; wait $p; rc=$?
-    [ $w = s ] && check "stopped in the middle: given back on the way out" '[ ! -e "$t/nbt-carplay-tel-phone" ] && [ "$(grep -c "^BSS_GAP_ServiceConnect.*\(HFPGW\|A2DP_SOURCE\)" "$t/calls")" = 2 ]'
+    [ $w = s ] && check "stopped in the middle: given back on the way out" '[ ! -e "$t/nbt-carplay-tel-phone" ] && [ ! -e "$t/nbt-carplay-bt-phone" ] && [ "$(grep -c "^BSS_GAP_ServiceConnect.*\(HFPGW\|A2DP_SOURCE\)" "$t/calls")" = 2 ]'
     rm -f "$t/nbt-carplay-sound" "$t/nbt-aad-state"
     if [ $w = n ]; then check "CarPlay: refused, goes on" '[ $rc = 0 ] && [ ! -e "$t/nbtcp0" ] && grep -q "did not work, try 3" "$t/log"'
     else check "CarPlay link, way $w" '[ $rc = 0 ] && [ -e "$t/nbtcp0" ]'; fi
@@ -137,6 +147,7 @@ check "by cable: another iPhone is on Bluetooth: its links stay" '! grep -q "Dis
 echo 02:AB:CD:00:05:A8 > "$t/nbt-carplay-phone"
 for i in $(seq 100); do [ "$(grep -c "link to the iPhone closed" "$t/log")" = 2 ] && break; sleep 0.1; done
 check "by cable: the hands-free and music links of the iPhone on it closed" '[ "$(grep -c "link to the iPhone closed" "$t/log")" = 2 ] && ! grep -q "Register\|USPP\|IAP" <(grep -v "^BSS_GAP_ServiceListGet" "$t/calls") && [ ! -e "$t/nbt-carplay-alone" ]'
+check "by cable: Audio is not needed" '[ "$(cat "$t/nbt-carplay-bt-phone")" = "02:AB:CD:00:05:A8 both" ]'
 rm "$t/nbt-carplay-sound" "$t/nbt-carplay-phone"; printf "idle 12 0 0 0 0 -\n" > "$t/nbt-aad-state"
 for i in $(seq 200); do [ "$(grep -c "the car has the iPhone's" "$t/log")" = 2 ] && break; sleep 0.1; done
 check "by cable: given back after the session" '[ "$(grep -c "the car has the iPhone.s" "$t/log")" = 2 ]'

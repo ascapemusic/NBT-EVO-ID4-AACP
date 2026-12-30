@@ -19,6 +19,7 @@ printf '#!/bin/sh\n[ "$1" = -p ] && tr "\\0" " " < /proc/$2/cmdline && echo\nexi
 cat > "$t/plug/nbt-aad-id4" <<X
 #!/bin/bash
 w=\${2:-main}; [ "\$1" = --id4-cluster ] && w=cluster
+[ "\$1" = --idrive-places ] && { echo "iDrive: looked"; exit 0; }
 if [ "\$1" = --keep-logs ]; then
     echo "\$2" > $t/logs-to; echo x >> $t/logs-n
     trap 'echo "stop logs" >> $t/logs-end; exit 0' TERM
@@ -79,6 +80,7 @@ check "the TEL button is the phone app's" '[ "$(cat "$t/keys-main")" = 65540 ]'
 check "nothing chosen on the Settings page" '[ "$(cat "$t/looks-main")" = "left bmw " ] && [ "$(cat "$t/mini-main")" = 0 ]'
 LOGS='--keep-logs'
 check "the logs are kept in the folder logs, by one program" 'up "$LOGS" && [ "$(cat "$t/logs-to")" = "$t/plug/logs" ] && [ $(wc -l < "$t/logs-n") = 1 ]'
+aa idrive-places; check "the search for the buttons' places, nothing else touched" '[ $rc = 0 ] && [ "$(cat "$t/out")" = "iDrive: looked" ] && up "$MAIN" && [ $(n "stop.*") = 0 ]'
 aa start bt; check "twice: refused" '[ $rc = 1 ] && grep -q "already running" "$t/out"'
 # CarPlay comes and goes next to it: nothing of Android Auto is touched
 phone connected aa

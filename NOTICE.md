@@ -30,7 +30,7 @@ without any warranty:
 - `app/src/id4_cluster.cpp`, `app/src/cluster/nav_state_file.hpp`: JayJay3071 and the NBT Android Auto contributors
 - `sign_fade.hpp`, `screen_nav.*`, `nbt_sn_letters.h`, `nbt_sn_name.h` in `app/src/cluster`: Valentin Radu and the NBT Android Auto contributors
 - `app/src/cluster/nbt_sli.h`: Rainer Tok (GPL-3.0-only or MIT)
-- `kombi_list.hpp`, `phone_show.hpp`, `car_calls.hpp` in `app/src/car`: Valentin Radu
+- `kombi_list.hpp`, `phone_show.hpp`, `phone_link.hpp`, `car_calls.hpp` in `app/src/car`: Valentin Radu
 - `song_progress.hpp`, `media_state.hpp` in `app/src/cluster`, `app/src/most/connmaster.hpp`: the NBT Android Auto contributors
 - `55001.png` in `app/rhmiapp_id4/res`
 - Other files with the GPL line in them

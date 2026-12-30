@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Host test of the song in the instrument cluster: Android Auto's messages (cluster/media_state.hpp) and CarPlay's file ->
-// title, artist and bar on a stand-in cluster; off by default, away when paused, for a route, for iDrive's own route, and
-// nothing on a 6WA with the old fields. The stand-in is test_id4_cluster.cpp's.
+// title, artist and bar on a stand-in cluster; off by default, away when paused, for a route, for iDrive's own route. On a
+// 6WA with the old fields: name and bar, no distance, the pictures left as after a route, and the route has the area. The stand-in is test_id4_cluster.cpp's.
 #define main other_main
 #include "test_id4_cluster.cpp"
 #undef main
@@ -16,6 +16,11 @@ static size_t widest(const std::vector<nbt::most::Msg>& v, unsigned h) {   // th
     size_t x = 0;
     for (size_t i = 0; i < v.size(); ++i) if (v[i].fkt == 0x21D && v[i].inst == 0 && (v[i].data[0] << 8 | v[i].data[1]) == (int)h) x = v[i].data[10] << 8 | v[i].data[11];
     return x;
+}
+static int lastOn(const std::vector<nbt::most::Msg>& v, unsigned h) {   // a field's last visibility, -1 = not sent
+    int on = -1;
+    for (size_t i = 0; i < v.size(); ++i) if (v[i].fkt == 0x204 && v[i].inst == 0 && (v[i].data[0] << 8 | v[i].data[1]) == (int)h) on = v[i].data[2];
+    return on;
 }
 int main() {
     char t[] = "/tmp/clustersongXXXXXX";
@@ -44,7 +49,7 @@ int main() {
     const size_t half = widest(v, kLanes);
     assert(half > 130 && half < 155);
     sleep(4); assert(lastText(taken(), 0x1A) == "Artist");
-    sleep(4); assert(lastText(taken(), 0x1A) == "Song");
+    sleep(5); assert(lastText(taken(), 0x1A) == "Song");   // 12 s: the song came on up to 1.25 s after the file, the title is back 10 s after that
     play(2, 190); sleep(2); assert(widest(taken(), kLanes) > 250);
     // paused: gone after 3 s, back with the next song (no length: no bar)
     play(3, 190); sleep(5); v = taken(); assert(lastText(v, 0x1A) == "");
@@ -67,9 +72,21 @@ int main() {
     put("song-info.on", "on\n"); sleep(2); assert(lastText(taken(), 0x1A) == "On the iPhone");
     put("nbt-aad-state", "idle 1 0 0 0 0\n"); sleep(5); assert(lastText(taken(), 0x1A) == "");
     put("nbt-aad-state", s);
-    // a 6WA with the old fields has no place for it
-    g_car = 1; put("cluster.type", "6wa\n"); sleep(5); taken(); sleep(3);
-    assert(!count(taken(), 0x21D, 5));
+    // a 6WA with the old fields: the frame, the name and the bar, without distance and unit
+    g_car = 1; put("cluster.type", "6wa\n"); sleep(5); v = taken();
+    assert(lastText(v, 2) == "On the iPhone" && lastOn(v, 1) == 1 && lastOn(v, 2) == 1 && lastOn(v, 3) == 0 && lastOn(v, 4) == 0);
+    assert(count(v, 0x21D, 5) + count(v, 0x21D, 6) > 0);
+    for (size_t i = 0; i < v.size(); ++i) if (v[i].fkt == 0x21D && v[i].data[1] <= 6) for (size_t k = 6; k + 3 < v[i].data.size(); k += 4)   // inside the 126 x 77 picture
+        assert((v[i].data[k] << 8 | v[i].data[k + 1]) <= 126 && (v[i].data[k + 2] << 8 | v[i].data[k + 3]) <= 77);
+    // a route takes the area, with its distance; the song is back after it
+    status(1); step(8, "Main St"); dist(400); sleep(2); v = taken();
+    assert(lastText(v, 2) == "Main St" && lastOn(v, 3) == 1 && lastOn(v, 4) == 1);
+    status(2); sleep(3); v = taken();
+    assert(lastText(v, 2) == "On the iPhone" && lastOn(v, 1) == 1 && lastOn(v, 3) == 0);
+    // off: the frame away, the pictures as iDrive leaves them (6 on, 5 off), the street field on and empty
+    unlink((g_dir + "/song-info.on").c_str()); sleep(3); v = taken();
+    assert(lastText(v, 2) == "" && lastOn(v, 1) == 0 && lastOn(v, 5) == 0 && lastOn(v, 6) == 1 && lastOn(v, 2) != 0);
+    sleep(2); assert(taken().empty());
     nbt::mediafile::ended(); assert(access((g_dir + "/nbt-aad-media.state").c_str(), F_OK));
     if (system(("rm -rf " + g_dir).c_str())) {}
     printf("[PASS] test_cluster_song\n");

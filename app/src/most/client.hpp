@@ -9,7 +9,8 @@
 // the client's own registered address as the sender. Nothing else is ever sent to a function block. One exception, for the
 // function block a consumer names with allowHeadUnit(): two of its functions, op 6 only, also at a head-unit address (the
 // car's ConnectionMaster, carplay_sound.hpp). And allowExact(): single functions with one op and a range of receivers each,
-// for the iPhone's calls in the cluster and in iDrive (car/car_calls.hpp), which sends them only while that setting is on.
+// for the iPhone's calls in the cluster and in iDrive (car/car_calls.hpp), which sends them only while that setting is on, and
+// for the iPhone's ticks in the car's Bluetooth settings (car/phone_link.hpp), only while CarPlay has its own sound and after it.
 // This folder is the library: no Android Auto code, no environment reads, no consumer names.
 //
 // What reaches a route depends on the message class (most/msg.hpp): normal and noinfo messages as they are, segments only
@@ -73,7 +74,7 @@ struct ClientStats {
 
 class Client {
 public:
-    enum { kMaxKeys = 16, kMaxLinkListeners = 4, kMaxRegistryListeners = 4, kMaxSendKeys = 4, kMaxExact = 16 };
+    enum { kMaxKeys = 16, kMaxLinkListeners = 4, kMaxRegistryListeners = 4, kMaxSendKeys = 4, kMaxExact = 20 };
 
     Client();
 

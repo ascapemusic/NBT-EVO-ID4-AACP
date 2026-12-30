@@ -6,6 +6,7 @@ Puts Android Auto and Apple CarPlay on an NBT Evo with iDrive 4, over the ENET c
 | File | What |
 |---|---|
 | `app.py` | The window, and the command line |
+| `finder.py` | Finds the head unit's IP address on the cable |
 | `headunit.py` | Everything that happens on the head unit |
 | `make_package.py` | Collects the built programs into `out/installer/package` |
 | `build.ps1` | Makes the exe |
@@ -28,7 +29,7 @@ python make_package.py
 python app.py
 ```
 
-Without a window: `python app.py check`, `install`, `logs`, `restart` or `uninstall`, with `--host` for another address. `check` only reads.
+Without a window: `python app.py check`, `install`, `logs`, `restart` or `uninstall`, with `--host` for an address of your own; without it the head unit is looked for. `check` only reads.
 
 ## Make the exe
 
@@ -73,6 +74,7 @@ Everything is in the folders `NbtAad4` and `NbtCarPlay4`. The file `.installed-b
 ## Please keep
 
 - No password in the source, in a log or in a test.
+- The search in `finder.py` never logs in, and never leaves the car's cable: no home networks, Wi-Fi or VPNs.
 - Nothing is written before the head unit was checked, and nothing outside the two folders. The tests watch this.
 - Never `/sbin/shutdown`.
 - A head unit software that was tried and works goes into `KNOWN_SOFTWARE` in `headunit.py`.

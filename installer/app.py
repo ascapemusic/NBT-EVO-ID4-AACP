@@ -4,7 +4,7 @@
 """The installer's window, and the same without a window:
 
     python app.py                              the window
-    python app.py check|install|logs|restart|uninstall [--host 169.254.199.99]      on the command line; it asks for the password
+    python app.py check|install|logs|restart|uninstall [--host ADDRESS]      on the command line; it asks for the password
 
 It installs the package that make_package.py made."""
 import argparse
@@ -17,13 +17,15 @@ import time
 import webbrowser
 from pathlib import Path
 
+import finder
 import headunit
 from headunit import Problem
 
 NAME = 'NBT Evo ID4 Installer'
-HOST = '169.254.199.99'                     # the usual address of the head unit on the ENET cable
+HOST = finder.USUAL[0]                      # until the head unit is found, and if it is not
 HERE = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))      # _MEIPASS: inside the exe
 PACKAGE = HERE / 'package' if hasattr(sys, '_MEIPASS') else HERE.parent / 'out' / 'installer' / 'package'
+KEPT = []                                   # the window, to the very end: tkinter dies if another thread clears it away
 LICENCES = HERE / 'licences' if hasattr(sys, '_MEIPASS') else HERE.parent
 WEBSITE = 'https://cars-done.com'
 CONTACT = (('WhatsApp', 'https://wa.me/359895653175', '#25d366'), ('Viber', 'viber://chat?number=%2B359895653175', '#7360f2'),
@@ -37,6 +39,8 @@ WELCOME = '''Before you start:
   -  Park the car, gear in P, ignition on, with a battery charger if you have one.
   -  Connect the laptop to the car with an ENET cable.
   -  SSH has to be open on the head unit. This installer does not open it.
+
+The installer looks for the head unit on the cable and fills in its IP address. You can also type it.
 
 Then type the root password of the head unit and press Install.
 '''
@@ -114,6 +118,9 @@ class Window(headunit.Report):
         self.version = package_version()
         self.inbox = queue.Queue()          # the worker never touches the window: it puts functions in here
         self.busy = False
+        self.halt = threading.Event()       # set: the search for the head unit that has it stops
+        self.known = False                  # a head unit was found
+        self.filled = HOST                  # the address that we put in, not the person
         self.build()
         root.protocol('WM_DELETE_WINDOW', self.close)
         width = min(self.px(820), root.winfo_screenwidth() - 40)
@@ -123,6 +130,7 @@ class Window(headunit.Report):
         root.minsize(min(self.px(720), width), min(self.px(560), height))
         root.deiconify()
         self.look()
+        self.search()
 
     def px(self, size):
         return round(size * self.scale)
@@ -170,6 +178,8 @@ class Window(headunit.Report):
         entries.pack(fill='x')
         self.host = self.entry(entries, 'IP address of the head unit', 0)
         self.host.insert(0, HOST)
+        self.hint = tk.Label(entries, bg=self.PAGE, fg=self.SOFT, font=self.font(12), anchor='w')
+        self.hint.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(px(4), 0))
         self.password = self.entry(entries, 'Root password', 1, show='\u2022')
         self.password.bind('<Return>', lambda _: self.start('install'))
         self.password.focus_set()
@@ -269,6 +279,54 @@ class Window(headunit.Report):
         else:
             self.bar.coords(self.part, 0, 0, self.fraction * width, height)
 
+    # the search for the head unit's address
+    def search(self):
+        self.halt.set()
+        self.halt = halt = threading.Event()
+        self.hint.configure(text='Looking for the head unit', fg=self.SOFT)
+        threading.Thread(target=self.seek, args=(halt,), daemon=True).start()
+
+    def seek(self, halt):
+        """goes on until a head unit is found: the cable may come later, and Windows needs half a minute for its address on it.
+        A quick look every few seconds; if that finds nothing, all addresses, and those again after a minute's rest"""
+        def tell(text, address=''):
+            self.inbox.put(lambda: halt.is_set() or self.found(text, address))
+
+        def part(fraction):
+            tell('Searching all addresses on the cable: %d %%' % (fraction * 100))
+
+        looks, rested = 0, time.monotonic()
+        try:
+            while not halt.is_set():
+                cables = finder.cables()
+                looks = looks + 1 if cables else 0
+                if not cables:
+                    tell('No car on the cable yet. Is it plugged in, and the ignition on?')
+                every = looks > 1 and time.monotonic() >= rested
+                for cable in cables:
+                    found = finder.near(cable, halt.is_set)
+                    if every and not finder.head_units(found):
+                        found += finder.everywhere(cable, halt.is_set, part)
+                        rested = time.monotonic() + 60
+                    address, text = finder.choose(found)
+                    if address:
+                        tell(text, address)
+                        return
+                    tell(text or 'No head unit found on the cable yet. Is SSH open on it?')
+                halt.wait(3)
+        except Exception as error:          # the address can still be typed
+            tell('The search does not work on this PC (%s). Please type the address' % type(error).__name__)
+
+    def found(self, text, address):
+        self.known = bool(address)
+        if address and self.host.get().strip() not in ('', self.filled):
+            text, address = text + ', but you typed another address', ''
+        if address:
+            self.host.delete(0, 'end')
+            self.host.insert(0, address)
+            self.filled = address
+        self.hint.configure(text=text, fg='#1a7f45' if address else self.SOFT)
+
     def start(self, job):
         if self.busy or (job == 'install' and not self.version):
             return
@@ -290,6 +348,9 @@ class Window(headunit.Report):
             if not target:
                 return
         self.busy = True
+        self.halt.set()
+        if not self.known:
+            self.hint.configure(text='')
         for button in self.buttons:
             button.configure(state='disabled')
         self.buttons[0].configure(bg=self.LINE)
@@ -319,6 +380,8 @@ class Window(headunit.Report):
         for button in self.buttons[0 if self.version else 1:]:
             button.configure(state='normal')
         self.buttons[0].configure(bg=self.BLUE if self.version else self.LINE)
+        if not good and not self.known:
+            self.search()
 
     def contact(self, name, link):
         if not can_open(link):
@@ -336,10 +399,22 @@ class Window(headunit.Report):
         if self.busy and not self.boxes.askyesno(NAME, 'The installer is still working. Close it anyway?', icon='warning', default='no',
                                                  parent=self.root):
             return
+        self.halt.set()
         self.root.destroy()
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------
+def find():
+    """the head unit's address for the command line: a quick look on the cable, else the usual one"""
+    for cable in finder.cables():
+        address, text = finder.choose(finder.near(cable))
+        if text:
+            print(text)
+        if address:
+            return address
+    return HOST
+
+
 def command_line(options):
     def yes(text):
         return options.yes or input(text + ' [y/N] ').strip().lower() in ('y', 'yes')
@@ -347,20 +422,22 @@ def command_line(options):
     package = headunit.load_package(PACKAGE) if options.job == 'install' else None
     if options.job in ('install', 'restart') and not yes(PARKED % (' at the end' if options.job == 'install' else '')):
         return
-    password = getpass.getpass('Root password of %s: ' % options.host)
-    with headunit.HeadUnit(options.host, password, options.port) as unit:
+    host = options.host or find()
+    password = getpass.getpass('Root password of %s: ' % host)
+    with headunit.HeadUnit(host, password, options.port) as unit:
         do(options.job, unit, headunit.Report(), log_name(), package, lambda version: yes(UNTRIED % version))
 
 
 def main():
     parser = argparse.ArgumentParser(description=NAME)
     parser.add_argument('job', nargs='?', choices=['check', 'install', 'logs', 'restart', 'uninstall'], help='nothing: open the window')
-    parser.add_argument('--host', default=HOST)
+    parser.add_argument('--host', help='nothing: look for it on the cable, else %s' % HOST)
     parser.add_argument('--port', type=int, default=22)
     parser.add_argument('--yes', action='store_true', help='the car is parked, and an untried software version is fine')
     options = parser.parse_args()
     if not options.job:
-        Window().root.mainloop()
+        KEPT.append(Window())
+        KEPT[0].root.mainloop()
         return
     try:
         command_line(options)

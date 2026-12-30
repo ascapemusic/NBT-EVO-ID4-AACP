@@ -2,11 +2,26 @@
 
 | Version | State |
 |---|---|
-| 1.7.2 beta | Tested on a PC, not in a car yet |
+| 1.7.3 beta | Tested on a PC, not in a car yet |
+| 1.7.2 beta | Tested in a car |
 | 1.7.1 beta | Tested in a car |
 | 1.7 beta | Tested in a car |
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
+
+## 1.7.3 beta
+
+- CarPlay with its own sound and calls: while it runs, the iPhone's "Telephone" and "Audio" are switched off in the car's Bluetooth settings, and afterwards back to
+  what they were. Before, the car connected them again every second or two, and Siri moved there and was cut off. As long as CarPlay's data for the cluster comes over
+  Bluetooth, "Audio" stays on; by cable both go off at once. After a power cut they are put back at the next start
+- Because of that, an Android phone no longer takes over by itself from such a CarPlay when the iPhone's Bluetooth is switched off. Press Stop in Apple CarPlay first
+- The installer finds the head unit's IP address by itself, on the ENET cable only. It asks for no password for that and sends none. An address that you typed stays
+- Song in cluster: tried now also on a 6WA cluster that has only the older fields, such as in an F36, while no route is running. A trial: it may not show there. The setting is
+  Off at first, as before
+- "Save logs" looks in iDrive's program file for the places that MEDIA, NAV, TEL and MENU need to work the phone. It only reads, and writes addresses and checksums into
+  `overview.txt`. The buttons themselves still work the phone only with the software `NBTevo_D15252I`
+- The TP-Link Archer T2UB Nano, Wi-Fi and Bluetooth in one, is tested in a car with `NBTevo_D15252I`, and owners report that a T2U and a T2U Nano work
+- README and guides: where the buttons and the song work, the first reports with a USB Wi-Fi adapter and with CarPlay's own sound by cable, and that "Save logs" needs SSH open
 
 ## 1.7.2 beta
 

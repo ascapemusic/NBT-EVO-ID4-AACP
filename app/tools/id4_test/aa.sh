@@ -495,6 +495,7 @@ probe|restore)
     if running $BTPID; then echo "stop first"; exit 1; fi
     ( helper $1 ) </dev/null
     exit $? ;;
+idrive-places) $BIN --idrive-places </dev/null ;;   # only reads iDrive's program file
 btlog) cat $BTLOG ;;
 clusterlog) cat $CLLOG ;;
 wifilog) cat $WFLOG ;;
@@ -516,6 +517,6 @@ clean)
     echo "left in RAM:"; ls $D | while read f; do case "$f" in nbt-aa*|nbt-wifi*|aa.sh) echo "$f" ;; esac; done
     ls -d /opt/aa /var/opt/aa 2>/dev/null && echo "WARNING: files outside RAM"
     ;;
-*)  echo "start usb|wlan|bt|stick [NBT_NAME=value ...], restart, later <s>, cp-start, cp-stop, cp-restart, cp-later <s>, stop-all, reboot, probe, stop, restore, btlog, clusterlog, cplog, wifilog, status, clean"; exit 2 ;;
+*)  echo "start usb|wlan|bt|stick [NBT_NAME=value ...], restart, later <s>, cp-start, cp-stop, cp-restart, cp-later <s>, stop-all, reboot, probe, stop, restore, btlog, clusterlog, cplog, wifilog, idrive-places, status, clean"; exit 2 ;;
 esac
 exit 0

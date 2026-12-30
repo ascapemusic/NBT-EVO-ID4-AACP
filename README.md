@@ -25,8 +25,8 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 > **[at your own risk](#risk)**.
 
 > [!NOTE]
-> **All versions up to 1.7.1 beta have been tested in cars**, 1.7.1 in a MINI with CarPlay without a cable ([report](../../issues/7)).
-> What is new in 1.7.2 has only been tested on a PC so far, and some of what is new in 1.7 has no report from a car yet: it is marked below.
+> **All versions up to 1.7.2 beta have run in cars**, 1.7.2 in a BMW F36 ([report](../../discussions/18)), an F31 ([report](../../discussions/23)) and an F30 ([report](../../discussions/25)).
+> What is new in 1.7.3 has only been tested on a PC so far, and some of what is new in 1.7 and 1.7.2 has no report from a car yet.
 > What changed: [CHANGELOG.md](CHANGELOG.md).
 
 <a name="features"></a>
@@ -35,15 +35,15 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/images/icons/phone.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>iPhone and Android</b><br>Two entries in the Multimedia menu, Android Auto and Apple CarPlay. Each connects by itself when the car starts.</td>
-<td width="50%" valign="top"><img src="docs/images/icons/wireless.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Wireless or cable</b><br>Over the car's own Wi-Fi hotspot, or with a USB cable.<br><sub>New in 1.7, no report from a car yet: a <a href="#wi-fi-adapters">USB Wi-Fi adapter</a> for cars without a Wi-Fi antenna</sub></td>
+<td width="50%" valign="top"><img src="docs/images/icons/wireless.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Wireless or cable</b><br>Over the car's own Wi-Fi hotspot, or with a USB cable.<br><sub>New in 1.7: a <a href="#wi-fi-adapters">USB Wi-Fi adapter</a> for cars without a Wi-Fi antenna. It works in three cars so far</sub></td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/images/icons/controller.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Worked with iDrive</b><br>Controller, buttons, volume bar and the wheel's roller. MEDIA, TEL and NAV work the phone while it is on the screen.<br><sub>New in 1.7, no report from a car yet: the MENU button opens the phone's start screen</sub></td>
-<td valign="top"><img src="docs/images/icons/sound.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Sound and calls</b><br>CarPlay without a cable has its own sound for music, Siri, directions and calls. Android Auto uses the car's Bluetooth.<br><sub>New in 1.7, no report from a car yet: CarPlay's own sound by cable, and Google Assistant with the car's microphone</sub></td>
+<td valign="top"><img src="docs/images/icons/controller.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Worked with iDrive</b><br>Controller, BACK, volume bar and the wheel's roller.<br><sub>With <code>NBTevo_D15252I</code> only, for now: MEDIA, TEL, NAV and MENU work the phone while it is on the screen (<a href="#known-limits">why</a>). MENU: new in 1.7, no report from a car yet</sub></td>
+<td valign="top"><img src="docs/images/icons/sound.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Sound and calls</b><br>CarPlay has its own sound for music, Siri, directions and calls, by cable since 1.7. Android Auto uses the car's Bluetooth.<br><sub>New in 1.7, no report from a car yet: Google Assistant with the car's microphone</sub></td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/images/icons/cluster.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Instrument cluster</b><br>Directions and arrival time. From Waze on CarPlay also the street name and a speed limit sign.<br><sub>New in 1.7, no report from a car yet: song, iPhone calls, and Waze's limit from Android Auto</sub></td>
-<td valign="top"><img src="docs/images/icons/camera.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Makes room for the car</b><br>Android Auto steps aside for the reversing camera and the parking sensors, and comes back.<br><sub>New in 1.7, no report from a car yet: side cameras and night vision</sub></td>
+<td valign="top"><img src="docs/images/icons/cluster.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Instrument cluster</b><br>Directions and arrival time. From Waze on CarPlay also the street name and a speed limit sign.<br><sub>New in 1.7, no report from a car yet: iPhone calls, and Waze's limit from Android Auto. The song does not show in every 6WA cluster (<a href="#known-limits">why</a>)</sub></td>
+<td valign="top"><img src="docs/images/icons/camera.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Makes room for the car</b><br>The phone's picture steps aside for the reversing camera, the parking sensors and the side cameras, and comes back.<br><sub>New in 1.7, no report from a car yet: night vision</sub></td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/images/icons/languages.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Settings in the car</b><br>Day or night, picture size, car brand, driver's side and more, all in iDrive's menu. For a MINI's round frame: a narrower picture.<br><sub>New in 1.7, no report from a car yet: the menu in ten languages</sub></td>
@@ -63,7 +63,7 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 | CIC | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | Use [bmw-cic-mmi](https://github.com/wdijahah/bmw-cic-mmi) |
 | EntryNav2 (EntryEvo) | ![no](https://img.shields.io/badge/no-cf222e?style=flat-square) | Use [EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto) |
 
-**You also need SSH access to the head unit as root.** This project does not open it for you.
+**You also need SSH access to the head unit as root.** This project does not open it for you. Some programs open it only until the head unit restarts. Then open it again each time you need the installer, also for **Save logs**.
 
 **Not sure about the software?** The installer reads it first. On another head unit it stops, and with software nobody has tried it asks before it goes on.
 
@@ -71,8 +71,15 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 
 | Car | Software | Cluster | What was tried, with 1.6 if nothing else is said |
 |---|---|---|---|
-| BMW 428i F32, 2015 | `NBTevo_E15413A` | 6WA | Android Auto and CarPlay by cable: work ([report](../../discussions/9)) |
+| BMW 428i F32, 2015 | `NBTevo_E15413A` | 6WA | Android Auto and CarPlay by cable: work. With 1.7 also without a cable, over a TP-Link T2U Wi-Fi adapter ([report](../../discussions/9)) |
 | BMW F36, 2015 | `NBTevo_E16202A` | 6WA, HUD | CarPlay by cable: works. Wireless stops after a few seconds, no Wi-Fi antenna in the car ([report](../../discussions/10)) |
+| BMW 420d F36, 2015 | `NBTevo_E16202A` | 6WA, HUD | With 1.7.2, CarPlay by cable: CarPlay's own sound, directions in the head-up display, camera and Side View work. The song in the cluster, and MEDIA, NAV and TEL for the phone, do not ([report](../../discussions/18)) |
+| BMW F80, 2016 | `NBTevo_E16202A` | not said | Android Auto without a cable: works with 1.7.1, tried briefly ([report](../../discussions/16)) |
+| BMW 420d F33 | `NBTevo_E16382A` | not known | CarPlay by cable: works with 1.7.1 ([report](../../discussions/17)) |
+| BMW F31, 2016 | `NBTevo_D15252I` | 6WA | Android Auto and CarPlay by cable: work with 1.7.2 ([report](../../discussions/23)) |
+| BMW 320d F30, 2015 | `NBTevo_E16382A` | 6WA | With 1.7.2, Android Auto and CarPlay with and without a cable: all work. Without a cable over a TP-Link Archer T2U Nano, also by itself after a restart of the car ([report](../../discussions/25)) |
+| BMW M235i F23, 2016 | `NBTevo_E16382A` | not said | CarPlay by cable: works ([report](../../discussions/24)) |
+| BMW M235i, 2016 | `NBTevo_E15501A` | 6WA | With 1.7.2, CarPlay without a cable: works, with the phone close to the head unit. By cable it drops and comes back, and CarPlay's own sound did not play; not solved yet ([report](../../discussions/13), [issue](../../issues/19)) |
 | BMW 316d F31, 2015 | `NBTevo_E16382A` | 6WA | CarPlay by cable: works ([report](../../discussions/11)) |
 | BMW F31, 2016 | `NBTevo_E16382A` | 6WA | Android Auto with and without a cable: works ([report](../../discussions/12)) |
 | MINI Cooper S Clubman F54, 2016 | `NBTevo_E17235A` | MINI | CarPlay without a cable: works with 1.7.1 ([report](../../issues/7)) |
@@ -82,18 +89,18 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 <a name="wi-fi-adapters"></a>
 ## <img src="docs/images/icons/wireless.svg" width="28" align="top" alt=""> Wi-Fi adapters ![new in 1.7](https://img.shields.io/badge/new%20in%201.7-d29922?style=flat-square)
 
-Only for wireless, and only if your car has no Wi-Fi antenna or a weak one. **Nobody has tried one in an iDrive 4 car yet**, so reports are very welcome.
+Only for wireless, and only if your car has no Wi-Fi antenna or a weak one. **They work in iDrive 4 cars**: a TP-Link T2U in a BMW 428i ([report](../../discussions/9)), a T2U Nano in a 320d ([report](../../discussions/25)), and a T2UB Nano in a car with `NBTevo_D15252I`. More reports are very welcome.
 
 | Adapter | Chip | |
 |---|---|---|
 | TP-Link Archer T3U | RTL8812BU | Ran on the original NBT with the same drivers |
-| TP-Link Archer T2U Nano | RTL8821AU | Ran on the original NBT with the same drivers. Small |
-| TP-Link Archer T2UB Nano, Wi-Fi and Bluetooth in one | RTL8821CU | Our own work. Ran on the original NBT after a small change to BMW's USB program there. This version does not make that change on iDrive 4, so the head unit may refuse the adapter |
+| TP-Link Archer T2U Nano | RTL8821AU | **Works in an iDrive 4 car** (`NBTevo_E16382A`), with Android Auto and CarPlay. Small |
+| TP-Link Archer T2UB Nano, Wi-Fi and Bluetooth in one | RTL8821CU | Our own work. **Tested in an iDrive 4 car** with `NBTevo_D15252I`. Other software may refuse it: a log from `NBTevo_E16202A` shows a check in BMW's USB program that refuses such adapters |
 | TP-Link TL-WN725N | RTL8188EUS | Our own work. Ran on the original NBT, but 2.4 GHz only: the picture may stutter |
 | Many others with Wi-Fi 4 or 5 | Realtek, MediaTek | [The list of chips](INSTALL.md#usb-wi-fi-adapters) |
 
 > [!TIP]
-> The chip counts, not the name on the box: the same name is often sold with different chips. Take one with **5 GHz**. One without Bluetooth in it is the safer choice.
+> The chip counts, not the name on the box: the same name is often sold with different chips. Take one with **5 GHz**. One without Bluetooth in it is the safer choice, unless your software is `NBTevo_D15252I`.
 
 Plug it into the car's USB socket, set **Connection** to *Wi-Fi adapter (USB)* and press **Restart**.
 
@@ -104,7 +111,7 @@ Plug it into the car's USB socket, set **Connection** to *Wi-Fi adapter (USB)* a
 
 1. Download the installer from the [Releases](../../releases) page and start it. It is not signed, so Windows warns: *More info*, then *Run anyway*.
 2. Park the car, gear in P, ignition on, with a battery charger if you have one. Connect the ENET cable.
-3. Check the IP address (`169.254.199.99` is the usual one), type the root password and press **Install / Update**.
+3. Wait until the installer has found the head unit's IP address (`169.254.199.99` is the usual one), type the root password and press **Install / Update**.
 4. The head unit restarts. The screen goes dark for about a minute.
 5. Pair the phone over Bluetooth, open **Multimedia**, choose **Android Auto** or **Apple CarPlay**, then **Open**.
 
@@ -144,8 +151,11 @@ An update works the same way and keeps your settings. **Uninstall** is in the in
 
 | What happens | What to try |
 |---|---|
-| **The installer finds no head unit** | Cable, ignition, IP address. Is SSH open? |
+| **The installer finds no head unit** | Cable, ignition. Is SSH open? If you know the IP address, type it |
 | **No menu entry after the restart** | Save the logs, then install again |
+| **"Save logs" finds no head unit** | SSH may have closed when the head unit restarted. Open it again, without another restart, then save |
+| **MEDIA, NAV, TEL or MENU open iDrive's menu** | So far they work the phone only with one iDrive version, see [Known limits](#known-limits) |
+| **No song in the cluster** | Settings > **Song in cluster**: On. Some 6WA clusters may have no place for it, see [Known limits](#known-limits) |
 | **The phone does not connect** | **Restart** in the menu entry. Then delete the phone in the car and the car on the phone, and pair again |
 | **Wireless stops after a few seconds** | The car may have no Wi-Fi antenna. Use a cable, or try a [Wi-Fi adapter](#wi-fi-adapters) |
 | **No sound by cable** | Android Auto: connect the phone over Bluetooth too. CarPlay: set **Sound and calls** to Bluetooth, then **Restart** |
@@ -156,8 +166,12 @@ An update works the same way and keeps your settings. **Uninstall** is in the in
 ### Known limits
 
 - Android Auto's sound and calls stay on Bluetooth, by cable too
-- "Day / night: Automatic" may leave the choice to the phone: the values of the car's lights are not known yet
-- The controller stays out of iDrive's menu behind the phone's picture only with the HMI version `3D1507-490-1508J Build 38`, which is in `NBTevo_D15252I`
+- **MEDIA, NAV, TEL and MENU as buttons for the phone** work only with the HMI version `3D1507-490-1508J Build 38`, which is in `NBTevo_D15252I`. On any other version
+  they open iDrive's own menus, also when the row in the menu says *Phone*, and the controller also moves iDrive's menu behind the phone's picture. Nothing is
+  changed in an iDrive we do not know. Since 1.7.3 "Save logs" looks up what is needed to add a version, so logs from other cars help
+- **Song in cluster:** it needs a 6WB cluster, or a 6WA with the newer fields. Some 6WA cars, such as the F36 above, have only the older ones, where up to 1.7.2 nothing
+  shows. 1.7.3 tries it there, and it may not work. With "Sound and calls: Bluetooth" BMW's own song display stays
+- "Day / night: Automatic" follows the car's lights: on is night, off is day
 - The test car has a 6WA instrument cluster. Nobody has reported from a 6WB yet
 
 <a name="report"></a>
@@ -165,7 +179,8 @@ An update works the same way and keeps your settings. **Uninstall** is in the in
 
 "It works" helps as much as "it does not". What to try is in [TESTING.md](TESTING.md).
 
-1. If something fails, press **Save logs** in the installer **before you restart the head unit**.
+1. If something fails, press **Save logs** in the installer **before you restart the head unit**. SSH has to be open for that. If yours closes with every restart, open it again
+   without another restart.
 2. Look through the logs and take private things out: names, addresses, the VIN, passwords.
 3. Open a report. The form asks for the car, the software and the phone.
 

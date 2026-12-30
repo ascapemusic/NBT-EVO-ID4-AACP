@@ -701,12 +701,23 @@ const double kLookS = 0.2;
 const char kRelink[] = NBT_ID4_RAM "/nbt-carplay-relink";   // nbt-carplay over a stick asks for a new link
 const char kSoundFlag[] = NBT_ID4_RAM "/nbt-carplay-sound";
 const char kTelFile[] = NBT_ID4_RAM "/nbt-carplay-tel-phone";
+// For nbt-aad, which unticks this iPhone in the car's Bluetooth settings meanwhile, so that the links stay away
+// (car/phone_link.hpp): its address, then "tel" while our iAP2 link over Bluetooth is alive (it needs "Audio"), else "both".
+// The closing here goes on: until the ticks are off, and in a car that does not take them off.
+const char kBtPhone[] = NBT_ID4_RAM "/nbt-carplay-bt-phone";
+const char kTicksOff[] = NBT_ID4_RAM "/nbt-aad-phone-off";      // nbt-aad's answer: "tel" or "both" is off now
+bool ticksOff(bool both) {
+    std::string s;
+    return readWholeFile(kTicksOff, s) && (!both || s.compare(0, 4, "both") == 0);
+}
 class PhoneSound {
 public:
     PhoneSound() : next_(0), over_(0), tries_(0), closed_(0), told_(false), timesFrom_(0) {}
-    ~PhoneSound() { file(false); }
+    ~PhoneSound() { file(false); tell(""); }
     bool off() const { return !off_.empty(); }
-    void pass(GcfClient& g, bool wanted, const std::string& phone) {
+    // data: our iAP2 link over Bluetooth is alive
+    void pass(GcfClient& g, bool wanted, const std::string& phone, bool data) {
+        tell(!wanted || phone.empty() ? std::string() : phone + (data ? " tel\n" : " both\n"));
         if (wanted) {
             over_ = 0;
             tries_ = 0;
@@ -717,7 +728,7 @@ public:
             bool tel = false;
             bool all = true;
             for (size_t i = 0; i < on.size(); ++i) { all = close(g, on[i]) && all; tel = tel || on[i][0] == 'H'; }
-            if (!tel && id4BtOk(list)) file(true);
+            if (!tel && (id4BtOk(list) || ticksOff(true))) file(true);   // no list of an iPhone that is off the car's Bluetooth
             // The links come back within one or two seconds, all the time. An iPhone that has the music link for some seconds moves
             // its music there, and Siri goes to the hands-free link much sooner: CarPlay's sound stops (MINI F54, 2026-12; until
             // 1.7.1 a link could be there for 3 seconds before it was seen). So a link that is back is closed at once.
@@ -728,6 +739,7 @@ public:
         times(true);
         if (off_.empty()) { file(false); return; }
         if (over_ == 0) { over_ = up(); next_ = up() + 4; }   // another session may follow at once
+        if (ticksOff(false) && up() < over_ + kTicksS) { next_ = up() + 4; return; }   // nbt-aad gives them back and connects them
         if (up() < next_) return;
         next_ = up() + 8;
         const std::vector<std::string> on = id4PhoneSound(g.call("BSS_GAP_ServiceListGet", "address='" + phone_ + "'", 10));
@@ -750,6 +762,13 @@ public:
     }
 
 private:
+    enum { kTicksS = 40 };
+    void tell(const std::string& text) {
+        if (text == said_) return;
+        said_ = text;
+        if (text.empty()) unlink(kBtPhone);
+        else if (!writePrivate(kBtPhone, text)) said_.clear();
+    }
     // The iPhone's address, there while the car's telephone link to it is off for CarPlay: nbt-aad then shows it as connected in
     // iDrive (car/phone_show.hpp), if the driver wants that.
     void file(bool on) {
@@ -795,21 +814,22 @@ private:
     double next_, over_;
     int tries_, closed_;
     bool told_;
-    std::string times_;
+    std::string times_, said_;
     double timesFrom_;
 };
 
 // The iPhone of the running CarPlay session has left the car's Bluetooth (its owner switched it off, or walks away): the file
 // says so to nbt-aad, which then lets an Android phone that connects take over (since 1.7, as the NBT's 2.3). No iPhone at
 // all may be connected, in two answers in a row at least; an answer that is missing or an error counts for nothing.
-// With CarPlay's own sound our link is the only one left: should the iPhone close that by itself, it looks the same.
+// With CarPlay's own sound our link is the only one left: should the iPhone close that by itself, it looks the same. Once
+// nbt-aad has taken the iPhone off the car's Bluetooth for CarPlay, nothing can be told from this, and the file is not there.
 const char kAwayFlag[] = NBT_ID4_RAM "/nbt-carplay-alone";
 class IphoneAway {
 public:
     IphoneAway() : next_(0), since_(0), told_(false) { unlink(kAwayFlag); }
     ~IphoneAway() { unlink(kAwayFlag); }
     void pass(GcfClient& g, bool session, bool met) {   // met: this program has had an iPhone on Bluetooth
-        if (!session || !met) { since_ = 0; tell(false); return; }
+        if (!session || !met || ticksOff(true)) { since_ = 0; tell(false); return; }
         if (up() < next_) return;
         next_ = up() + 3;
         const std::string devs = g.call("BSS_GAP_DeviceListGet", "", 10);
@@ -880,7 +900,7 @@ int runCarplay(GcfClient& g) {
                 if (id4IsIphone(g.call("BSS_GAP_ServiceListGet", "address='" + on[i] + "'", 10))) phone = on[i];
         }
         looks = own;
-        sound.pass(g, own, phone);
+        sound.pass(g, own, phone, linked);
         away.known(phone);
         away.pass(g, session == 1, !phone.empty());
         if (session == 1) { if (since == 0) since = up(); }
@@ -1008,7 +1028,7 @@ int runSound(GcfClient& g) {
             next = up() + 5;
         }
         looks = own;
-        sound.pass(g, own, phone);
+        sound.pass(g, own, phone, false);   // iAP2 goes over the cable
     }
     if (sound.off()) sound.reopen(g);
     printf("[Id4Cp] ended\n");

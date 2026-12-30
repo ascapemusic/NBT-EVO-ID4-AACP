@@ -36,6 +36,7 @@ SRC_test_media_msgs        :=
 SRC_test_mfl               :=
 SRC_test_carplay_sound     := src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_car_calls         := src/most/client.cpp tests/fake_dsi_client.cpp
+SRC_test_phone_link        := src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_car_cameras       := src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_most_client       := src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_most_msg          :=
@@ -85,6 +86,7 @@ SRC_test_id4_cluster       :=
 SRC_test_screen_nav        :=
 SRC_test_screen_nav_unit   :=
 SRC_test_log_keep          :=
+SRC_test_idrive_places     :=
 SRC_test_cluster_song      :=
 
 # Arguments some tests take (paths relative to app).

@@ -627,7 +627,7 @@ void watchPdc(bmw::PluginApp* app) {
 
 // ---- day / night ----
 // "Day / night: Automatic / Day / Night": the file day.night, "day" or "night"; none = by the car's lights,
-// CDS controls.headlights as on the NBT (0 = day). Its values have not been seen in an iDrive 4 car yet: each is logged, and
+// CDS controls.headlights as on the NBT (0 = lights off, day; 1 = on: seen in an F36, 2026-12). Each value is logged, and
 // until one that can be read has come the phone keeps its own light or dark (0). A change of the lights counts once it has
 // lasted 3 s. ponytail: the ignition may take the lights with it, and the phone then turns light while the driver gets out;
 // the NBT waits for its key signal there, which name iDrive 4 has for it is not known. controls.lights is only logged. Both entries work this out the same way; what is new goes to nbt-aad and into the file.

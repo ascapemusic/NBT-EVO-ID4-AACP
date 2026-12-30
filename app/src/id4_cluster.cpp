@@ -1277,6 +1277,7 @@ void songOpen(bool first) {
     if (first) {
         // 6WA with the HUD's fields: only the text line and the picture; the other fields bring the distance bar up (car 2026-12-16)
         groups6wa(false);
+        if (g_6wa && !g_6waHud) { visible(kDist, false); visible(kUnit, false); }   // the old fields: the name and the bar alone
         if (twoBuffers()) { clearInst(kDraw); clearInst(kOther); g_hudFront = kOther; g_hudBack = kDraw; }
         else { clearInst(kDraw); clearInst(kLanes); }
     }
@@ -1308,6 +1309,7 @@ void songBar(int v) {
     }
     if (!twoBuffers()) return;
     switchVis(g_hudFront, buf);
+    if (g_6wa && !g_6waHud) { visible(buf, true); visible(g_hudFront, false); }   // as after the arrow
     if (g_hud) {                                                            // as after the arrow: 205, then the text again
         std::vector<uint8_t> b; put16(b, kArea); b.push_back(1); send(0x205, b);
         visible(kStreet, true);
@@ -1317,7 +1319,9 @@ void songBar(int v) {
 }
 void songClose() {
     if (twoBuffers()) { clearInst(kDraw); clearInst(kOther); } else { clearInst(kLanes); visible(kLanes, false); }
-    text(kStreet, ""); visible(kStreet, false); visible(kArea, false);
+    text(kStreet, "");
+    if (g_6wa && !g_6waHud) { visible(kArea, false); visible(kDraw, false); visible(kOther, true); return; }   // as hideGuidance() leaves them
+    visible(kStreet, false); visible(kArea, false);
 }
 
 }
@@ -1383,8 +1387,8 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
     long long etaAt = -2000, etaSeen = 0;            // on-board computer: last look, last values
     long long nextRefresh = 0, nextAutoBmw = 0; int asks6wa = 0; unsigned autoBmw = 0;
     long long nextKombi = 0; int asksKombi = 0;
-    // The song while no navigation uses the area: 6WB, HUD and 6WA with the HUD's fields. The old 6WA fields have no line for a
-    // text alone (PR 96), nothing is tried there.
+    // The song while no navigation uses the area: 6WB, HUD and 6WA. On the 6WA's old fields a trial since 1.7.3: PR 96 found no
+    // line there for a text alone, but iDrive itself leaves the street field on and only the frame around it off (F36, 2026-12).
     songbar::Clock songClock;
     songbar::Show song;
     std::string songTitle, songArtist, songKey;
@@ -1648,7 +1652,7 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
                 else { printf("[cluster] on-board computer: cleared\n"); clearEta(); }
             }
         }
-        const bool songFits = !g_6wa || g_6waHud;
+        const bool songFits = !g_6wa || g_6waHud || g_6waSure;   // the trial only where the cluster said that these are its fields
         if (songFits && !demo && !shown && t >= nextTrackRead) {
             nextTrackRead = t + 1000;
             const bool songOn = access(inDir("song-info.on").c_str(), F_OK) == 0 && layoutOk && !clusterType.empty();
@@ -1661,7 +1665,7 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
                 songArtist = np.artist.empty() ? "" : streetField(np.artist);
                 if (np.song + "\x01" + np.artist != songKey) {
                     songKey = np.song + "\x01" + np.artist;
-                    printf("[cluster] a song: shown, %s\n", songLength > 0 ? "with its bar" : "no bar");   // never its name
+                    printf("[cluster] a song: shown, %s%s\n", songLength > 0 ? "with its bar" : "no bar", g_6wa && !g_6waHud ? ", on the old IC's fields (a trial)" : "");   // never its name
                 }
             } else if (songClock.known) songClock.update(songClock.title, false, np.song == songClock.title ? np.position : songClock.phone, 0, t);
             songPlays = playing;

@@ -59,6 +59,8 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   (`rhmiapp_id4/idrive_key_hold.hpp`). Without them iDrive's menu moves behind the phone's picture.
 - `nbt-aad` has to renew it: after 1.5 s without a sign of it, iDrive has the controller back. If iDrive goes down twice within 20 s, the file
   `keyhold-crashed` turns it off for good. The file `no-key-hold` does that by hand.
+- Another iDrive version has these places elsewhere. `nbt-aad-id4 --idrive-places` (`aa.sh idrive-places`, asked for by "Save logs") looks for them in iDrive's program file
+  (`src/idrive_places.hpp`): it compares checksums of the instructions without their addresses. It only reads the file and prints addresses and checksums.
 - MENU once is the phone's start screen, twice within 700 ms iDrive's menu. `nbt-aad` and the hold work that out each for themselves, with the
   same class (`MenuTwice` in `src/keys_back.hpp`).
 - MEDIA, TEL and NAV work the phone while it is on the screen. The TEL button comes as key bit 6, which the decoder calls MAP **(open)**.
@@ -111,6 +113,20 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   `output_mono_MIC_Prepro`, a microphone the car has worked on. `NBT_CALL_MIC` tries it for calls; whether programs like ours may open it, and what it brings, is
   not known **(open)**. If it brings nothing, the usual microphone is taken within the same call. The log line `mic: ... level` tells.
 
+## The iPhone in the car's Bluetooth settings
+
+While CarPlay has its own sound, the car connects its hands-free and music links to the iPhone again and again. `src/id4_bt.cpp` closes them, but the iPhone moves Siri to the
+hands-free link as soon as that is there. So `src/car/phone_link.hpp` takes the ticks off in the car's Bluetooth settings, as iDrive's own menu does it. The numbers and the
+order are the same in iDrive 4's program. **Not seen in a car yet (open).**
+
+- MOST function block 54, instance 00: C13 sets the ticks (01 telephone, 02 audio, 04 data, 10 additional telephone), C12 disconnects, C11 connects (1 telephone, 3 audio).
+- `id4_bt.cpp` says which iPhone in `/dev/shmem/nbt-carplay-bt-phone`, and how far: `tel` while our iAP2 link over Bluetooth is alive, which needs Audio and carries song,
+  calls and directions; `both` when it has ended, and by cable. In every log from a MINI F54 it ended 1 to 12 s after CarPlay had started. How that is in other cars is not known **(open)**.
+- Given back 4 s after CarPlay, and when `nbt-aad` ends. `phone-ticks.off` in the folder `NbtAad4` is there from before the first request until the car has answered the last
+  one, so after a power cut the next start does it. `phone-ticks.user` has the driver's own choice, if he made one in iDrive while `nbt-aad` ran; else both go on. Both files have the
+  phone's Bluetooth address in them and are not part of "Save logs".
+- `NBT_PHONE_TICKS=0` in the file `settings` leaves the ticks alone. The closing of the links goes on either way.
+
 ## MINI screen
 
 Settings, "MINI screen" (file `mini-screen.on`, `NBT_MINI=1` for the programs), read at each phone's Restart. Android Auto: insets of 40 px left and right,
@@ -126,7 +142,7 @@ with iDrive 4's own program and are the same. **Not seen in an iDrive 4 car yet 
 - `src/car/car_calls.hpp`: the list and the call, sent to the cluster as iDrive does it (MOST function block CA, C01 to C03).
 - `src/car/phone_show.hpp`: the car's hands-free link to the iPhone is closed then, and iDrive would say that no phone is there. It is told what it hears
   with a phone connected (blocks 50 and 54). When a phone really connects, or CarPlay is over and none comes, it has the truth again.
-- `allowExact()` in `src/most/client.*` lists the only functions `nbt-aad` may send for this.
+- `allowExact()` in `src/most/client.*` lists the only functions `nbt-aad` may send for this, and for the ticks above.
 - Names and numbers are in RAM only, readable by root, gone with the session, and never in a log.
 
 ## Cameras
@@ -176,8 +192,8 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
 - An adapter is left alone for its first 5 seconds (not one with an RTL8821AU, whose start is not hurt by it). On the original NBT, BMW's media launcher resets an unknown USB device 2 to 3 seconds after it appears.
 - **Adapters with Wi-Fi and Bluetooth in one** (TP-Link Archer T2UB Nano, `0bda:c820` or `2357:013c`): `nbt-wifi` finds the Wi-Fi part, which is not the first interface. On the original NBT, `io-usb` refused
   the whole device, because the Bluetooth sound has endpoints of size 0 ("Endpoint has wMaxPacketSize of zero" in the system log). With that check changed the adapter ran there. Nothing like it is done
-  here. The check is not in QNX 6.5.0's own `io-usb` (2010) but in the original NBT's (6.5.0 SP1, January 2013). iDrive 4's `libusbdi` is of November 2014, so its `io-usb` probably has the check too, but
-  nobody has looked **(open)**. "Save logs" of the installer says it (`usb_program` in `installer/headunit.py`). In 1.7.1 it found no `io-usb`, though it runs: it read over `/net`, where a folder that is a link leads elsewhere. A change needs that `io-usb`, for ARM, at hand.
+  here. The check is not in QNX 6.5.0's own `io-usb` (2010) but in the original NBT's (6.5.0 SP1, January 2013). On iDrive 4 the adapter is tested in a car with
+  `NBTevo_D15252I`, while a log from `NBTevo_E16202A` shows the check in its `io-usb`. Which other versions have it is not known **(open)**. "Save logs" of the installer says it (`usb_program` in `installer/headunit.py`). In 1.7.1 it found no `io-usb`, though it runs: it read over `/net`, where a folder that is a link leads elsewhere. A change needs that `io-usb`, for ARM, at hand.
 - Linux's drivers read numbers at odd addresses. ARM allows that if the system does. `nbt-wifi` tries it at its start, asks the system for it if needed, and says the result in its log
   ("reading numbers at odd addresses").
 - `aa.sh wifilog` shows the log; `nbt-wifi --probe` names the adapter that the USB stack sees.
