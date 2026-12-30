@@ -25,8 +25,8 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 > **[at your own risk](#risk)**.
 
 > [!NOTE]
-> **All versions up to 1.7.2 beta have run in cars**, 1.7.2 in a BMW F36 ([report](../../discussions/18)), an F31 ([report](../../discussions/23)) and an F30 ([report](../../discussions/25)).
-> What is new in 1.7.3 has only been tested on a PC so far, and some of what is new in 1.7 and 1.7.2 has no report from a car yet.
+> **All versions up to 1.7.2 beta are tested in cars**, 1.7.2 in an F30, an F31, an F36, an M235i and a MINI F54: see the [reports from owners](#reports).
+> Only 1.7.3 beta is new and has been tested on a PC so far, not in a car yet.
 > What changed: [CHANGELOG.md](CHANGELOG.md).
 
 <a name="features"></a>
@@ -43,7 +43,7 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 </tr>
 <tr>
 <td valign="top"><img src="docs/images/icons/cluster.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Instrument cluster</b><br>Directions and arrival time. From Waze on CarPlay also the street name and a speed limit sign.<br><sub>New in 1.7, no report from a car yet: iPhone calls, and Waze's limit from Android Auto. The song does not show in every 6WA cluster (<a href="#known-limits">why</a>)</sub></td>
-<td valign="top"><img src="docs/images/icons/camera.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Makes room for the car</b><br>The phone's picture steps aside for the reversing camera, the parking sensors and the side cameras, and comes back.<br><sub>New in 1.7, no report from a car yet: night vision</sub></td>
+<td valign="top"><img src="docs/images/icons/camera.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Makes room for the car</b><br>The phone's picture steps aside for the reversing camera, the parking sensors and the side cameras, and comes back. Works in cars.<br><sub>Night vision is built in too. Nobody with a night vision camera has written to us yet</sub></td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/images/icons/languages.svg" width="30" align="middle" alt="">&nbsp;&nbsp;<b>Settings in the car</b><br>Day or night, picture size, car brand, driver's side and more, all in iDrive's menu. For a MINI's round frame: a narrower picture.<br><sub>New in 1.7, no report from a car yet: the menu in ten languages</sub></td>
@@ -67,6 +67,7 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 
 **Not sure about the software?** The installer reads it first. On another head unit it stops, and with software nobody has tried it asks before it goes on.
 
+<a name="reports"></a>
 ### Reports from owners
 
 | Car | Software | Cluster | What was tried, with 1.6 if nothing else is said |
@@ -82,7 +83,7 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 | BMW M235i, 2016 | `NBTevo_E15501A` | 6WA | With 1.7.2, CarPlay without a cable: works, with the phone close to the head unit. By cable it drops and comes back, and CarPlay's own sound did not play; not solved yet ([report](../../discussions/13), [issue](../../issues/19)) |
 | BMW 316d F31, 2015 | `NBTevo_E16382A` | 6WA | CarPlay by cable: works ([report](../../discussions/11)) |
 | BMW F31, 2016 | `NBTevo_E16382A` | 6WA | Android Auto with and without a cable: works ([report](../../discussions/12)) |
-| MINI Cooper S Clubman F54, 2016 | `NBTevo_E17235A` | MINI | CarPlay without a cable: works with 1.7.1 ([report](../../issues/7)) |
+| MINI Cooper S Clubman F54, 2016 | `NBTevo_E17235A` | MINI | CarPlay without a cable: works with 1.7.1 and 1.7.2. With 1.7.2 Siri's answers were still cut off at times, 1.7.3 should help ([report](../../issues/7)) |
 
 [![Add your car](https://img.shields.io/badge/Add%20your%20car-2ea44f?style=for-the-badge)](../../discussions/new?category=car-reports)
 

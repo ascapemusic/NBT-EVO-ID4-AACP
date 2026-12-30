@@ -147,8 +147,8 @@ with iDrive 4's own program and are the same. **Not seen in an iDrive 4 car yet 
 
 ## Cameras
 
-Reverse is the gear's message. Side view is block E2 function 691, night vision E2 / 663 (`src/car/cameras.hpp`): read out of iDrive's program, **not seen in a car yet
-(open)**, so each change is logged. Open in the menu brings the phone's picture back over a camera until that closes.
+Reverse is the gear's message. Side view is block E2 function 691, night vision E2 / 663 (`src/car/cameras.hpp`): read out of iDrive's program. Side view
+works in an F36 with `NBTevo_E16202A` (log and report, 1.7.2). Night vision was **not seen in a car yet (open)**. Each change is logged. Open in the menu brings the phone's picture back over a camera until that closes.
 
 ## Position and speed
 
