@@ -159,6 +159,7 @@ void PluginApp::onFinalize() { ++g_baseFinal; }
 #define NBT_AAD4_KEYS_FILE "/tmp/test_rhmiapp_id4.keys"
 #define NBT_AAD4_NAV_FILE "/tmp/test_rhmiapp_id4.nav"
 #define NBT_AAD4_NIGHT_FILE "/tmp/test_rhmiapp_id4.night"
+#define NBT_AAD4_GEAR_FILE "/tmp/test_rhmiapp_id4.gear"
 #define NBT_AAD4_OPEN_FILE "/tmp/test_rhmiapp_id4.open"
 #define NBT_AAD4_STEP_FILE "/tmp/test_rhmiapp_id4.step"
 #include "../rhmiapp_id4/idrive_key_hold.hpp"
@@ -283,6 +284,19 @@ int main() {
         bmw::g_cds.stub(bmw::g_cds.object, off);
         memset(pb, 0, sizeof pb);
         assert(recv(u, pb, sizeof pb - 1, 0) == 5 && !strcmp(pb, "pdc 0"));
+    }
+    // the gear, for a car in reverse already when nbt-aad starts: driving.gear goes the same way; a value that says nothing does not
+    {
+        struct G { static void is(const char* t) { bmw::BasicString<unsigned short> v(t); assert(bmw::g_gearCds.stub(bmw::g_gearCds.object, v)); }
+                   static bool told(int fd, const char* want) { char b[32] = {0}; return recv(fd, b, sizeof b - 1, MSG_DONTWAIT) > 0 && !strcmp(b, want) && getText(NBT_AAD4_GEAR_FILE) == want; }
+                   static bool quiet(int fd) { char b[32]; return recv(fd, b, sizeof b, MSG_DONTWAIT) < 0; } };
+        unlink(NBT_AAD4_GEAR_FILE);
+        G::is("{\"gear\":0}"); assert(G::quiet(u) && access(NBT_AAD4_GEAR_FILE, F_OK) != 0);
+        G::is("{\"gear\":2}"); assert(G::told(u, "gear 2  \n"));
+        G::is("{\"gear\":2}"); assert(G::quiet(u));
+        G::is("{\"gear\":0}"); assert(G::quiet(u) && getText(NBT_AAD4_GEAR_FILE) == "gear 2  \n");
+        G::is("{\"gear\":10}"); assert(G::told(u, "gear 10 \n"));
+        G::is("{\"gear\":3}"); assert(G::told(u, "gear 3  \n"));
     }
     assert(bmw::g_focusOf.size() == 3 && bmw::g_focusOf.count(17) && bmw::g_focusOf.count(10) && bmw::g_focusKind == 1 && bmw::g_posted && bmw::g_postMs == 2000);
     // the page opens (iDrive does that itself): status line and checkbox up to date

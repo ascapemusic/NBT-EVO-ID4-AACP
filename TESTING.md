@@ -1,9 +1,17 @@
 # What to try in a car
 
-Versions 1.0 to 1.7.3 have been tested in cars. Z5 to Z8 work in a MINI with CarPlay without a cable (Z6 without a route). Z2 and Z3 work in a BMW F36 by cable, in the head-up display. X1 to X3 work in a MINI with CarPlay without a cable, and X4 with CarPlay. In a BMW F36 with 1.7.2 F works for music, and T with
-Side View. A Wi-Fi adapter (W2 to W5, without details) works in a BMW 428i. The other steps in the first seven tables have no report from a car yet. The tables after them are for another car or software, and to see that what worked before still does. Reports are welcome, good and bad.
+Versions 1.0 to 1.7.4 have been tested in cars. N3 works in a BMW F34 with `NBTevo_E16382A` and Android Auto, and N5 in a BMW F36. Z5 to Z8 work in a MINI with CarPlay without a cable (Z6 without a route). Z2 and Z3 work in a BMW F36 by cable, in the head-up display. X1 to X3 work in a MINI with CarPlay without a cable, and X4 with CarPlay. In a BMW F36 with 1.7.2 F works for music, and T with
+Side View. A Wi-Fi adapter (W2 to W5, without details) works in a BMW 428i. The other steps in the first eight tables have no report from a car yet. The tables after them are for another car or software, and to see that what worked before still does. Reports are welcome, good and bad.
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
+
+**New in 1.7.5**
+
+| | Do this | Should happen |
+|---|---|---|
+| M1 | "Start with the car" on, the phone paired. On a free, level place: start the car, select R at once, foot on the brake, and stay in R for a minute while the phone connects | The reversing camera stays on the screen all the time. The phone's picture comes only after you leave R. If not: Save logs |
+| M2 | The same, but select P or N after half a minute | The phone's picture comes when iDrive closes the camera or the parking view, as before |
+| M3 | Only without a USB Wi-Fi adapter: switch off "Install the files for USB Wi-Fi adapters" in the installer, then Install. Later install again with the switch on | The phone works as before, and Connection offers no Wi-Fi adapter. The second time it asks whether to leave them out again |
 
 **New in 1.7.4**
 
@@ -104,7 +112,7 @@ Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names t
 
 | | Do this | Should happen |
 |---|---|---|
-| 1 | Both entries in the menu > About | Version: 1.7.4 beta |
+| 1 | Both entries in the menu > About | Version: 1.7.5 beta |
 | 2 | Forget the car on the iPhone and pair it again | It pairs at the first try |
 | 3 | Watch the status line in the menu while a phone connects | It names the steps. Once the phone is there, they are gone |
 | 4 | Settings > Day / night: Day, Night, then Automatic with the lights on and off | The look changes. Automatic: night with the lights on |

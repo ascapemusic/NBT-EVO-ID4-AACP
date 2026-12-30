@@ -29,7 +29,7 @@ python make_package.py
 python app.py
 ```
 
-Without a window: `python app.py check`, `install`, `logs`, `restart` or `uninstall`, with `--host` for an address of your own; without it the head unit is looked for. `check` only reads.
+Without a window: `python app.py check`, `install`, `logs`, `restart` or `uninstall`, with `--host` for an address of your own; without it the head unit is looked for. `check` only reads. `install --no-wifi-adapter` leaves out the files for USB Wi-Fi adapters.
 
 ## Make the exe
 

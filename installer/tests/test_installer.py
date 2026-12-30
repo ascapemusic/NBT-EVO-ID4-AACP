@@ -389,6 +389,51 @@ class Install(Base):
         self.car.free(size // 1024 + headunit.SPARE)            # an old nbt-wifi does not stay next to new programs
         self.refused('Nothing was changed', lambda: self.install(newer))
 
+    def test_without_wifi_adapter(self):
+        """The files for USB Wi-Fi adapters left out by choice: old ones go, the next update knows it, and they can come back."""
+        self.install()
+        plugin, asked = self.car.plugin, []
+        plugin('NbtAad4/connection').write_text('wired\n')
+        for name in headunit.OLD_FIRMWARE:
+            (plugin('NbtAad4/wifi') / name).write_bytes(b'x')
+
+        def leave(answer):
+            return lambda before: asked.append(before) or answer
+        for folder in headunit.FOLDERS:       # an entry that uses an adapter needs them
+            before = plugin(folder + '/connection').read_bytes() if plugin(folder + '/connection').exists() else b'wired\n'
+            plugin(folder + '/connection').write_text('stick\n')
+            self.refused('says Wi-Fi adapter.*Nothing was changed', lambda: self.install(leave_wifi=leave(True)))
+            plugin(folder + '/connection').write_bytes(before)
+        self.install(leave_wifi=leave(True))
+        self.assertFalse(plugin('NbtAad4/nbt-wifi').exists() or plugin('NbtAad4/wifi').exists())
+        self.assertTrue(plugin('NbtAad4/nbt-aad-id4').exists() and plugin('NbtAad4/aa.sh').exists())
+        self.assertIn('Left out, as you chose: the files for USB Wi-Fi adapters.', self.report.lines)
+
+        newer = self.new_package('1.1 test', 'newer')
+        needed = sum(len(newer[1][name]) for name in FILES if name not in headunit.WIFI and self.package[1][name] != newer[1][name])
+        self.car.free(needed // 1024 + 1 + headunit.SPARE)      # they need no room either
+        self.install(newer, leave_wifi=leave(True))
+        self.assertFalse(plugin('NbtAad4/nbt-wifi').exists() or plugin('NbtAad4/wifi').exists())
+        self.assertEqual(plugin('NbtAad4/VERSION').read_text().strip(), '1.1 test')
+        self.car.free(474516)
+        self.install(newer, leave_wifi=leave(False))            # wanted again
+        self.assert_installed(newer)
+        self.install(newer, leave_wifi=leave(False))
+        self.assertEqual(asked, [False, False, False, True, True, False])
+
+        (plugin('NbtAad4/wifi') / 'rtw8851b_fw-1.bin').write_bytes(b'x')       # somebody's own file stays
+        self.install(newer, leave_wifi=leave(True))
+        self.assertEqual([path.name for path in plugin('NbtAad4/wifi').iterdir()], ['rtw8851b_fw-1.bin'])
+
+    def test_without_wifi_adapter_cable_pulled(self):
+        """If the cable is pulled while copying, the old adapter files are still there."""
+        self.install()
+        before = {name: self.car.plugin(name).read_bytes() for name in FILES}
+        self.car.pull = lambda command: 'NbtAad4.xml.new' in command
+        with self.assertRaises(Problem):
+            self.install(self.new_package('1.1 test', 'newer'), leave_wifi=lambda before: True)
+        self.assertEqual({name: self.car.plugin(name).read_bytes() for name in FILES}, before)
+
     def test_space_unknown(self):
         for answer in ('', 'df: cannot execute\n', '/dev/x 386 386 0 100% /fs/sda1/opt/nav\n'):
             (self.car.root / 'df').write_text(answer)
@@ -540,6 +585,31 @@ class Others(Base):
         self.assertIn('NBTevo_D15252I', text)
         for private in ('secret', '00:11:22', vin, '1A2B3'):
             self.assertNotIn(private, text)
+
+    def test_logs_settings(self):
+        """What the owner has chosen is in the overview, by name; the passwords in the same folder are not."""
+        self.install()
+        for name, text in (('NbtAad4/connection', 'cable\n'), ('NbtAad4/song-info.on', 'on\n'), ('NbtAad4/day.night', 'night\n'), ('NbtAad4/phone.front', 'off\n'), ('NbtAad4/cluster.noeta', 'on\n'),
+                           ('NbtAad4/settings', 'NBT_CLUSTER=0\nNBT_AP_PSK=secret5\n'), ('NbtAad4/volume-bar.off', ''),
+                           ('NbtCarPlay4/connection', 'bt\n'), ('NbtAad4/ap.key', 'secret6'), ('NbtAad4/ap.bak', 'secret7'),
+                           ('NbtAad4/wifi.psk', 'secret8'), ('NbtAad4/start.guard', '1\n')):
+            self.car.plugin(name).write_text(text)
+        text = self.overview()
+        for line in ('NbtAad4/connection: cable', 'NbtAad4/song-info.on: on', 'NbtAad4/day.night: night', 'NbtAad4/phone.front: off', 'NbtAad4/cluster.noeta: on', 'NbtAad4/volume-bar.off: (empty)',
+                     'NbtCarPlay4/connection: bt', 'NBT_CLUSTER=0'):
+            self.assertIn(line, text)
+        for private in ('secret', 'ap.key:', 'wifi.psk:', 'start.guard:'):
+            self.assertNotIn(private, text)
+
+    def test_logs_without_settings(self):
+        self.assertIn('Nothing chosen', self.overview())
+
+    def test_logs_network_name(self):
+        """The program list shows the name the head unit gives itself on the network, with its hardware address in it."""
+        line = b'4099: /bin/dhcp.client -idwc0 -anbH -hDIAGADR63BMWMAC001122334455\n'
+        self.assertEqual(headunit.without_private(line), b'4099: /bin/dhcp.client -idwc0 -anbH -hDIAGADR63BMWMAC**********55\n')
+        plain = b'machine 1.7.5 at 0x00112233445566, uuid 0000-0000-0000-001122334455\n'
+        self.assertEqual(headunit.without_private(plain), plain)
 
     def overview(self):
         target = self.folder / 'logs.zip'
@@ -932,9 +1002,59 @@ class WindowTest(Base):
             self.assert_installed(self.package)
             self.assertEqual(self.car.calls(), ['reboot'])
             self.assertNotIn(PASSWORD, text)
+
+            window.switch.invoke()                              # without the files for USB Wi-Fi adapters
+            questions.clear()
+            text, status = job('install')
+            self.assertEqual(status, 'Done', text)
+            self.assertIn('Left out, as you chose', text)
+            self.assertNotIn('USB Wi-Fi adapters', questions)
+            self.assertFalse(self.car.plugin('NbtAad4/nbt-wifi').exists())
+            window.switch.invoke()                              # the switch is on again, as in a new window: now it asks
+            self.assertIn('Left out, as you chose', job('install')[0])
+            self.assertIn('USB Wi-Fi adapters', questions)
+            window.boxes.askyesno.side_effect = lambda title, *_, **__: title != 'USB Wi-Fi adapters'
+            self.assertEqual(job('install')[1], 'Done')
+            self.assert_installed(self.package)
             self.assertEqual(job('uninstall')[1], 'Done')
             self.assertFalse(self.car.path(PLUGINS).exists())
             window.root.destroy()
+
+    def test_switch(self):
+        """It slides to the right for on and back for off, turns round on the way, and does nothing while a job runs."""
+        window = self.window()
+        switch = window.switch
+
+        def rest():
+            ends = time.monotonic() + 5
+            while switch.waits and time.monotonic() < ends:
+                window.root.update()
+                time.sleep(0.002)
+            return switch.place, window.adapters.get(), switch.word['text'], 'bold' in str(switch.text['font']), switch.text['fg'] == window.INK
+
+        off, on = (0, False, 'Off', False, False), (switch.STEPS, True, 'On', True, True)      # on: bold; off: grey
+        self.assertEqual(rest(), on)                            # a new window installs all
+        switch.invoke()
+        self.assertEqual(rest(), off)
+        switch.invoke()
+        self.assertEqual(switch.place, 1)                       # on its way, not there at once
+        self.assertEqual(rest(), on)
+        switch.invoke()
+        switch.invoke()
+        self.assertEqual(rest(), on)
+        for way in ('<Button-1>', '<space>'):
+            self.assertTrue(switch.frame.bind(way))
+        switch.configure(state='disabled')
+        switch.invoke()
+        self.assertEqual(rest(), on[:-1] + (False,))
+        switch.configure(state='normal')
+        switch.invoke()
+        self.assertEqual(rest(), off)
+        colour = lambda place, x: switch.pictures[place].get(x, switch.pictures[place].height() // 2)
+        width, knob = switch.pictures[0].width(), switch.pictures[0].height() // 2
+        self.assertEqual((colour(0, knob), colour(switch.STEPS, width - knob - 1)), ((255, 255, 255),) * 2)
+        self.assertEqual('#%02x%02x%02x' % colour(switch.STEPS, knob), window.BLUE)
+        window.root.destroy()
 
     def test_contact(self):
         """Each button opens its chat, and one whose app is missing says so."""

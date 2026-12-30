@@ -5,6 +5,7 @@
 #include "most_fixture.hpp"
 #include "most/ids.hpp"
 #include "most/msg.hpp"
+#include "video/dce_rules.hpp"
 
 #include <assert.h>
 #include <stdio.h>
@@ -22,6 +23,18 @@ static void testCodes() {
     for (int raw = 4; raw <= 14; ++raw) assert(gearFromRaw(raw) == kGearDriveFirst);
     assert(gearFromRaw(0) == -1 && gearFromRaw(-1) == -1);
     for (int raw = 15; raw <= 255; ++raw) assert(gearFromRaw(raw) == -1);
+
+    // what the menu entry hands over, and the gear to go by
+    assert(gearFromText("gear 2  \n") == kGearReverse && gearFromText("gear 3") == kGearPark && gearFromText("gear 10 \n") == kGearDriveFirst);
+    assert(gearFromText("gear 0") == -1 && gearFromText("gear") == -1 && gearFromText("") == -1 && gearFromText(NULL) == -1 && gearFromText("pdc 2") == -1);
+    assert(gearKnown(-1, kGearReverse) == kGearReverse);              // already in reverse when nbt-aad starts
+    assert(gearKnown(kGearPark, kGearReverse) == kGearPark && gearKnown(kGearReverse, kGearPark) == kGearReverse);   // the car's own word first
+    assert(gearKnown(-1, -1) == -1);
+    // the picture and the camera: started in reverse; the MOST connection lost in reverse and back; out of reverse again
+    assert(!nbt::dceGearAllows(true, gearKnown(-1, gearFromText("gear 2")), kGearReverse, true));
+    assert(!nbt::dceGearAllows(true, gearKnown(-1, kGearReverse), kGearReverse, false));
+    assert(nbt::dceGearAllows(true, gearKnown(kGearDriveFirst, kGearReverse), kGearReverse, true));
+    assert(nbt::dceGearAllows(true, gearKnown(-1, kGearPark), kGearReverse, true));
 }
 
 static void send(uint16_t fkt, uint8_t op, const uint8_t* p, uint8_t len, uint8_t fblock = kGearFBlock, uint8_t inst = kGearInst) {

@@ -39,7 +39,8 @@ ENTRY = ('lib%s.so', '%s.xml', '%s_ALL_Texts.zip', '%s_ALL_Images.zip', '%s.mani
 # in the order in which they are switched over: iDrive looks for .manifest, so those two come last
 OLD_FIRMWARE = ('mt7610u.bin', 'mt7662.bin', 'mt7662_rom_patch.bin', 'rtl8188eufw.bin', 'rtl8821aufw.bin', 'rtw8812a_fw.bin',
                 'rtw8814a_fw.bin', 'rtw8821c_fw.bin', 'rtw8822b_fw.bin', 'rtw8822c_fw.bin')    # up to 1.7 beta; now all in one file
-WIFI = ['NbtAad4/nbt-wifi', 'NbtAad4/wifi/wifi-firmware.pack']      # for USB Wi-Fi adapters: left out when there is no room
+WIFI = ['NbtAad4/nbt-wifi', 'NbtAad4/wifi/wifi-firmware.pack']      # for USB Wi-Fi adapters: left out when there is no room, or by choice
+NO_WIFI = PLUGINS + '/NbtAad4/no-wifi-files'                        # there: left out by choice. The next update asks about it
 FILES = ['NbtAad4/nbt-aad-id4', 'NbtAad4/nbt-carplay'] + WIFI + ['NbtAad4/aa.sh']
 FILES += ['%s/%s' % (folder, name % folder) for name in ENTRY for folder in FOLDERS]
 
@@ -299,10 +300,25 @@ def move_trips(unit, report, script, missing, agree):
     return True
 
 
-def install(unit, report, package, accept_software=lambda version: False, accept_move=lambda size: False):
+def uses_adapter(unit):
+    """does the Connection row of one of the entries say Wi-Fi adapter?"""
+    return any(words(unit.read('%s/%s/connection' % (PLUGINS, folder))).startswith('stick') for folder in FOLDERS)
+
+
+def remove_wifi(unit):
+    """what an earlier installation put there for USB Wi-Fi adapters. Other files in the folder wifi stay"""
+    folder = PLUGINS + '/NbtAad4/wifi'
+    unit.remove(*(PLUGINS + '/' + name for name in WIFI), *('%s/%s' % (folder, name) for name in OLD_FIRMWARE))
+    status, left, _ = unit.run('ls -A ' + shlex.quote(OMAP + folder), check=False)
+    if status == 0 and not left.strip():    # it said so, not only that it said nothing
+        unit.on_omap('rm -rf ' + shlex.quote(folder), check=False)
+
+
+def install(unit, report, package, accept_software=lambda version: False, accept_move=lambda size: False, leave_wifi=lambda before: False):
     """package: from load_package. accept_software(version): go on although nobody has tried this software?
     accept_move(MB): move the navigation's recorded trips if the disk is full? After that it returns False: nothing is installed yet, the
     head unit has to restart first.
+    leave_wifi(before): leave out the files for USB Wi-Fi adapters, and remove those that are there? before: they were left out last time.
     Three steps: all new files are copied next to the old ones and read back; only then are they switched over, by renaming; then
     everything is read once more. If the cable is pulled while copying, what was installed before is untouched."""
     version, files = package
@@ -315,8 +331,12 @@ def install(unit, report, package, accept_software=lambda version: False, accept
     for folder in FOLDERS:
         if unit.has(PLUGINS + '/' + folder) and not unit.has('%s/%s/%s' % (PLUGINS, folder, MARKER)):
             raise Problem('The folder %s is there already, but it is not from this project. Nothing was changed.' % folder)
-    new = [name for name in FILES if unit.read(PLUGINS + '/' + name) != files[name]]
-    names = FILES
+    leave = leave_wifi(unit.has(NO_WIFI))
+    if leave and uses_adapter(unit):
+        raise Problem('Stopped: the Connection row in the car says Wi-Fi adapter (USB), and that needs the files you want to leave out. Choose '
+                      'another connection in the car first, or install with these files. Nothing was changed.')
+    names = [name for name in FILES if not (leave and name in WIFI)]
+    new = [name for name in names if unit.read(PLUGINS + '/' + name) != files[name]]
     if new:
         size = lambda some: sum(len(files[name]) for name in some)
         extra = [] if unit.has(PLUGINS + '/' + WIFI[0]) else [name for name in new if name in WIFI]     # an old one must not stay
@@ -373,6 +393,12 @@ def install(unit, report, package, accept_software=lambda version: False, accept
             wrong.append(name)
     if wrong:
         raise Problem('Not the same as the original: %s.\nDo not restart the head unit. Press Install again.' % ', '.join(wrong))
+    if leave:
+        remove_wifi(unit)
+        unit.write(NO_WIFI, b'left out in the installer\n')
+        report.log('Left out, as you chose: the files for USB Wi-Fi adapters.')
+    else:
+        unit.remove(NO_WIFI)
     if WIFI[0] in names:                    # only now: until here the old nbt-wifi may still have needed them
         unit.remove(*('%s/NbtAad4/wifi/%s' % (PLUGINS, name) for name in OLD_FIRMWARE))
     # an entry that once failed to start has switched itself off with these files. Now it gets a new try
@@ -428,6 +454,7 @@ def uninstall(unit, report):
 PRIVATE = [
     (re.compile(rb'(?i)((?:pass(?:word|phrase)?|psk|wpa_passphrase)["\']?\s*[=:]\s*)("[^"]*"|\'[^\']*\'|[^\s,;]+)'), rb'\1***'),
     (re.compile(rb'\b(?:[0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\b'), rb'xx:xx:xx:xx:xx:\1'),     # network and Bluetooth addresses
+    (re.compile(rb'(?i)(MAC)[0-9a-f]{10}([0-9a-f]{2})(?![0-9a-f])'), rb'\1**********\2'),    # the same in the name the head unit gives itself on the network
     (re.compile(rb'(BMW|MINI|Rolls-Royce)( ?)(?=[A-Z]*[0-9])[A-Z0-9]{5}(?![A-Za-z0-9])'), rb'\1\2*****'),      # the end of the VIN in the car's and the hotspot's name
     (re.compile(rb'\b(?:WB|WM|SC|NM|4U|5U|5Y|3M)[A-HJ-NPR-Z0-9]{15}\b'), rb'***VIN***'),
 ]
@@ -437,6 +464,23 @@ def without_private(data):
     for pattern, instead in PRIVATE:
         data = pattern.sub(instead, data)
     return data
+
+
+# The choices of the menu and of the installer: each is a small file, and most are only there when it is not as at first. By name, so that no
+# password can come along: ap.key, ap.bak and wifi.psk are in the same folder. `settings` is a file an owner can write himself.
+CHOICE = re.compile(r'connection|autostart|settings|no-wifi-files|logs\.off|day\.night|car\.brand|picture\.size|driver\.right|voice-button\.car|phone\.front|cluster\.(type|auto|noeta)|'
+                    r'[a-z]+(-[a-z]+)+\.(on|off)|hold\.off')
+
+
+def choices(unit):
+    """Lines for the overview: what the owner has chosen, one line for each file."""
+    lines = []
+    for folder in FOLDERS:
+        for name in words(unit.run('ls ' + shlex.quote(OMAP + PLUGINS + '/' + folder), check=False)[1]).split():
+            if CHOICE.fullmatch(name):
+                text = words(unit.read('%s/%s/%s' % (PLUGINS, folder, name)))[:2000].split()
+                lines.append('%s/%s: %s' % (folder, name, ' '.join(text) or '(empty)'))
+    return lines or ['Nothing chosen, all as at first']
 
 
 USB_FOLDERS = ('/proc/boot', '/boot/bin', '/bin', '/sbin', '/usr/bin', '/usr/sbin', '/fs/sda0/bin', '/fs/sda0/sbin', '/fs/sda0/boot/bin')
@@ -520,8 +564,8 @@ def save_logs(unit, report, target):
             if data is not None:
                 archive.writestr('kept/' + name, without_private(data))
                 saved += 1
-        for title, command in (('Settings', 'cat %s%s/NbtAad4/settings' % (OMAP, PLUGINS)),
-                               ('Files', 'ls -l %s' % ' '.join(OMAP + PLUGINS + '/' + folder for folder in FOLDERS)),
+        lines += ['', '--- Settings'] + choices(unit)
+        for title, command in (('Files', 'ls -l %s' % ' '.join(OMAP + PLUGINS + '/' + folder for folder in FOLDERS)),
                                ('System', 'uname -a'), ('Programs', 'on -f %s pidin ar' % OMAP)):
             lines += ['', '--- ' + title, words(unit.run(command, check=False)[1]).rstrip()]
         lines += ['', '--- USB program'] + usb_program(unit)

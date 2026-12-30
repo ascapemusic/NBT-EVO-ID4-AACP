@@ -2,7 +2,8 @@
 
 | Version | State |
 |---|---|
-| 1.7.4 beta | Tested on a PC, not in a car yet |
+| 1.7.5 beta | Tested on a PC, not in a car yet |
+| 1.7.4 beta | Tested in a car |
 | 1.7.3 beta | Tested in a car |
 | 1.7.2 beta | Tested in a car |
 | 1.7.1 beta | Tested in a car |
@@ -10,16 +11,27 @@
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
 
+## 1.7.5 beta
+
+- The reversing camera: with the car in reverse already when our program starts, the phone's picture could cover the camera until the next gear change, unless the parking sensors were on. The car
+  tells a gear only when the selector moves. Now the menu entry hands over the gear that iDrive knows from its start on, and the picture stays away in reverse, also after a lost connection to the
+  car's bus. Found by TJ of Mini Tuna in the code ([issue 37](../../issues/37)). If iDrive does not say the gear either, it is as before. Tested on a PC, not in a car yet
+- The installer can leave out the files for USB Wi-Fi adapters: a switch in its window, or `--no-wifi-adapter` on the command line. That saves about 5 MB on the head unit, and files from an earlier
+  installation are removed. The next update asks whether to leave them out again. If the Connection row in the car says *Wi-Fi adapter (USB)*, the installer stops and changes nothing. Tested on
+  a PC, not in a car yet
+- "Save logs" takes one more private thing out: the head unit's hardware address in the name it gives itself on the network. And the part "Settings" in `overview.txt` now lists what is
+  chosen in the menu; until now it was always empty. Passwords stay out. Tried on a PC and with logs from cars
+
 ## 1.7.4 beta
 
 - The controller, MENU, MEDIA, TEL and NAV work the phone in cars with `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` too, and iDrive's menu no longer moves behind the phone's picture. All three have the same
-  HMI version, `3D1511-501-1533C Build 45`. The places come from two owners' "Save logs" and were checked in the program itself. Tested on a PC, not in a car yet
+  HMI version, `3D1511-501-1533C Build 45`. The places come from two owners' "Save logs" and were checked in the program itself. An owner of an F34 with `NBTevo_E16382A` says that the four buttons work the phone
 - Android Auto without a cable: when the phone's first try to join the car's Wi-Fi fails, the next one should come sooner. In the log of an `NBTevo_E16382A` the car then refused the phone for
   31 seconds. Now the old Bluetooth link is closed on our side too, the service is announced anew after the first refusal, and nothing waits 20 seconds for a phone that has said it did not get in.
   Why the first try fails is not known, and that part can still take about half a minute. The log now has the car's whole answer. Tested on a PC, not in a car yet
 - The installer knows the software `NBTevo_D15182I` and `NBTevo_E15501A`
 - If the head unit's data disk is full, the installer offers to move the navigation's recorded trips (`trails.sqlite`, `trips.sqlite`) to the head unit's hard disk. It copies them, compares the
-  copies, removes the originals and restarts the head unit; then you press Install again. Without your yes nothing is touched. Tested on a PC, not in a car yet
+  copies, removes the originals and restarts the head unit; then you press Install again. Without your yes nothing is touched. It worked in an F36
 - Correction: iDrive 4 does not refuse USB adapters with Wi-Fi and Bluetooth in one, such as the TP-Link Archer T2UB Nano. "Save logs" said so in 1.7.1 to 1.7.3 wherever the head unit's USB program has
   a certain message in it. That program only writes the message and goes on
 

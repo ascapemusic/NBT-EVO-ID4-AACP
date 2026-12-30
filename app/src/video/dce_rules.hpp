@@ -82,9 +82,9 @@ inline bool dceOrderLost(const char* dump, int surface) {
     return true;
 }
 
-// Android Auto covers the reversing camera on iDrive 4, so it steps aside while the car reports reverse. A gear not
-// reported yet (the car sends it only when the selector moves, seen 2026-12-15) does not hold it back: going into
-// reverse is itself a report. `live`: the source of the gear is still connected; without it reverse would go unseen.
+// Android Auto covers the reversing camera on iDrive 4, so it steps aside in reverse. `gear` is gearKnown() (car/gear.hpp):
+// the car sends it only when the selector moves (seen 2026-12-15), until then it is iDrive's word. If neither has said
+// anything, the picture is not held back: it might never come, and going into reverse is itself a report. `live`: the source of the gear is still connected; without it reverse would go unseen.
 // gearAction false (NBT_GEAR_ACTION=0) is for tests in a parked car.
 inline bool dceGearAllows(bool gearAction, int gear, int reverse, bool live) {
     return !gearAction || (live && gear != reverse);

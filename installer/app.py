@@ -5,10 +5,12 @@
 
     python app.py                              the window
     python app.py check|install|logs|restart|uninstall [--host ADDRESS]      on the command line; it asks for the password
+    python app.py install --no-wifi-adapter                                  without the files for USB Wi-Fi adapters
 
 It installs the package that make_package.py made."""
 import argparse
 import getpass
+import math
 import os
 import queue
 import sys
@@ -38,8 +40,9 @@ UNTRIED = ('This head unit has the software %s. Nobody has tried this project on
 ROOM = ("The head unit's data disk is full. The trips that the navigation has recorded take %d MB of it (trails.sqlite and trips.sqlite).\n\n"
         "The installer can move them to the head unit's hard disk. It copies them, compares the copies and only then removes the originals. "
         'The map stays as it is. The navigation starts again with empty files, so it no longer knows the trips it recorded.\n\n'
-        'This was done by hand in one car so far. Afterwards the head unit restarts. When it is back, open SSH again if it is closed, and '
+        'This has worked in two cars so far. Afterwards the head unit restarts. When it is back, open SSH again if it is closed, and '
         'press Install once more.\n\nMove the files?')
+AGAIN = ('Last time you left out the files for USB Wi-Fi adapters.\n\nLeave them out again? With No they are installed, about 5 MB.')
 WELCOME = '''Before you start:
   -  Park the car, gear in P, ignition on, with a battery charger if you have one.
   -  Connect the laptop to the car with an ENET cable.
@@ -81,11 +84,11 @@ def can_open(link):
         return False
 
 
-def do(job, unit, report, target=None, package=None, accept=None, move=None):
+def do(job, unit, report, target=None, package=None, accept=None, move=None, leave=lambda before: False):
     if job == 'check':
         headunit.check(unit, report)
     elif job == 'install':
-        if not headunit.install(unit, report, package, accept, move):
+        if not headunit.install(unit, report, package, accept, move, leave):
             try:
                 headunit.restart(unit, report)
             except Problem as problem:
@@ -110,6 +113,83 @@ def log_name():
 
 
 # ----------------------------------------------------------------------------------------------------------------------------------
+class Switch:
+    """An on / off switch with a text: its knob slides to the right for on, to the left for off. The text is bold for on and grey for off.
+    Mouse, or Tab and the space bar"""
+    STEPS, MS = 10, 14
+
+    def __init__(self, window, parent, text, variable):
+        tk, px = window.tk, window.px
+        self.window, self.variable, self.on, self.waits = window, variable, True, None
+        self.place = self.STEPS * variable.get()        # 0: off, STEPS: on, between: on its way
+        self.pictures = [self.picture(step / self.STEPS, window.BLUE) for step in range(self.STEPS + 1)]
+        self.pale = [self.picture(step, window.BLUE, 0.4) for step in (0, 1)]       # while a job runs
+        self.frame = tk.Frame(parent, bg=window.PAGE, highlightthickness=px(1), highlightbackground=window.PAGE, highlightcolor=window.BLUE,
+                              takefocus=1, padx=px(3), pady=px(3), cursor='hand2')
+        self.knob = tk.Label(self.frame, bg=window.PAGE, bd=0)
+        self.word = tk.Label(self.frame, bg=window.PAGE, font=window.font(13, 'bold'), width=3, anchor='w')
+        self.text = tk.Label(self.frame, bg=window.PAGE, text=text, anchor='w')
+        self.knob.pack(side='left')
+        self.word.pack(side='left', padx=(px(8), px(4)))
+        self.text.pack(side='left')
+        for part in (self.frame, self.knob, self.word, self.text):
+            part.bind('<Button-1>', lambda _: self.invoke())
+        self.frame.bind('<space>', lambda _: self.invoke())
+        self.paint()
+
+    def picture(self, way, blue, strength=1.0):
+        """The switch with its knob at way (0 left, 1 right), with soft edges, which a canvas does not draw."""
+        px, page = self.window.px, self.window.PAGE
+        width, height = px(42), px(24)
+        rgb = lambda colour: [int(colour[place:place + 2], 16) for place in (1, 3, 5)]
+        mix = lambda one, two, part: [a + (b - a) * part for a, b in zip(one, two)]
+        middle, knob = height / 2, height / 2 - px(3)
+        back, white = rgb(page), rgb('#ffffff')
+        track = mix(back, mix(rgb('#aab2bf'), rgb(blue), way), strength)
+        centre = middle + way * (width - height)
+        inside = lambda distance: min(1.0, max(0.0, distance + 0.5))        # how much of a pixel is within the edge
+        rows = []
+        for y in range(height):
+            row = []
+            for x in range(width):
+                across, down = x + 0.5, y + 0.5 - middle
+                near = min(max(across, middle), width - middle)
+                colour = mix(back, track, inside(middle - math.hypot(across - near, down)))
+                colour = mix(colour, white, inside(knob - math.hypot(across - centre, down)))
+                row.append('#%02x%02x%02x' % tuple(round(part) for part in colour))
+            rows.append('{%s}' % ' '.join(row))
+        image = self.window.tk.PhotoImage(master=self.window.root, width=width, height=height)
+        image.put(' '.join(rows))
+        return image
+
+    def pack(self, **options):
+        self.frame.pack(**options)
+
+    def invoke(self):
+        if self.on:
+            self.variable.set(not self.variable.get())
+            self.slide()
+
+    def slide(self):
+        if self.waits:
+            self.frame.after_cancel(self.waits)
+        goal = self.STEPS * self.variable.get()
+        self.place += (goal > self.place) - (goal < self.place)
+        self.waits = self.frame.after(self.MS, self.slide) if self.place != goal else None
+        self.paint()
+
+    def configure(self, state):
+        self.on = state == 'normal'
+        self.frame.configure(cursor='hand2' if self.on else 'arrow', takefocus=int(self.on))
+        self.paint()
+
+    def paint(self):
+        window, chosen = self.window, self.variable.get()
+        self.knob.configure(image=self.pictures[self.place] if self.on else self.pale[chosen])
+        self.word.configure(text='On' if chosen else 'Off', fg='#a4abb7' if not self.on else window.BLUE if chosen else window.SOFT)
+        self.text.configure(fg=window.INK if self.on and chosen else '#a4abb7', font=window.font(13, 'bold' if chosen else 'normal'))
+
+
 class Window(headunit.Report):
     HEAD, PAGE, CARD, INK, SOFT = '#14171c', '#f3f5f8', '#ffffff', '#1b1f26', '#667080'
     BLUE, LINE, RED = '#1668dc', '#d8dde5', '#c0362c'
@@ -205,6 +285,10 @@ class Window(headunit.Report):
             button.pack(side='right', padx=(px(8), 0))
             self.buttons.append(button)
 
+        self.adapters = tk.BooleanVar(root, True)
+        self.switch = Switch(self, page, 'Install the files for USB Wi-Fi adapters (about 5 MB)', self.adapters)
+        self.switch.pack(anchor='w', pady=(0, px(12)))
+
         self.status = tk.Label(page, text='Ready', bg=self.PAGE, fg=self.INK, font=self.font(13), anchor='w')
         self.status.pack(fill='x')
         self.bar = tk.Canvas(page, height=px(6), bg=self.LINE, highlightthickness=0)
@@ -257,10 +341,10 @@ class Window(headunit.Report):
     def progress(self, fraction, text):
         self.inbox.put(lambda: self.show(fraction, text))
 
-    def ask(self, title, text):
+    def ask(self, title, text, icon='warning', default='no'):
         """a yes / no question from the worker, which waits for the answer"""
         answer = queue.Queue()
-        self.inbox.put(lambda: answer.put(self.boxes.askyesno(title, text, icon='warning', default='no', parent=self.root)))
+        self.inbox.put(lambda: answer.put(self.boxes.askyesno(title, text, icon=icon, default=default, parent=self.root)))
         return answer.get()
 
     # what only the window's own thread calls
@@ -363,21 +447,22 @@ class Window(headunit.Report):
         self.halt.set()
         if not self.known:
             self.hint.configure(text='')
-        for button in self.buttons:
+        for button in (*self.buttons, self.switch):
             button.configure(state='disabled')
         self.buttons[0].configure(bg=self.LINE)
         self.text.configure(state='normal')
         self.text.delete('1.0', 'end')
         self.text.configure(state='disabled')
         self.show(None, 'Connecting')
-        threading.Thread(target=self.work, args=(job, host, password, target), daemon=True).start()
+        threading.Thread(target=self.work, args=(job, host, password, target, not self.adapters.get()), daemon=True).start()
 
-    def work(self, job, host, password, target):
+    def work(self, job, host, password, target, leave):
         try:
             package = headunit.load_package(PACKAGE) if job == 'install' else None
             with headunit.HeadUnit(host, password) as unit:
                 do(job, unit, self, target, package, lambda version: self.ask('New software version', UNTRIED % version),
-                   lambda size: self.ask('The disk is full', ROOM % size))
+                   lambda size: self.ask('The disk is full', ROOM % size),
+                   lambda before: leave or before and self.ask('USB Wi-Fi adapters', AGAIN, 'question', 'yes'))
             self.inbox.put(lambda: self.finish(True, 'Done'))
         except Problem as problem:
             text = str(problem)
@@ -390,7 +475,7 @@ class Window(headunit.Report):
         self.busy = False
         self.show(1 if good else 0, 'Done' if good else 'Stopped')
         self.write(text, 'good' if good else 'bad')
-        for button in self.buttons[0 if self.version else 1:]:
+        for button in (*self.buttons[0 if self.version else 1:], self.switch):
             button.configure(state='normal')
         self.buttons[0].configure(bg=self.BLUE if self.version else self.LINE)
         if not good and not self.known:
@@ -439,7 +524,8 @@ def command_line(options):
     password = getpass.getpass('Root password of %s: ' % host)
     with headunit.HeadUnit(host, password, options.port) as unit:
         do(options.job, unit, headunit.Report(), log_name(), package, lambda version: yes(UNTRIED % version),
-           lambda size: input(ROOM % size + ' [y/N] ').strip().lower() in ('y', 'yes'))      # --yes does not answer this one
+           lambda size: input(ROOM % size + ' [y/N] ').strip().lower() in ('y', 'yes'),       # --yes does not answer this one
+           lambda before: options.no_wifi_adapter or before and yes(AGAIN))
 
 
 def main():
@@ -448,6 +534,7 @@ def main():
     parser.add_argument('--host', help='nothing: look for it on the cable, else %s' % HOST)
     parser.add_argument('--port', type=int, default=22)
     parser.add_argument('--yes', action='store_true', help='the car is parked, and an untried software version is fine')
+    parser.add_argument('--no-wifi-adapter', action='store_true', help='install: leave out the files for USB Wi-Fi adapters')
     options = parser.parse_args()
     if not options.job:
         KEPT.append(Window())

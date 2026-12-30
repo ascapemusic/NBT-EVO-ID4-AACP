@@ -54,7 +54,7 @@ int main() {
 
     assert(dceGearAllows(true, 3, 2, true) && dceGearAllows(true, 4, 2, true));
     assert(!dceGearAllows(true, 2, 2, true));       // reverse
-    assert(dceGearAllows(true, -1, 2, true));       // not reported yet: shown (reverse is a report of its own)
+    assert(dceGearAllows(true, -1, 2, true));       // nobody has said it: shown (reverse is a report of its own)
     assert(!dceGearAllows(true, 4, 2, false));      // the source went away: reverse would not be noticed
     assert(dceGearAllows(false, -1, 2, false) && dceGearAllows(false, 2, 2, true));
     {

@@ -56,7 +56,7 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   7 of `CHmiProcUnit`, `0xac9530` in this HMI) and leaves out turn, push, tilts and BACK while a phone's picture is on the screen. MENU, MEDIA, TEL and NAV
   only if they are the phone's (menu row). OPTION always goes through.
 - It is put in only if the code at all known places is byte for byte the known one. **Every HMI version needs its own addresses**
-  (`kLayouts` in `rhmiapp_id4/idrive_key_hold.hpp`). Known: `3D1507-490-1508J` (`NBTevo_D15252I`) and, not tried in a car yet, `3D1511-501-1533C`, which is the same
+  (`kLayouts` in `rhmiapp_id4/idrive_key_hold.hpp`). Known: `3D1507-490-1508J` (`NBTevo_D15252I`) and `3D1511-501-1533C`, which is the same
   file in `NBTevo_E16382A` and `NBTevo_E17235A`; "Save logs" of an `NBTevo_E16202A` shows the same version and the same places. Without them iDrive's menu moves behind the phone's picture.
 - `nbt-aad` has to renew it: after 1.5 s without a sign of it, iDrive has the controller back. If iDrive goes down twice within 20 s, the file
   `keyhold-crashed` turns it off for good. The file `no-key-hold` does that by hand.
@@ -152,7 +152,8 @@ with iDrive 4's own program and are the same. **Not seen in an iDrive 4 car yet 
 
 ## Cameras
 
-Reverse is the gear's message. Side view is block E2 function 691, night vision E2 / 663 (`src/car/cameras.hpp`): read out of iDrive's program. Side view
+Reverse is the gear's message. The car sends it only when the selector moves, so until then iDrive's own `driving.gear` counts: the menu entry writes it to
+`/dev/shmem/nbt-aad-gear` and sends it (`gearKnown` in `src/car/gear.hpp`). iDrive said it in the second it started, in the logs of three cars, always in P. Side view is block E2 function 691, night vision E2 / 663 (`src/car/cameras.hpp`): read out of iDrive's program. Side view
 works in an F36 with `NBTevo_E16202A` (log and report, 1.7.2). Night vision was **not seen in a car yet (open)**: cars with iDrive 4 only have it if it was retrofitted. Each change is logged. Open in the menu brings the phone's picture back over a camera until that closes.
 
 ## Position and speed

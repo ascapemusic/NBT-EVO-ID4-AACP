@@ -30,6 +30,16 @@ inline const char* gearName(int gear) {
     return gear == kGearNeutral ? "NEUTRAL" : gear == kGearReverse ? "REVERSE" : gear == kGearPark ? "PARK" : "DRIVE";
 }
 
+// The car reports a gear only when the selector moves. With the car in reverse before nbt-aad starts, or while its MOST
+// connection was away, there is no report at all. iDrive knows the gear from its own start on: the menu entry hands it over
+// as "gear <n>", with the same numbers (seen in the logs of three cars, 2026-12). -1: such a text says nothing.
+inline int gearFromText(const char* text) {
+    int raw = -1;
+    return text && sscanf(text, "gear %d", &raw) == 1 ? gearFromRaw(raw) : -1;
+}
+// The gear to go by: the car's own report, and iDrive's word until there is one.
+inline int gearKnown(int car, int idrive) { return car >= 0 ? car : idrive; }
+
 typedef void (*CarGearCb)(int gear, void* user);
 
 // A consumer of the MOST client. It hands on every report that says something, also the same gear again: after a lost

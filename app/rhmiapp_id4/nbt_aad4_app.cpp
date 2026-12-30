@@ -166,6 +166,9 @@ extern char** environ;
 #ifndef NBT_AAD4_PDC_FILE
 #define NBT_AAD4_PDC_FILE "/dev/shmem/nbt-aad-pdc"       // "pdc <n>": nbt-aad reads it when it starts
 #endif
+#ifndef NBT_AAD4_GEAR_FILE
+#define NBT_AAD4_GEAR_FILE "/dev/shmem/nbt-aad-gear"     // "gear <n>": the same
+#endif
 #ifndef NBT_AAD4_NIGHT_FILE
 #define NBT_AAD4_NIGHT_FILE "/dev/shmem/nbt-aad-daynight"   // "daynight <n>": 2 night, 1 day, 0 the phone's own; nbt-aad and nbt-carplay read it
 #endif
@@ -1106,8 +1109,17 @@ long g_rebootArmedS = 0;      // wall clock of the first press
 bool onGearChanged(void*, const bmw::BasicString<unsigned short>& value) {
     char text[160];
     const int gear = pdcValue(value, text, sizeof text);   // {"gear":<n>}: the first number
-    if (gear != g_gear) alog("CDS driving.gear = '%s' -> %d", text, gear);
+    if (gear == g_gear) return true;
+    alog("CDS driving.gear = '%s' -> %d", text, gear);
     g_gear = gear;
+    if (gear <= 0) return true;               // says nothing: the one before stays
+    // The car tells nbt-aad a gear only when the selector moves; iDrive says it at once. For a car in reverse already
+    // when nbt-aad starts: the camera. The same length each time, as both entries write it: written over, never empty
+    char msg[32];
+    const int n = snprintf(msg, sizeof msg, "gear %-3d\n", gear);
+    const int fd = open(NBT_AAD4_GEAR_FILE, O_WRONLY | O_CREAT, 0644);
+    if (fd >= 0) { (void)!write(fd, msg, (size_t)n); close(fd); }
+    sendToDaemon(msg);
     return true;
 }
 
@@ -1202,7 +1214,7 @@ bool appOnInit(void* self) {
     unlink(p);   // iDrive got this far with the app: the guard is not needed any more
     startPolling(static_cast<bmw::PluginApp*>(self));
     watchPdc(static_cast<bmw::PluginApp*>(self));
-    {   // for the reboot row
+    {   // for the reboot row and the reversing camera
         bmw::BasicString<char> prop("driving.gear");
         bmw::CdsDelegate d;
         d.object = self;

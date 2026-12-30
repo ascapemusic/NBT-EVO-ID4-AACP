@@ -21,7 +21,7 @@ Nothing of BMW's is changed (one exception, only after your yes: [a full disk](#
 1. Download the installer from the **Releases** page. Compare its SHA-256 with the one on that page:
 
    ```powershell
-   Get-FileHash .\NBT-Evo-ID4-Installer-1.7.4-beta.exe
+   Get-FileHash .\NBT-Evo-ID4-Installer-1.7.5-beta.exe
    ```
 
 2. Start it. It is not signed, so Windows warns you: *More info*, then *Run anyway*.
@@ -37,11 +37,15 @@ If it tells you about a **new software version**, your head unit has a software 
 
 An update works the same way. Your settings in the car are kept.
 
+**No USB Wi-Fi adapter?** Then, since 1.7.5, you can switch off *Install the files for USB Wi-Fi adapters* before you press Install. It saves about 5 MB on the head unit, and removes these files if
+they are there already. The row *Connection* then offers no Wi-Fi adapter. The next update asks whether to leave them out again; to get them back, answer No. If *Connection* says
+*Wi-Fi adapter (USB)* in one of the entries, choose another one in the car first.
+
 ## B. By hand
 
 For people who are at home on a command line. There are two sources for the files:
 
-- **The zip from the Releases page**, `NBT-Evo-ID4-1.7.4-beta-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
+- **The zip from the Releases page**, `NBT-Evo-ID4-1.7.5-beta-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
   in the zip.
 - **Your own build.** First [build the programs](BUILDING.md); they are then in `out`. The easiest way from there is to run the
   [installer from its source](installer/README.md). Without it, follow the steps below.
@@ -103,7 +107,7 @@ python ../../firmware/make_pack.py ../../../out/wifi/firmware
 | Connection | Wireless, Wired (USB) or [Wi-Fi adapter (USB)](#usb-wi-fi-adapters). Counts from the next Restart of this entry |
 | Sound and calls | Apple CarPlay only: over CarPlay itself, or over the car's Bluetooth. Counts from the next Restart, with and without a cable |
 | Cluster | Directions in the instrument cluster: Off, Automatic, 6WA or 6WB |
-| MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu. **Phone counts only with the HMI version in `NBTevo_D15252I`**, and since 1.7.4 also in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` (not tried in a car yet); on others the buttons stay iDrive's |
+| MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu. **Phone counts only with the HMI version in `NBTevo_D15252I`**, and since 1.7.4 also in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` (works in an F34 with `NBTevo_E16382A`, no report from the other two yet); on others the buttons stay iDrive's |
 | Settings | One page for both entries, see below |
 | Reboot head unit | Press twice. Refused while a gear is engaged |
 
@@ -180,7 +184,7 @@ The navigation records the trips you drive in `/fs/sda1/opt/nav`: `trails.sqlite
 
 **With the installer** (1.7.4 or newer): press **Install**. If moving these files makes enough room, it asks you. After your yes it copies them to `/mnt/quota/mm/nbt-backup-nav` on the
 head unit's hard disk, compares the copies, removes the originals and restarts the head unit. The room is only there after the restart. Then open SSH again if it is closed, and press
-**Install** once more. The navigation starts again with empty files. This was done by hand in one car, and we heard of no trouble with the navigation there. Uninstall does not put the files back.
+**Install** once more. The navigation starts again with empty files. The installer did this in an F36, and it was done by hand in one more car. We heard of no trouble with the navigation there. Uninstall does not put the files back.
 
 **By hand**, over SSH, one step after the other. The line with `/mnt/quota/mm/` in the first answer needs at least 700000 in the column of free space:
 
@@ -204,7 +208,7 @@ Best **before you restart the head unit**. **SSH has to be open.** Some programs
 save the logs after that. The logs of `nbt-aad`, `nbt-carplay` and their helpers are also kept in the folder `NbtAad4/logs`: `now`, and `1` and `2` for
 the two starts before. They are plain copies: the programs write no passwords, positions or street names into them, but there can be Bluetooth addresses. A file `logs.off` in `NbtAad4` switches that off.
 
-**With the installer:** press **Save logs**. It takes out passwords, addresses and the VIN as far as it knows them. It also looks in iDrive's program file for the places that
+**With the installer:** press **Save logs**. It takes out passwords, addresses and the VIN as far as it knows them, and lists what is chosen in the menu. It also looks in iDrive's program file for the places that
 MEDIA, NAV, TEL and MENU need. That only reads, takes a few seconds, and writes addresses and checksums into `overview.txt`, nothing of BMW's program.
 
 **By hand:**

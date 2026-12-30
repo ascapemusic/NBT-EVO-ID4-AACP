@@ -185,7 +185,7 @@ static volatile sig_atomic_t g_mainWake = 0;   // cuts the main loop's 250 ms sl
 
 // ---- Single instance + control port (NBT_CTL=0 disables, NBT_CTL_PORT overrides 52790) -------------------
 // The first instance owns UDP 127.0.0.1:52790; a later one finds the port taken, sends "show" to the running daemon and
-// exits before touching the screen or Bluetooth. The menu app sends "show" (its Open row), "pdc <n>" and "daynight <n>".
+// exits before touching the screen or Bluetooth. The menu app sends "show" (its Open row), "pdc <n>", "gear <n>" and "daynight <n>".
 static volatile sig_atomic_t g_showReq = 0;
 static volatile sig_atomic_t g_hideReq = 0;   // MENU, a key that is iDrive's, or the BMW icon on CarPlay's home screen
 static int g_ctlFd = -1;
@@ -196,6 +196,8 @@ static int g_ctlFd = -1;
 //                 the menu's Open row ("show"), by the phone asking for focus again, or by a new session.
 //   g_gear      - the car's gear (car/gear.hpp). Reverse gives iDrive the screen for the camera; leaving reverse brings
 //                 the picture back unless the driver had exited.
+//   g_idriveGear - the same from the menu app (CDS "driving.gear", message "gear <n>", /dev/shmem/nbt-aad-gear at start).
+//                 It counts while g_gear is unknown: the car may be in reverse already when nbt-aad starts.
 //   g_pdc       - park distance control / park assist state from the menu app (CDS "sensors.PDCStatus", message
 //                 "pdc <n>", /dev/shmem/nbt-aad-pdc at start). While it is active iDrive gets the screen for the parking
 //                 view. NBT_PDC_ACTIVE lists the active values (default 1).
@@ -204,6 +206,7 @@ static volatile sig_atomic_t g_userExit = 0;
 static volatile sig_atomic_t g_carExit = 0;   // left with a car key: only the menu's Open or a new session undoes it
 static volatile sig_atomic_t g_inputToPhone = 0;
 static volatile int g_gear = -1;
+static volatile int g_idriveGear = -1;
 static volatile int g_pdc = -1;                    // -1 = unknown (no report yet)
 // The phone's focus requests: a short queue, so that a newer one does not overwrite one not read yet.
 enum { kFocusQ = 8 };
@@ -228,6 +231,7 @@ static bool popFocus(int* v) {
 }
 
 static const char* const kPdcFile = "/dev/shmem/nbt-aad-pdc";
+static const char* const kGearFile = "/dev/shmem/nbt-aad-gear";
 // Day / night for the phone's dark or light look, from the menu app (the car's lights or its Settings page): message
 // "daynight <n>", and the file at start. 2 = night, 1 = day, 0 = the phone's own.
 static volatile int g_dayNight = -1;
@@ -284,6 +288,19 @@ static void readPdcFile() {
     fclose(f);
 }
 
+static void readGearFile() {
+    char text[32] = "";
+    FILE* f = fopen(kGearFile, "r");
+    if (f) { if (!fgets(text, sizeof text, f)) text[0] = 0; fclose(f); }
+    const int gear = nbt::car::gearFromText(text);
+    if (gear >= 0) {
+        g_idriveGear = gear;
+        printf("[Gear] %s when nbt-aad started, says iDrive\n", nbt::car::gearName(gear));
+    } else {
+        printf("[Gear] iDrive has not said the gear: a car in reverse already is not noticed before the selector moves\n");
+    }
+}
+
 // sensors.PDCStatus values (libhmiremoting CCdsPropertyPDCStatus_Function::onStatus @0x2181ac, Ghidra): CAN status
 // nibble 0xA_ -> 1, 0x7_ -> 0, 0xFF -> 3 (signal invalid), anything else -> 2. 1 is taken as "park assist on".
 // NBT_PDC_ACTIVE (comma list, e.g. "1,2") overrides. Unknown (-1, no report yet) is never active.
@@ -330,6 +347,10 @@ static void* ctlThread(void*) {
             if (changed) printf("[Park] [%9.3f] park-assist state %d -> %d (from the menu app)\n", upSec(), (int)g_pdc, v);
             g_pdc = v;
             if (changed) g_mainWake = 1;
+        }
+        else if (!strncmp(buf, "gear ", 5)) {
+            const int v = nbt::car::gearFromText(buf);
+            if (v >= 0 && v != g_idriveGear) { g_idriveGear = v; g_mainWake = 1; }
         }
         else if (!strncmp(buf, "daynight ", 9)) {
             int v = atoi(buf + 9);
@@ -1276,6 +1297,7 @@ int main(int argc, char* argv[]) {
     const bool pdc_action = nbt::envFlag("NBT_PDC_ACTION") != 0;      // default on; NBT_PDC_ACTION=0 ignores park assist
     const int gear_reverse = nbt::car::kGearReverse;
     readPdcFile();
+    readGearFile();
     readDayNightFile();
     bool was_park = false;
     bool was_camera = false, camera_dismissed = false;   // side view or night vision, the same way
@@ -1385,13 +1407,14 @@ int main(int argc, char* argv[]) {
             if (was_park) { park_dismissed = true; printf("[Park] Android Auto chosen during park assist: kept until it ends\n"); }
             if (was_camera) { camera_dismissed = true; printf("[Camera] the phone's picture chosen: kept until the camera closes\n"); }
         }
-        bool reverse = gear_action && g_gear == gear_reverse;
+        const int gear = nbt::car::gearKnown(g_gear, g_idriveGear);
+        bool reverse = gear_action && gear == gear_reverse;
         if (reverse != was_reverse) {
             printf("[Gear] %s\n", reverse ? "REVERSE: picture down for the camera" : "out of reverse: restoring");
             was_reverse = reverse;
         }
         bool park_raw = pdc_action && pdcActive(g_pdc);
-        bool neutral_due = neutral_resume.update(gear_action ? (int)g_gear : -1, gear_reverse, nbt::car::kGearNeutral, upMs(),
+        bool neutral_due = neutral_resume.update(gear_action ? gear : -1, gear_reverse, nbt::car::kGearNeutral, upMs(),
                                                  neutral_resume_ms);
         if (neutral_resume.waiting() && !neutral_wait_logged) {
             neutral_wait_logged = true;
@@ -1449,7 +1472,7 @@ int main(int argc, char* argv[]) {
             }
         }
         if (g_most.state() != nbt::most::kUp) g_gear = -1;   // a shift could be missed: wait for the next report
-        gear_ok = nbt::dceGearAllows(gear_action, g_gear, gear_reverse, g_most.state() == nbt::most::kUp);
+        gear_ok = nbt::dceGearAllows(gear_action, nbt::car::gearKnown(g_gear, g_idriveGear), gear_reverse, g_most.state() == nbt::most::kUp);
         if (act && !gear_ok && !reverse && (was_gear_ok || !was_active))
             printf("[Gear] no MOST connection: Android Auto waits (reverse would go unseen)\n");
         was_gear_ok = gear_ok;
