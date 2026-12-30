@@ -217,7 +217,8 @@ static size_t g_rxLen = 0;
 static bool g_foreign = false;   // the link turned out to be BMW Connected (BCL/Etch), not Android Auto
 
 static bool g_spokeWpp = false;  // a valid Android Auto wireless frame came back on this link
-static void rxReset() { g_rxLen = 0; g_lastReadEnd = 0; g_foreign = false; g_spokeWpp = false; }
+static bool g_joinFailed = false;  // the phone reported an error for joining the Wi-Fi on this link
+static void rxReset() { g_rxLen = 0; g_lastReadEnd = 0; g_foreign = false; g_spokeWpp = false; g_joinFailed = false; }
 
 // BMW Connected / MyBMW talks BCL over its own SPP link: an 8-byte header (u16 command, u16 src port,
 // u16 dst port, u16 length) carrying Apache Etch packets that start with the 0xDEADBEEF signature
@@ -249,6 +250,7 @@ bool looksLikeBmwBcl(const uint8_t* p, size_t n) {
 
 bool lastLinkForeign() { return g_foreign; }
 bool lastLinkSpokeWpp() { return g_spokeWpp; }
+bool lastJoinFailed() { return g_joinFailed; }
 
 // 1 = bytes added, 0 = timeout / nothing, -1 = link closed or broken
 static int rxFill(int fd, int timeout_ms) {
@@ -337,8 +339,11 @@ static int handleMsg(int fd, uint16_t id, const std::vector<uint8_t>& pl, const 
     } else if (id == wpp::kWifiConnectStatus) {
         uint64_t st = 0;
         bool have = !pl.empty() && (wpp::findVarintField(&pl[0], pl.size(), 1, st) || wpp::findVarintField(&pl[0], pl.size(), 2, st));
-        printf("[Wireless] WifiConnectStatus status=%llu\n", (unsigned long long)(have ? st : 0));
-        return (have ? (st == 0 || st == 12) : true) ? 1 : 0;
+        const bool good = !have || st == 0 || st == 12;
+        g_joinFailed = !good;
+        printf("[Wireless] WifiConnectStatus status=%lld%s\n", (long long)(have ? st : 0),
+               good ? "" : ": the phone did not get into the Wi-Fi");
+        return good ? 1 : 0;
     } else if (id == wpp::kWifiStartRequest) {
         // The phone can also start the exchange itself ("MD initiated"): confirm with ip/port/SUCCESS.
         std::vector<uint8_t> p;
@@ -407,6 +412,10 @@ bool runWirelessHandshake(int fd, const ApInfo& ap, uint16_t port, int timeout_m
             // The phone closes Bluetooth once it is moving to Wi-Fi, but only after it has
             // accepted the start. Closing right after WifiInfoResponse, with no accept, is the
             // warm-boot failure: the phone never joins. Treat that as a failed handshake.
+            if (g_joinFailed) {
+                printf("[Wireless] phone closed Bluetooth after failing to join the Wi-Fi\n");
+                return false;
+            }
             if (startAcked) {
                 // Accepted the start, then closed BT = joining Wi-Fi, not a failure (mode 0 too, where sentInfo is false).
                 printf("[Wireless] phone closed Bluetooth after accepting the Wi-Fi start (joining)\n");

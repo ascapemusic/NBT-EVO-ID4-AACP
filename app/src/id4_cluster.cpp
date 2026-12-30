@@ -1388,7 +1388,7 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
     long long nextRefresh = 0, nextAutoBmw = 0; int asks6wa = 0; unsigned autoBmw = 0;
     long long nextKombi = 0; int asksKombi = 0;
     // The song while no navigation uses the area: 6WB, HUD and 6WA. On the 6WA's old fields a trial since 1.7.3: PR 96 found no
-    // line there for a text alone, but iDrive itself leaves the street field on and only the frame around it off (F36, 2026-12).
+    // line there for a text alone, but iDrive itself leaves the street field on and only the frame around it off (F36, 2026-12). Seen there with 1.7.3: name and bar in the head-up display.
     songbar::Clock songClock;
     songbar::Show song;
     std::string songTitle, songArtist, songKey;

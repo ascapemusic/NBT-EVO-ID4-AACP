@@ -2,11 +2,12 @@
 // Host test of rhmiapp_id4/idrive_key_hold.hpp against a stand-in for iDrive: its thread list, event queues with virtual
 // tables and events. Checks: turns, pushes and BACK are held back only while asked to, only from the controller's places and
 // each event once disposed of; MENU once for the phone and twice for iDrive; a release goes the way of its press; other software, a list without queues and a second
-// entry change nothing; remove() gives the queues their own tables back; the hold ends by itself.
+// entry change nothing; of several known versions the right one is taken; remove() gives the queues their own tables back; the hold ends by itself.
 #define NBT_AAD4_HOST_TEST 1
 #include "../rhmiapp_id4/idrive_key_hold.hpp"
 #include <assert.h>
 #include <stdio.h>
+#include <algorithm>
 
 static uint32_t g_now = 1000;
 namespace keyhold { namespace { uint32_t ms() { return g_now; } } }
@@ -81,6 +82,21 @@ int main() {
     g_q[1].table = foreign;                                  // the other entry's hold is in already
     assert(strstr(install(l), "other entry") && !g_count && g_q[0].table == g_queueTable + 2 && g_q[1].table == foreign);
     g_q[1].table = g_queueTable + 2;
+
+    // a list of versions: the one whose code is there, wherever it stands; none of them; and what is wrong with the right one is said
+    Range code2[1] = { { (uintptr_t)kFakeCode, sizeof kFakeCode, 1 } }, code3[1] = { { 16, 8, 1 } };
+    Layout all[3] = { l, l, l };
+    all[0].code = code2; all[1].code = code3; all[2].code = code2;
+    all[0].turn = all[0].touch = 1; all[0].name = "one"; all[2].name = "three";
+    assert(!strcmp(install(all), "another iDrive software") && !g_count && !g_layout && g_q[0].table == g_queueTable + 2);
+    all[2].code = code; g_threads.size = 1;
+    assert(!strcmp(install(all), "no queue found") && !g_count);
+    g_threads.size = 5;
+    assert(!*install(all) && g_count == 3 && g_layout == &all[2]);
+    holdUntil(true); assert(!send(turnSite, 13, 0) && !send(touchSite, 60, 0)); remove();
+    assert(!g_count && send(turnSite, 13, 0));
+    std::swap(all[0], all[2]);                               // the first in the list
+    assert(!*install(all) && g_layout == &all[0] && !strcmp(g_layout->name, "three")); remove();
 
     assert(!*install(l) && g_count == 3);
     for (int i = 0; i < 3; ++i) assert(g_q[i].table != g_queueTable + 2 && g_q[i].table[6] == (void*)&other && g_q[i].table[-1] == NULL);

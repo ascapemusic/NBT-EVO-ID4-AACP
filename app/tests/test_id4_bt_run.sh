@@ -208,6 +208,10 @@ FAKE_STALE=1 full
 check "a service left from a killed run" '[ $rc = 0 ] && grep -q "accepting" "$t/log"'
 FAKE_AGAIN=11000 full 'for i in $(seq 250); do [ "$(grep -c "): BSS_USPP_OK" "$t/log")" -ge 2 ] && break; sleep 0.1; done'
 check "the link ends, the phone asks again: accepted again" '[ $rc = 0 ] && same && [ "$(grep -c "): BSS_USPP_OK" "$t/log")" -ge 2 ] && grep -q "never appeared; new in /dev since the start: none" "$t/log"'
+check "the ended link is closed on our side too, with its number" 'grep -q "closed on our side too: RESP" "$t/log" && grep -q "^BSS_USPP_Disconnect handle=3" "$t/calls"'
+FAKE_STUCK=1 FAKE_AGAIN=60000 full 'for i in $(seq 250); do [ "$(grep -c "): BSS_USPP_OK" "$t/log")" -ge 2 ] && break; sleep 0.1; done'
+check "refused after a link that ended: announced anew, once, and the phone is taken" '[ $rc = 0 ] && same && [ "$(grep -c "): BSS_USPP_OK" "$t/log")" -ge 2 ] && [ "$(grep -c "the service is announced anew" "$t/log")" = 1 ]'
+check "the car's whole answer in the log, without the phone's address" 'grep -q "whole answer: RESP.*BSS_USPP_ERROR_DEFAULT" "$t/log" && ! grep "whole answer" "$t/log" | grep -q "00:11:22:33:44:55"'
 rm -f "$t/calls"*; FAKE_SILENT=BSS_USPP_Connect "$t/app" --id4-bt run > "$t/log" 2>&1 & p=$!
 for i in $(seq 50); do grep -q "^BSS_USPP_Connect" "$t/calls" 2>/dev/null && break; sleep 0.1; done
 sleep 1; kill -TERM $p; s=$(date +%s); wait $p; rc=$?; s=$(( $(date +%s) - s ))

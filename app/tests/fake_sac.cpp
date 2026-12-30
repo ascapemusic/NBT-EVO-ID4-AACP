@@ -7,6 +7,8 @@
 // The phone's request is refused by "Connectivity" FAKE_REJECT_MS (50) later unless it was accepted by then, and the
 // phone asks again: FAKE_LATE=<n> refuses the first n at once. BSS_GAP_ServiceConnect is always too late, as on the unit,
 // unless FAKE_GAP=1. Accepting needs a service that is a server: type=DevB and an empty uuidCon.
+// FAKE_STUCK=1: after a link that ended the phone is refused until the service has been taken back and announced again
+// after such a refusal.
 // FAKE_SILENT=<method>: no reply to it at all.
 // FAKE_IPHONE=<way>: an iPhone is connected; calling its iAP2 service works only that way (a: by the phone's number, d: by
 // ours, both after a DevA registration, g: BSS_GAP_ServiceConnect, n: never, p: the phone calls us). The link's node is
@@ -52,13 +54,17 @@ static void nodeThere() {
     if (FILE* f = fopen(getenv("FAKE_NODE"), "w")) fclose(f);
 }
 static void nap(int ms) { struct timespec t = { ms / 1000, (ms % 1000) * 1000000L }; nanosleep(&t, NULL); }
-static void* phone(void*) {
+static int gen = 0;   // announcements so far: a phone thread of an older one ends
+static bool stuck, stuckSeen;
+static void* phone(void* arg) {
+    const int mine = (int)(long)arg;
     const int late = getenv("FAKE_LATE") ? atoi(getenv("FAKE_LATE")) : 0;
     const int ms = getenv("FAKE_REJECT_MS") ? atoi(getenv("FAKE_REJECT_MS")) : 50;
     for (;;) {
         pthread_mutex_lock(&mx);
-        if (!reg) { pthread_mutex_unlock(&mx); return NULL; }
-        const bool atOnce = ++asked <= late;
+        if (!reg || mine != gen) { pthread_mutex_unlock(&mx); return NULL; }
+        const bool atOnce = ++asked <= late || stuck;
+        if (stuck) stuckSeen = true;
         waiting = !atOnce && server;
         push(aa("BSS_GAP_SERVICE_REQUEST"));
         pthread_mutex_unlock(&mx);
@@ -69,6 +75,7 @@ static void* phone(void*) {
         if (!taken) push(aa("BSS_GAP_SERVICE_REQUEST_ERROR"));
         pthread_mutex_unlock(&mx);
         if (taken) {   // FAKE_AGAIN=<ms>: the link ends and the phone asks again that much later
+            if (getenv("FAKE_STUCK") && !stuckSeen) stuck = true;
             if (!getenv("FAKE_AGAIN")) return NULL;
             nap(atoi(getenv("FAKE_AGAIN")));
             continue;
@@ -170,7 +177,9 @@ extern "C" int sss_write(void*, const char* b, unsigned n) {
             push("EVNT " + me + " NAME=BSS_GAP_SERVICE_REQUEST name='P' address='00:11:22:33:44:55' service='SPP';");
             helper = me;
             pthread_t t;
-            if (pthread_create(&t, NULL, phone, NULL) == 0) pthread_detach(t);
+            ++gen;
+            if (stuckSeen) stuck = false;
+            if (pthread_create(&t, NULL, phone, (void*)(long)gen) == 0) pthread_detach(t);
         }
     }
     if (FILE* f = fopen((std::string(getenv("FAKE_LOG")) + ".state").c_str(), "w")) {

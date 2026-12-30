@@ -35,6 +35,11 @@ PARKED = ('The head unit restarts%s. The screen goes dark for about a minute, an
           'until it is back.\n\nIs the car parked, with the gear in P?')
 UNTRIED = ('This head unit has the software %s. Nobody has tried this project on it yet: the menu entries may not appear, or Android Auto '
            'and Apple CarPlay may not start. You can uninstall again.\n\nInstall anyway?')
+ROOM = ("The head unit's data disk is full. The trips that the navigation has recorded take %d MB of it (trails.sqlite and trips.sqlite).\n\n"
+        "The installer can move them to the head unit's hard disk. It copies them, compares the copies and only then removes the originals. "
+        'The map stays as it is. The navigation starts again with empty files, so it no longer knows the trips it recorded.\n\n'
+        'This was done by hand in one car so far. Afterwards the head unit restarts. When it is back, open SSH again if it is closed, and '
+        'press Install once more.\n\nMove the files?')
 WELCOME = '''Before you start:
   -  Park the car, gear in P, ignition on, with a battery charger if you have one.
   -  Connect the laptop to the car with an ENET cable.
@@ -76,11 +81,18 @@ def can_open(link):
         return False
 
 
-def do(job, unit, report, target=None, package=None, accept=None):
+def do(job, unit, report, target=None, package=None, accept=None, move=None):
     if job == 'check':
         headunit.check(unit, report)
     elif job == 'install':
-        headunit.install(unit, report, package, accept)
+        if not headunit.install(unit, report, package, accept, move):
+            try:
+                headunit.restart(unit, report)
+            except Problem as problem:
+                raise Problem('The recorded trips are moved, but the head unit was not restarted. Restart it the way you normally do, then press '
+                              'Install again.\n%s' % problem) from problem
+            report.log('NOT installed yet. When the head unit is back, open SSH again if it is closed, then press Install once more.')
+            return
         try:
             headunit.restart(unit, report)
         except Problem as problem:
@@ -364,7 +376,8 @@ class Window(headunit.Report):
         try:
             package = headunit.load_package(PACKAGE) if job == 'install' else None
             with headunit.HeadUnit(host, password) as unit:
-                do(job, unit, self, target, package, lambda version: self.ask('New software version', UNTRIED % version))
+                do(job, unit, self, target, package, lambda version: self.ask('New software version', UNTRIED % version),
+                   lambda size: self.ask('The disk is full', ROOM % size))
             self.inbox.put(lambda: self.finish(True, 'Done'))
         except Problem as problem:
             text = str(problem)
@@ -425,7 +438,8 @@ def command_line(options):
     host = options.host or find()
     password = getpass.getpass('Root password of %s: ' % host)
     with headunit.HeadUnit(host, password, options.port) as unit:
-        do(options.job, unit, headunit.Report(), log_name(), package, lambda version: yes(UNTRIED % version))
+        do(options.job, unit, headunit.Report(), log_name(), package, lambda version: yes(UNTRIED % version),
+           lambda size: input(ROOM % size + ' [y/N] ').strip().lower() in ('y', 'yes'))      # --yes does not answer this one
 
 
 def main():

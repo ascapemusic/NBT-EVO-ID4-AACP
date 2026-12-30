@@ -77,6 +77,9 @@ bool lastLinkForeign();
 // True when the peer of the last link sent at least one well-formed Android Auto wireless frame (on a working
 // phone: WifiStartResponse 00 02 00 07 .. right after our WifiStartRequest).
 bool lastLinkSpokeWpp();
+// The phone said on the last link that it did not get into the Wi-Fi (WifiConnectStatus, e.g. -11): it will not connect,
+// so there is nothing to wait for. false again once it reports success.
+bool lastJoinFailed();
 } // namespace nbt
 
 #endif // WIRELESS_SETUP_HPP

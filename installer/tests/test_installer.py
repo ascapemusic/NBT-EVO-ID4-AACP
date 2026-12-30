@@ -54,6 +54,7 @@ DF = '''/dev/hd0t177           138596336  42038740  96557596      31%%  /mnt/dat
 /dev/sda0t178             503776    %6d    %6d     %3d%%  /fs/sda1/       
 /mnt/data/nav/MISC_          386       386         0     100%%  /fs/sda1/opt/nav
 /dev/sda0t179            6655968   3790072   2865896      57%%  /fs/sda0/       
+/dev/hd0t179            41943040   1048576  %8d       3%%  /mnt/quota/mm/  
 '''
 # the head unit's own commands. aa.sh is not run: its answers are in the files answer-*
 PRELUDE = '''PATH=/usr/bin:/bin:$PATH
@@ -61,6 +62,8 @@ uname() { cat "$ROOT/uname"; }
 pidin() { echo "programs"; }
 sloginfo() { cat "$ROOT/slog" 2>/dev/null; }
 df() { cat "$ROOT/df"; }
+sync() { :; }
+cp() { [ -f "$ROOT/no-cp" ] && return 1; command cp "$@" && { [ ! -f "$ROOT/bad-cp" ] || echo x >> "$2"; }; }
 on() { shift 2; "$@"; }
 sh() { echo "$2" >> "$ROOT/calls"; [ "$2" = restore ] && [ ! -f "$ROOT/stuck" ] && rm -f "${1%/*}/ap.bak"; cat "$ROOT/answer-$2" 2>/dev/null; }
 '''
@@ -104,8 +107,8 @@ class Car:
         self.port = self.door.getsockname()[1]
         threading.Thread(target=self.serve, daemon=True).start()
 
-    def free(self, amount):
-        (self.root / 'df').write_text(DF % (503776 - amount, amount, 100 - amount * 100 // 503776))
+    def free(self, amount, hard_disk=40894464):
+        (self.root / 'df').write_text(DF % (503776 - amount, amount, 100 - amount * 100 // 503776, hard_disk))
 
     def path(self, path):
         return self.root / path.lstrip('/')
@@ -152,7 +155,7 @@ class Car:
             root = '/%s%s' % (root[0].lower(), root[2:])
         there = command
         if command.startswith('on -f /net/hu-omap '):
-            there = re.sub(r"(^|[\s'])/(fs|dev|proc/boot|boot|bin|sbin|usr|opt)(?=[/\s]|$)", r'\1%s/\2' % root, command[len('on -f /net/hu-omap '):])
+            there = re.sub(r"(^|[\s'])/(fs|dev|proc/boot|boot|bin|sbin|usr|opt|mnt/quota)(?=[/\s]|$)", r'\1%s/\2' % root, command[len('on -f /net/hu-omap '):])
             there = there.replace('find ', '/usr/bin/find ', 1)     # not Windows' own
         there = there.replace('/net/hu-omap', root)
         done = subprocess.run([SHELL, '-c', PRELUDE + there], input=self.damage(command, bytes(data)), capture_output=True,
@@ -223,13 +226,15 @@ class Base(unittest.TestCase):
         make_package.make(build_output(self.folder / (name + '-built'), version), folder)
         return headunit.load_package(folder)
 
+    moved = ()                              # what a test with the navigation's files may write besides
+
     def check_commands(self):
         """after every test: nothing was written outside the two folders, and the forbidden restart was never used"""
         inside = '/net/hu-omap' + PLUGINS
         for command in self.car.commands:
             self.assertNotIn('shutdown', command)
-            for path in re.findall(r"(?:>|rm -f|rm -rf|mkdir|mv -f \S+|chmod \d+) '?(/\S+)", command):
-                self.assertTrue(path.startswith((inside, PLUGINS)), command)
+            for path in re.findall(r"(?:>|rm -f|rm -rf|mkdir|mv -f \S+|cp \S+|chmod \d+) '?(/\S+)", command):
+                self.assertTrue(path.startswith((inside, PLUGINS, *self.moved)), command)
 
     def connect(self, password=PASSWORD):
         unit = headunit.HeadUnit('127.0.0.1', password, self.car.port)
@@ -253,6 +258,15 @@ class Base(unittest.TestCase):
         with self.assertRaisesRegex(Problem, words):
             job()
         self.assertEqual(self.car.files(), before)
+
+    def stops(self, words, job):
+        """the job stops with these words"""
+        with self.assertRaisesRegex(Problem, words):
+            job()
+
+    def job(self, name, **options):
+        """what a button of the window does"""
+        app.do(name, self.connect(), self.report, None, self.package, lambda version: False, **options)
 
 
 class Install(Base):
@@ -340,7 +354,7 @@ class Install(Base):
         self.assert_installed(self.package)
 
     def test_tried_software(self):
-        for version in ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E15501A', 'NBTevo_E16202A', 'NBTevo_E16382A',
+        for version in ('NBTevo_D15182I', 'NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E15501A', 'NBTevo_E16202A', 'NBTevo_E16382A',
                         'NBTevo_E17235A'):
             self.car.path(headunit.SOFTWARE).write_text('version %s\n' % version)
             self.install(accept_software=lambda found: self.fail('asked about ' + found))
@@ -382,6 +396,81 @@ class Install(Base):
         self.install()
         self.assert_installed(self.package)
         self.assertTrue([line for line in self.report.lines if 'did not say' in line])
+
+    def trips(self, *names, size=1200000):
+        """the navigation's recorded trips on a full disk"""
+        self.moved = (headunit.TRIPS_COPY, headunit.TRIPS + '/tr', '/net/hu-omap/dev/shmem/aa.sh')
+        folder = self.car.path(headunit.TRIPS)
+        folder.mkdir(parents=True, exist_ok=True)
+        self.car.path(headunit.HARD_DISK).mkdir(parents=True, exist_ok=True)
+        (folder / 'map.sqlite').write_text('not to be touched')
+        for name in names or ('trails.sqlite', 'trips.sqlite'):
+            (folder / name).write_bytes(os.urandom(size))
+        self.car.free(300)
+        return {name: (folder / name).read_bytes() for name in names or ('trails.sqlite', 'trips.sqlite')}
+
+    def assert_not_moved(self, trips):
+        for name, data in trips.items():
+            self.assertEqual(self.car.path(headunit.TRIPS + '/' + name).read_bytes(), data)
+        self.assertFalse(list(self.car.path(headunit.HARD_DISK).iterdir()))
+        self.assertFalse(self.car.path(PLUGINS).exists())
+
+    def test_move_trips(self):
+        """With a yes the trips go to the hard disk and the head unit restarts; the installation is the next press of the button."""
+        trips, asked = self.trips('trails.sqlite', 'trips.sqlite', 'trips.sqlite-journal'), []
+        self.job('install', move=lambda size: not asked.append(size))
+        self.assertEqual(asked, [1200000 * 3 // 1024 // 1024])
+        self.assertEqual({p.name: p.read_bytes() for p in self.car.path(headunit.TRIPS_COPY).iterdir()}, trips)
+        self.assertEqual([p.name for p in self.car.path(headunit.TRIPS).iterdir()], ['map.sqlite'])
+        self.assertFalse(self.car.path(PLUGINS).exists())
+        order = [next(i for i, c in enumerate(self.car.commands) if word in c) for word in (' cp ', ' diff -q ', ' sync', ' rm -f ', ' reboot')]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(self.car.calls(), ['reboot'])
+        self.assertEqual(self.car.path('/dev/shmem/aa.sh').read_bytes(), self.package[1]['NbtAad4/aa.sh'])
+        self.assertTrue([line for line in self.report.lines if 'NOT installed yet' in line])
+        self.assertFalse([line for line in self.report.lines if line.startswith('Installed.')])
+        self.refused('0.3 MB are free', self.install)       # before the restart: still full, and nothing to ask
+        self.assertTrue([line for line in self.report.lines if 'only there after a restart' in line])
+        self.car.free(474516)
+        self.install()
+        self.assert_installed(self.package)
+        self.trips()                                        # years later: the first copy stays
+        newer = self.new_package('1.1 test', 'newer')
+        self.assertFalse(headunit.install(self.connect(), self.report, newer, accept_move=lambda size: True))
+        self.assertTrue(self.car.path(headunit.TRIPS_COPY + '-2/trips.sqlite').exists())
+        self.assertEqual(self.car.path(headunit.TRIPS_COPY + '/trips.sqlite').read_bytes(), trips['trips.sqlite'])
+
+    def test_move_trips_not_wanted(self):
+        trips = self.trips()
+        before = self.car.files()
+        self.refused('Nothing was changed', self.install)
+        self.refused('Nothing was changed', lambda: self.install(accept_move=lambda size: False))
+        self.assertEqual(self.car.files(), before)
+        never = lambda size: self.fail('asked')
+        self.car.free(300, hard_disk=headunit.HARD_DISK_SPARE)      # no room there either
+        self.refused('Nothing was changed', lambda: self.install(accept_move=never))
+        self.assert_not_moved(trips)
+        for name in trips:                                  # too small to help
+            self.car.path(headunit.TRIPS + '/' + name).write_text('new')
+        self.car.free(300)
+        self.refused('Nothing was changed', lambda: self.install(accept_move=never))
+
+    def test_move_trips_goes_wrong(self):
+        """The originals are only removed when both copies are right."""
+        trips = self.trips()
+        for fault in ('bad-cp', 'no-cp'):
+            (self.car.root / fault).write_text('')
+            self.stops('stay where they are', lambda: self.install(accept_move=lambda size: True))
+            (self.car.root / fault).unlink()
+            self.assert_not_moved(trips)
+        self.car.pull = lambda command: ' diff -q ' in command
+        self.stops('stay where they are', lambda: self.install(accept_move=lambda size: True))
+        for name, data in trips.items():
+            self.assertEqual(self.car.path(headunit.TRIPS + '/' + name).read_bytes(), data)
+        self.car.pull = lambda command: False
+        (self.car.root / 'answer-reboot').write_text('OnOffDSICommander not found: no reboot\n')
+        self.stops('are moved, but the head unit was not restarted', lambda: self.job('install', move=lambda size: True))
+        self.assertTrue(self.car.path(headunit.TRIPS_COPY + '-2/trips.sqlite').exists())
 
     def test_folder_of_somebody_else(self):
         self.car.plugin('NbtCarPlay4').mkdir(parents=True)
@@ -460,14 +549,14 @@ class Others(Base):
             return archive.read('overview.txt').decode()
 
     def test_logs_usb_program(self):
-        """Save logs says whether the head unit refuses adapters with Bluetooth, gives nothing of BMW's away and changes nothing."""
+        """Save logs says whether the head unit takes adapters with Bluetooth, gives nothing of BMW's away and changes nothing."""
         self.install()
         self.assertIn('io-usb was not found', self.overview())
         program = self.car.path('/proc/boot/io-usb')
         program.parent.mkdir(parents=True)
         program.write_bytes(b'\x7fELF BMW-CODE\0DATE=2014/11/12-13:27:36-EST\0VERSION=650SP1-1\0')
         text = self.overview()
-        self.assertIn('refuses adapters with Bluetooth: no', text)
+        self.assertIn('Adapters with Bluetooth in them: taken, it has no check', text)
         self.assertIn('nothing about USB', text)
         program.write_bytes(program.read_bytes() + b'%s: Endpoint has wMaxPacketSize of zero\0')
         (self.car.root / 'slog').write_text('Dec 28 10:00:00 2 12 0 CLASS_ResolveConfiguration: Endpoint has wMaxPacketSize of zero\n'
@@ -476,9 +565,11 @@ class Others(Base):
         before = self.car.files()
         text = self.overview()
         self.assertEqual(self.car.files(), before)
-        self.assertIn('refuses adapters with Bluetooth: yes', text)
+        self.assertIn('Adapters with Bluetooth in them: not known, it looks at them', text)
         self.assertIn('DATE=2014/11/12-13:27:36-EST, VERSION=650SP1-1', text)
         self.assertIn('bad device insert', text)
+        with mock.patch.object(headunit, 'USB_TAKES', (hashlib.sha256(program.read_bytes()).hexdigest(),)):
+            self.assertIn('Adapters with Bluetooth in them: taken, this USB program is known', self.overview())
         for private in ('Somebody', '00:11:22', 'BMW-CODE'):
             self.assertNotIn(private, text)
 
@@ -490,7 +581,7 @@ class Others(Base):
             program.parent.mkdir(parents=True)
             program.write_bytes(b'\x7fELF Endpoint has wMaxPacketSize of zero\0')
             text = self.overview()
-            self.assertIn('refuses adapters with Bluetooth: yes', text)
+            self.assertIn('Adapters with Bluetooth in them: not known, it looks at them', text)
             self.assertIn(place + ': ', text)
             self.assertFalse([c for c in self.car.commands if 'io-usb' in c and not c.startswith('on -f /net/hu-omap ')])
             program.unlink()

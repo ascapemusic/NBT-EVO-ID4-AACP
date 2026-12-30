@@ -63,7 +63,8 @@ python tests/test_installer.py
 ## What it does on the head unit
 
 1. It checks that this is an NBT Evo with iDrive 4. On any other head unit it stops, and has changed nothing. The same if there is not
-   enough free space for the new files next to the old ones.
+   enough free space for the new files next to the old ones. If the navigation's recorded trips fill the disk, it offers to move them to the
+   head unit's hard disk (`move_trips` in `headunit.py`), restarts the head unit, and the installation is done with the next press of Install.
 2. It copies the 15 files next to the old ones and reads each one back.
 3. Only when all are right, it switches over by renaming. iDrive's two `.manifest` files come last.
 4. It reads everything once more.
@@ -75,7 +76,7 @@ Everything is in the folders `NbtAad4` and `NbtCarPlay4`. The file `.installed-b
 
 - No password in the source, in a log or in a test.
 - The search in `finder.py` never logs in, and never leaves the car's cable: no home networks, Wi-Fi or VPNs.
-- Nothing is written before the head unit was checked, and nothing outside the two folders. The tests watch this.
+- Nothing is written before the head unit was checked, and nothing outside the two folders, except by `move_trips` after a yes. The tests watch this.
 - Never `/sbin/shutdown`.
 - A head unit software that was tried and works goes into `KNOWN_SOFTWARE` in `headunit.py`.
 

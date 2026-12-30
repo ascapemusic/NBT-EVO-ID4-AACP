@@ -3,7 +3,8 @@
 """What the installer does on an NBT Evo with iDrive 4, over SSH. No window here: see app.py.
 
 SSH ends on the processor hu-jacinto. iDrive and our programs are on hu-omap: its files are under OMAP, and "on -f OMAP CMD" runs
-a command there. Everything goes into two folders in iDrive's writable data. Nothing of BMW's is changed."""
+a command there. Everything goes into two folders in iDrive's writable data. Nothing of BMW's is changed, with one exception, and only
+after a yes: the navigation's recorded trips are moved to the hard disk if they fill the disk our files go to (move_trips)."""
 import hashlib
 import json
 import re
@@ -26,7 +27,12 @@ KEPT = PLUGINS + '/NbtAad4/logs'            # logs on the disk, of this start of
 SOFTWARE = '/fs/sda0/opt/sys/etc/nbt_version.txt'
 DISK = '/fs/sda1'                           # where DATA is
 SPARE = 1024                                # KB that stay free after copying: settings, and what iDrive writes itself
-KNOWN_SOFTWARE = ('NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E15501A', 'NBTevo_E16202A',
+TRIPS = DISK + '/opt/nav'                   # here the navigation records the trips; the files can fill the disk
+TRIP_FILES = re.compile(r'^-.*\s(\d+)\s+\w{3}\s+\d+\s+[\d:]+\s+((?:trails|trips)\.sqlite(?:-journal|-wal|-shm)?)\s*$', re.M)     # of ls -l
+HARD_DISK = '/mnt/quota/mm'
+TRIPS_COPY = HARD_DISK + '/nbt-backup-nav'  # if it is there already: with a number behind it
+HARD_DISK_SPARE = 200 * 1024                # KB that stay free there
+KNOWN_SOFTWARE = ('NBTevo_D15182I', 'NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E15501A', 'NBTevo_E16202A',
                   'NBTevo_E16382A', 'NBTevo_E17235A')      # head unit software this project ran on
 
 ENTRY = ('lib%s.so', '%s.xml', '%s_ALL_Texts.zip', '%s_ALL_Images.zip', '%s.manifest')
@@ -40,6 +46,11 @@ FILES += ['%s/%s' % (folder, name % folder) for name in ENTRY for folder in FOLD
 
 class Problem(Exception):
     """Something the person at the laptop has to know. The text is shown as it is."""
+
+
+class DiskFull(Problem):
+    """missing: the KB that are too few"""
+    missing = 0
 
 
 def is_program(name):
@@ -206,9 +217,9 @@ def check(unit, report):
     return version
 
 
-def free_space(unit):
-    """KB free on the disk our files go to. None: the head unit did not say"""
-    found = re.search(r'^\S+\s+\d+\s+\d+\s+(\d+)\s+\d+%%\s+%s/?\s*$' % DISK, words(unit.on_omap('df -k', check=False)[1]), re.M)
+def free_space(unit, disk=DISK):
+    """KB free on a disk, or on the one our files go to. None: the head unit did not say"""
+    found = re.search(r'^\S+\s+\d+\s+\d+\s+(\d+)\s+\d+%%\s+%s/?\s*$' % disk, words(unit.on_omap('df -k', check=False)[1]), re.M)
     return int(found.group(1)) if found else None
 
 
@@ -224,14 +235,74 @@ def check_space(unit, report, amount, extra=0):
         return False
     needed -= extra // 1024 if free < needed else 0
     if free < needed:
-        raise Problem("The head unit's data disk (%s) is full: %.1f MB are free, the installation needs %.1f MB. Nothing was changed.\n"
-                      "The navigation's recorded trips can fill it, see INSTALL.md. Please ask before you delete anything there."
-                      % (DISK, free / 1024, needed / 1024))
+        problem = DiskFull("The head unit's data disk (%s) is full: %.1f MB are free, the installation needs %.1f MB. Nothing was changed.\n"
+                           "The navigation's recorded trips can fill it, see INSTALL.md. Please ask before you delete anything there."
+                           % (DISK, free / 1024, needed / 1024))
+        problem.missing = needed - free
+        raise problem
     return True
 
 
-def install(unit, report, package, accept_software=lambda version: False):
+def trip_files(unit):
+    """{name: bytes} of the navigation's recorded trips. Only names and sizes: they may hold private routes and are never opened"""
+    return {name: int(size) for size, name in TRIP_FILES.findall(words(unit.on_omap('ls -l ' + TRIPS, check=False)[1]))}
+
+
+def move_trips(unit, report, script, missing, agree):
+    """Moves the recorded trips to the head unit's hard disk, if that makes enough room and agree(MB) says yes. False: not done.
+    First copied and compared, only then removed. The navigation keeps the old files open, so the room is there after a restart."""
+    files = trip_files(unit)
+    size, room = sum(files.values()) // 1024, free_space(unit, HARD_DISK)
+    if size < missing:
+        if unit.has(TRIPS_COPY):
+            report.log('If the recorded trips were moved just now: the room is only there after a restart of the head unit.')
+        return False
+    report.log("The navigation's recorded trips take %d MB of the full disk." % (size / 1024))
+    if room is None or room < size + HARD_DISK_SPARE:
+        report.log("They cannot be moved: the head unit's hard disk has too little room, or did not say how much.")
+        return False
+    if not agree(size // 1024):
+        return False
+
+    # the restart at the end needs aa.sh. Without an installation it runs from RAM, which is empty again afterwards
+    if not unit.has(SCRIPT):
+        unit.write(RAM + '/aa.sh', script)
+        if unit.read(RAM + '/aa.sh') != script:
+            raise Problem('The restart could not be prepared. Nothing was changed. Please try again.')
+    folder, number = TRIPS_COPY, 1
+    while unit.has(folder):
+        number += 1
+        folder = '%s-%d' % (TRIPS_COPY, number)
+    unit.on_omap('mkdir ' + folder)
+    try:
+        for step, name in enumerate(files):
+            report.progress(0.05 + 0.8 * step / len(files), 'Copying %s (%d MB). This takes a minute or two' % (name, files[name] / 1024 / 1024))
+            unit.on_omap('cp %s/%s %s/%s' % (TRIPS, name, folder, name), timeout=900)
+            report.progress(0.05 + 0.8 * (step + 0.6) / len(files), 'Comparing ' + name)
+            unit.on_omap('diff -q %s/%s %s/%s' % (TRIPS, name, folder, name), timeout=900)
+        if trip_files(unit) != files:
+            raise Problem('The files changed meanwhile.')
+    except Problem as problem:
+        try:
+            unit.on_omap('rm -rf ' + folder, timeout=300, check=False)
+        except Problem:
+            pass                            # no connection: the next try takes another folder
+        raise Problem("The recorded trips could not be copied, so they stay where they are. Nothing of the navigation's was changed. Please "
+                      'try again.\n(%s)' % problem) from problem
+    report.progress(0.9, 'Removing the originals')
+    unit.on_omap('sync', timeout=300, check=False)      # the copies are on the hard disk before the originals go
+    unit.on_omap('rm -f ' + ' '.join('%s/%s' % (TRIPS, name) for name in files), check=False)
+    left = [name for name in files if name in trip_files(unit)]
+    if left:
+        raise Problem('Not removed: %s. The copies are in %s on the head unit.' % (', '.join(left), folder))
+    report.log('Moved: %s. They are now in %s on the head unit.' % (', '.join(files), folder))
+    return True
+
+
+def install(unit, report, package, accept_software=lambda version: False, accept_move=lambda size: False):
     """package: from load_package. accept_software(version): go on although nobody has tried this software?
+    accept_move(MB): move the navigation's recorded trips if the disk is full? After that it returns False: nothing is installed yet, the
+    head unit has to restart first.
     Three steps: all new files are copied next to the old ones and read back; only then are they switched over, by renaming; then
     everything is read once more. If the cable is pulled while copying, what was installed before is untouched."""
     version, files = package
@@ -249,7 +320,13 @@ def install(unit, report, package, accept_software=lambda version: False):
     if new:
         size = lambda some: sum(len(files[name]) for name in some)
         extra = [] if unit.has(PLUGINS + '/' + WIFI[0]) else [name for name in new if name in WIFI]     # an old one must not stay
-        if not check_space(unit, report, size(new), size(extra)):
+        try:
+            all_fits = check_space(unit, report, size(new), size(extra))
+        except DiskFull as problem:
+            if not move_trips(unit, report, files[SCRIPT[len(PLUGINS) + 1:]], problem.missing, accept_move):
+                raise
+            return False
+        if not all_fits:
             new, names = [name for name in new if name not in extra], [name for name in FILES if name not in extra]
             report.log('Note: no room for the USB Wi-Fi adapter files (%.1f MB). They are left out; everything else is installed.'
                        % (size(extra) / 1024 / 1024))
@@ -302,15 +379,19 @@ def install(unit, report, package, accept_software=lambda version: False):
     unit.remove(*('%s/%s/%s' % (PLUGINS, folder, name) for folder in FOLDERS for name in ('loading', 'crashed')))
     unit.write(PLUGINS + '/NbtAad4/VERSION', (version + '\n').encode())
     report.log('Installed. All %d files were read back and are the same as in the package.' % len(names))
+    return True
 
 
 def restart(unit, report):
     """aa.sh stops both programs, puts the car's hotspot settings back and asks BMW's own OnOffDSICommander for a planned restart.
     It refuses while a software update runs. Never use /sbin/shutdown."""
-    if not unit.has(SCRIPT):
-        raise Problem('The restart needs the programs on the head unit. Install first, or restart it the way you normally do.')
+    script = SCRIPT
+    if not unit.has(script):
+        script = RAM + '/aa.sh'             # from move_trips
+        if not unit.has(script):
+            raise Problem('The restart needs the programs on the head unit. Install first, or restart it the way you normally do.')
     report.progress(None, 'Restarting the head unit')
-    status, out, errors = unit.on_omap('sh %s reboot' % shlex.quote(SCRIPT), timeout=300, check=False, last_word=b'ecureset')
+    status, out, errors = unit.on_omap('sh %s reboot' % shlex.quote(script), timeout=300, check=False, last_word=b'ecureset')
     text = words(out + errors)
     if 'ecureset' not in text or 'no reboot' in text or status not in (0, None):
         raise Problem('The head unit did not restart. It said:\n' + (text.strip() or 'nothing'))
@@ -361,6 +442,9 @@ def without_private(data):
 USB_FOLDERS = ('/proc/boot', '/boot/bin', '/bin', '/sbin', '/usr/bin', '/usr/sbin', '/fs/sda0/bin', '/fs/sda0/sbin', '/fs/sda0/boot/bin')
 USB_SEARCH = ('/boot/', '/bin/', '/sbin/', '/usr/', '/opt/sys/', '/fs/sda0/bin/', '/fs/sda0/sbin/', '/fs/sda0/boot/')     # with /: also through a link
 USB_CHECK = b'Endpoint has wMaxPacketSize of zero'
+# the io-usb of 2014-11-12, looked at instruction by instruction: it writes USB_CHECK into the system log and goes on. The original NBT's
+# writes the same and then refuses the adapter. The words alone do not tell which one it is
+USB_TAKES = ('94057acee27d0b7bf40194cd8ca36e3147a0bae33244825fc12ae9899ede5624',)
 USB_LINES = re.compile(r'wMaxPacketSize|CLASS_ResolveConfiguration|bad device|hub_insertion|io-usb')
 
 
@@ -389,8 +473,10 @@ def usb_program(unit):
         path, data = usb_file(unit)
         if path:
             marks = re.findall(rb'(?:DATE|VERSION)=[\w./: -]{1,40}', data)
-            lines += ['%s: %d bytes, SHA-256 %s' % (path, len(data), hashlib.sha256(data).hexdigest()), words(b', '.join(marks[:4])),
-                      'It has the check that refuses adapters with Bluetooth: %s' % ('yes' if USB_CHECK in data else 'no')]
+            known = hashlib.sha256(data).hexdigest()
+            lines += ['%s: %d bytes, SHA-256 %s' % (path, len(data), known), words(b', '.join(marks[:4])),
+                      'Adapters with Bluetooth in them: ' + ('taken, this USB program is known' if known in USB_TAKES else
+                                                             'not known, it looks at them' if USB_CHECK in data else 'taken, it has no check')]
         else:                               # what the folders are, for the next search
             lines += ['io-usb was not found', words(unit.on_omap('ls -ld ' + ' '.join(USB_FOLDERS), check=False)[1]).rstrip()]
         found = [line.strip() for line in words(unit.on_omap('sloginfo', check=False, timeout=30)[1]).splitlines() if USB_LINES.search(line)]

@@ -584,6 +584,15 @@ static void* wirelessThread(void*) {
             sleep(5);
             continue;
         }
+        if (!ok && nbt::lastJoinFailed()) {
+            // The conversation itself worked: the same way again, and at once. The phone asks for the link again by itself.
+            g_btLink = 0;
+            close(fd);
+            fails = 0;
+            recoverWifiPath("the phone did not get into the Wi-Fi");
+            sleep(1);   // until the device is gone
+            continue;
+        }
         printf("[Wireless] handshake %s (mode %d)\n", ok ? "done: waiting for the phone to join the Wi-Fi and connect" : "FAILED", mode);
         if (!ok) {
             g_btLink = 0;
@@ -616,7 +625,7 @@ static void* wirelessThread(void*) {
         close(fd);
         // A phone that joined the Wi-Fi usually drops Bluetooth before its TCP connect arrives: give it some time before
         // the listener is made again.
-        const int joinWait = wifiJoinWaitS();
+        const int joinWait = nbt::lastJoinFailed() ? 0 : wifiJoinWaitS();   // it said that it will not come
         for (int w = 0; !everActive && g_running && w < joinWait * 5; ++w) {
             if (wirelessSessionActive()) everActive = true;
             else usleep(200000);

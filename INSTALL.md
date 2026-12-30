@@ -11,7 +11,7 @@ the same files on the head unit.
 - Park the car, gear in P, ignition on, with a battery charger if you have one.
 - Know who can restore the head unit if something goes wrong. This is a beta.
 
-Nothing of BMW's is changed. Everything goes into two new folders in iDrive's writable data:
+Nothing of BMW's is changed (one exception, only after your yes: [a full disk](#a-full-disk)). Everything goes into two new folders in iDrive's writable data:
 `/var/opt/hmi/data/rw/Plugins/NbtAad4` and `.../NbtCarPlay4`.
 
 **Never run `/sbin/shutdown` on the head unit.** On the original NBT it can lock the unit until the car battery is disconnected.
@@ -21,7 +21,7 @@ Nothing of BMW's is changed. Everything goes into two new folders in iDrive's wr
 1. Download the installer from the **Releases** page. Compare its SHA-256 with the one on that page:
 
    ```powershell
-   Get-FileHash .\NBT-Evo-ID4-Installer-1.7.3-beta.exe
+   Get-FileHash .\NBT-Evo-ID4-Installer-1.7.4-beta.exe
    ```
 
 2. Start it. It is not signed, so Windows warns you: *More info*, then *Run anyway*.
@@ -41,7 +41,7 @@ An update works the same way. Your settings in the car are kept.
 
 For people who are at home on a command line. There are two sources for the files:
 
-- **The zip from the Releases page**, `NBT-Evo-ID4-1.7.3-beta-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
+- **The zip from the Releases page**, `NBT-Evo-ID4-1.7.4-beta-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
   in the zip.
 - **Your own build.** First [build the programs](BUILDING.md); they are then in `out`. The easiest way from there is to run the
   [installer from its source](installer/README.md). Without it, follow the steps below.
@@ -103,13 +103,13 @@ python ../../firmware/make_pack.py ../../../out/wifi/firmware
 | Connection | Wireless, Wired (USB) or [Wi-Fi adapter (USB)](#usb-wi-fi-adapters). Counts from the next Restart of this entry |
 | Sound and calls | Apple CarPlay only: over CarPlay itself, or over the car's Bluetooth. Counts from the next Restart, with and without a cable |
 | Cluster | Directions in the instrument cluster: Off, Automatic, 6WA or 6WB |
-| MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu. **Phone counts only with the HMI version in `NBTevo_D15252I`**; on others the buttons stay iDrive's |
+| MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu. **Phone counts only with the HMI version in `NBTevo_D15252I`**, and since 1.7.4 also in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` (not tried in a car yet); on others the buttons stay iDrive's |
 | Settings | One page for both entries, see below |
 | Reboot head unit | Press twice. Refused while a gear is engaged |
 
 **Settings:** day or night look, whether a phone that connects takes the screen, who gets the held voice button, speed limit sign, arrival time and song in the
 cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen), MINI screen (a narrower picture for a MINI's round frame), the volume bar over the phone's picture and the picture size of Android Auto. Some count only after Restart.
-The song shows in a 6WB cluster and in a 6WA with the newer fields. In a 6WA with only the older ones it is a trial since 1.7.3 and may not show.
+The song shows in a 6WB cluster and in a 6WA with the newer fields. In a 6WA with only the older ones it is tried since 1.7.3: in an F36 the head-up display shows it by cable. Without a cable it may be missing there.
 
 While it runs, the car's hotspot has settings of its own. Stop gives the car its settings back.
 
@@ -127,15 +127,15 @@ For cars whose Wi-Fi antenna is missing or weak: a USB Wi-Fi adapter in the car'
 | | Chips | Examples |
 |---|---|---|
 | Work in iDrive 4 cars | RTL8821AU | TP-Link Archer T2U, T2U Nano |
-| Tested in a car with `NBTevo_D15252I`; other software may refuse it, see below | RTL8821CU with Bluetooth | TP-Link Archer T2UB Nano |
+| Tested in a car with `NBTevo_D15252I` | RTL8821CU with Bluetooth | TP-Link Archer T2UB Nano |
 | Ran on the original NBT with the same drivers | RTL8812BU, RTL8188EUS | TP-Link Archer T3U; TL-WN725N (2.4 GHz only) |
 | Known to the program, not tried | RTL8811AU, RTL8811CU / 8821CU, RTL8812AU, RTL8814AU, RTL8812CU / 8822CU, MT7610U, MT7612U | many others with Wi-Fi 4 or 5 |
 | Need firmware files that are not included | Wi-Fi 6 and 7: RTL8851BU, RTL8832 / 8852 AU, BU and CU, MT7921U, MT7925U | [how to add them](app/firmware/README.md) |
 | Do not work | Everything else, for example RTL8192 and Broadcom | |
 
 - Take one with **5 GHz**. An adapter with 2.4 GHz only shares its band with Bluetooth, and the picture may stutter.
-- **Adapters with Wi-Fi and Bluetooth in one**, such as the TP-Link Archer T2UB Nano, **may be refused by the head unit**. With `NBTevo_D15252I` the T2UB Nano is tested in a car. On `NBTevo_E16202A`
-  a log shows a check in BMW's USB program that refuses them, and this project does not change that program. "Save logs" says whether yours has the check. The adapter's Bluetooth is not used.
+- **Adapters with Wi-Fi and Bluetooth in one**, such as the TP-Link Archer T2UB Nano: tested in a car with `NBTevo_D15252I`. In `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` BMW's USB
+  program notes something about them in the system log and takes them all the same; nobody has tried it there yet. The adapter's Bluetooth is not used.
 - Some adapters first show themselves as a CD with a Windows driver. The program ejects it, and the adapter comes back as itself.
 - One phone at a time is on the adapter's network. The network's name is *NBT Wi-Fi* and four characters; the phones get its password over Bluetooth by themselves.
 - If the head unit's data disk has too little room, the installer leaves the adapter's files out (about 5 MB) and says so. The menu row then has only two choices.
@@ -165,7 +165,7 @@ try again.
 |---|---|
 | The installer finds no head unit | Cable and ignition. Is SSH open? It is searched only on a wired connection where Windows gave the PC an address 169.254.x.x. On any other network, or if you know the address, type it |
 | "The head unit did not accept the password" | The root password is not right |
-| "The head unit's data disk (/fs/sda1) is full", or "No space left on device" | The trips that the navigation records can fill it: `trails.sqlite` and `trips.sqlite` in `/fs/sda1/opt/nav`. Please ask before you delete anything there |
+| "The head unit's data disk (/fs/sda1) is full", or "No space left on device" | The trips that the navigation records can fill it. The installer offers to move them, see [a full disk](#a-full-disk). Please ask before you delete anything there |
 | No menu entry after the restart | Save the logs, then install again: an entry that failed to start switches itself off, and installing gives it a new try. On software nobody has tried, the entries may not appear at all |
 | The phone does not connect | Restart in the menu entry. If that does not help, delete the phone in the car and the car on the phone, and pair again |
 | Android Auto does not connect over the Wi-Fi adapter | Delete the pairing on the phone and in the car, set **Connection** to *Wi-Fi adapter (USB)*, press **Restart**, and only then pair again. That helped an owner ([report](https://github.com/cars-done/NBT-EVO-ID4-AACP/discussions/25)) |
@@ -173,6 +173,30 @@ try again.
 | The iPhone's "Telephone" and "Audio" are off in the car's Bluetooth settings | Normal while CarPlay runs with its own sound. They come back a few seconds after it. Still off with no CarPlay running: tick them there yourself |
 | By cable: no sound | Android Auto: the phone also has to be connected by Bluetooth. CarPlay: set "Sound and calls" to Bluetooth, press Restart and connect the iPhone by Bluetooth |
 | "Not removed: the car's own hotspot settings could not be put back" | Restart the head unit, then uninstall again |
+
+### A full disk
+
+The navigation records the trips you drive in `/fs/sda1/opt/nav`: `trails.sqlite` and `trips.sqlite`. After years they can fill the disk. They are not the map.
+
+**With the installer** (1.7.4 or newer): press **Install**. If moving these files makes enough room, it asks you. After your yes it copies them to `/mnt/quota/mm/nbt-backup-nav` on the
+head unit's hard disk, compares the copies, removes the originals and restarts the head unit. The room is only there after the restart. Then open SSH again if it is closed, and press
+**Install** once more. The navigation starts again with empty files. This was done by hand in one car, and we heard of no trouble with the navigation there. Uninstall does not put the files back.
+
+**By hand**, over SSH, one step after the other. The line with `/mnt/quota/mm/` in the first answer needs at least 700000 in the column of free space:
+
+```sh
+on -f /net/hu-omap df -k
+on -f /net/hu-omap mkdir /mnt/quota/mm/nbt-backup-nav
+on -f /net/hu-omap cp /fs/sda1/opt/nav/trails.sqlite /fs/sda1/opt/nav/trips.sqlite /mnt/quota/mm/nbt-backup-nav/
+on -f /net/hu-omap diff -q /fs/sda1/opt/nav/trails.sqlite /mnt/quota/mm/nbt-backup-nav/trails.sqlite
+on -f /net/hu-omap diff -q /fs/sda1/opt/nav/trips.sqlite /mnt/quota/mm/nbt-backup-nav/trips.sqlite
+```
+
+Only if both `diff` lines said nothing at all, remove the originals. Then restart the head unit the way you normally do, never with `/sbin/shutdown`:
+
+```sh
+on -f /net/hu-omap rm /fs/sda1/opt/nav/trails.sqlite /fs/sda1/opt/nav/trips.sqlite
+```
 
 ### Save the logs
 

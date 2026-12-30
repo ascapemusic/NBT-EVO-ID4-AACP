@@ -18,6 +18,9 @@
 //   Keys: 1 MENU 2 BACK 3 OPTION 4 MEDIA 5 (or 15) COM 6 MAP 7 NAV, 8 push, 9 up 10 down 11 left 12 right, 13 / 14 turn.
 // A release goes the way of its press, whatever is on screen by then.
 //
+// Other software: the same functions, partly at other addresses. Each known version has its own list below (kLayouts), and the one
+// whose code is there is used. "Save logs" names the places of a new version (../src/idrive_places.hpp).
+//
 // Guards: nothing is touched unless the code at all these places is byte for byte the known one (read through
 // /proc/self/as, so a wrong address is an error and no crash). holdUntil() has to be renewed: if the plug-in's thread or
 // nbt-aad stops, iDrive has the controller back after kHoldMs. nbt_aad4_app.cpp adds a file that turns all this off for
@@ -44,6 +47,7 @@ typedef void (*DisposeFn)(void* event);
 
 struct Range { uintptr_t at; uint32_t size, crc; };
 struct Layout {
+    const char* name;            // for the log
     const Range* code;           // must be as known
     unsigned codes;
     uintptr_t turn, touch;       // return addresses of the five places
@@ -54,6 +58,7 @@ struct Layout {
 };
 
 #ifndef NBT_AAD4_HOST_TEST
+// NBTevo_D15252I, 3D1507-490-1508J Build 38
 const Range kCode[] = {
     { 0x1503a0, 0x48, 0x21d41921 },    // makes the event
     { 0x150e94, 0x14, 0xd312087e },    // knob turned
@@ -64,12 +69,28 @@ const Range kCode[] = {
     { 0xab9280, 0x64, 0xf4cdf057 },    // the thread list
     { 0xacf5f0, 0x2c, 0x1699aa99 },    // the event's function 7
 };
-const Layout kLayout = {
-    kCode, sizeof kCode / sizeof kCode[0], 0x150ea8, 0x151270, { 0x151400, 0x151e94, 0x151f04 }, 0x1a40d6c, 24,
-    { { 0x1595150, 0x15951cc }, { 0x177e910, 0x177e984 }, { 0x15ea368, 0x15ea3dc }, { 0x181b9d0, 0x181ba44 } }
+// NBTevo_E16382A and NBTevo_E17235A (the same program in both), 3D1511-501-1533C Build 45; "Save logs" of an NBTevo_E16202A shows the same version and places. The places were
+// found by "Save logs" in a car and read again in the program: the controller's functions are where they were, the instructions differ only in addresses.
+const Range kCode1511[] = {
+    { 0x1503a0, 0x48, 0x0320b08b },
+    { 0x150e94, 0x14, 0xb68a582d },
+    { 0x151258, 0x18, 0x621ba82f },
+    { 0x1513c8, 0x38, 0x4a9e93c2 },
+    { 0x151c78, 0x38c, 0x050a0b44 },
+    { 0xacf2d0, 0x80, 0x1f557abb },
+    { 0xabf024, 0x64, 0x86982c02 },
+    { 0xad5390, 0x2c, 0x1699aa99 },
+};
+const Layout kLayouts[] = {
+    { "3D1507-490-1508J", kCode, sizeof kCode / sizeof kCode[0], 0x150ea8, 0x151270, { 0x151400, 0x151e94, 0x151f04 }, 0x1a40d6c, 24,
+      { { 0x1595150, 0x15951cc }, { 0x177e910, 0x177e984 }, { 0x15ea368, 0x15ea3dc }, { 0x181b9d0, 0x181ba44 } } },
+    // CHmiAppProcUnit, CHmiProcUnit, CHmiICProcUnit, CA4AProcUnit. A fifth class, CRemotingProcUnit, is left alone
+    { "3D1511-501-1533C", kCode1511, sizeof kCode1511 / sizeof kCode1511[0], 0x150ea8, 0x151270, { 0x151400, 0x151e94, 0x151f04 }, 0x1a49650, 24,
+      { { 0x159bfa0, 0x159c01c }, { 0x1785db0, 0x1785e24 }, { 0x15f11b0, 0x15f1224 }, { 0x1822f00, 0x1822f74 } } },
 };
 #endif
 
+const char kOther[] = "another iDrive software", kUnread[] = "this iDrive cannot be read";
 struct Queue { void* object; void** table; void* copy[kBefore + kCopied]; };
 Queue g_queues[kMaxQueues];
 unsigned g_count = 0;
@@ -159,8 +180,8 @@ inline const char* install(const Layout& l) {
     uint8_t code[0x400];
     for (unsigned i = 0; i < l.codes; ++i) {
         const Range& r = l.code[i];
-        if (r.size > sizeof code || !mem.read(r.at, code, r.size)) return "this iDrive cannot be read";
-        if (crc32(code, r.size) != r.crc) return "another iDrive software";
+        if (r.size > sizeof code || !mem.read(r.at, code, r.size)) return kUnread;
+        if (crc32(code, r.size) != r.crc) return kOther;
     }
     uintptr_t list = 0;
     uint32_t size = 0;
@@ -200,6 +221,16 @@ inline const char* install(const Layout& l) {
         *reinterpret_cast<void** volatile*>(g_queues[i].object) = g_queues[i].copy + kBefore;   // one word: at once or not
     g_count = n;
     return "";
+}
+
+// The one whose code this iDrive has. Only that one's queues are looked for.
+template <unsigned N> inline const char* install(const Layout (&all)[N]) {
+    const char* why = "";
+    for (unsigned i = 0; i < N; ++i) {
+        why = install(all[i]);
+        if (strcmp(why, kOther) && strcmp(why, kUnread)) return why;
+    }
+    return why;
 }
 
 // Before the library goes: the queues get their own tables back.

@@ -53,7 +53,20 @@ int main() {
     pthread_t t; pthread_create(&t, NULL, phone, NULL);
     bool ok = runWirelessHandshake(sv[0], ap, 52770, 2000);
     pthread_join(t, NULL);
-    assert(ok);
+    assert(ok && !lastJoinFailed());
+    // the phone takes the start, says that it did not get into the Wi-Fi (-11), and closes: failed, nothing to wait for
+    int sw[2]; assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sw) == 0);
+    std::vector<uint8_t> a, b;
+    wpp::putInt(a, 3, 0); a = wpp::frame(wpp::kWifiStartResponse, a);
+    wpp::putInt(b, 1, (uint64_t)-11); b = wpp::frame(wpp::kWifiConnectStatus, b);
+    assert(write(sw[1], &a[0], a.size()) == (ssize_t)a.size() && write(sw[1], &b[0], b.size()) == (ssize_t)b.size());
+    shutdown(sw[1], SHUT_WR);
+    assert(!runWirelessHandshake(sw[0], ap, 52770, 2000, 2) && lastJoinFailed());
+    // without that word a closed link still means: it is joining
+    int sx[2]; assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sx) == 0);
+    assert(write(sx[1], &a[0], a.size()) == (ssize_t)a.size());
+    shutdown(sx[1], SHUT_WR);
+    assert(runWirelessHandshake(sx[0], ap, 52770, 2000, 2) && !lastJoinFailed());
     printf("test_wpp OK\n");
     return 0;
 }

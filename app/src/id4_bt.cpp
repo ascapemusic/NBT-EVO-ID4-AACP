@@ -498,6 +498,13 @@ std::string newNames(const std::string& before, const std::string& now) {
     return r.empty() ? "none" : r;
 }
 
+// An answer of the car for the log, without the phone's address.
+std::string answerText(const std::string& reply, const std::string& address) {
+    std::string r = id4Mask(reply);
+    for (size_t at; !address.empty() && (at = r.find(address)) != std::string::npos;) r.replace(at, address.size(), "(phone)");
+    return r.empty() ? "no reply" : r;
+}
+
 void dropLink(GcfClient& g, std::string& linked, std::string& handle) {
     if (!linked.empty() && !handle.empty()) g.call("BSS_USPP_Disconnect", "handle=" + handle, 10);
     else if (!linked.empty()) g.call("BSS_GAP_ServiceDisconnect", "address='" + linked + "' service='" + kService + "'", 10);
@@ -531,6 +538,11 @@ int run(GcfClient& g, int channel) {
     int round = 0;
     double next = up() + base, grace = 0;   // grace: the link's node needs a moment to appear
     double retry = 0;                       // the next try to announce it after it was switched on
+    // After a link that ended, a car (NBTevo_E16382A, 2026-12-30) refused the same phone five times, for 31 s. Why is not
+    // known. So the ended link is closed on our side too, and the first refusal after it makes the service new, once:
+    // more often would only take it away under a phone that asks every 5 s.
+    bool afterLink = false;                 // no refusal since the last link ended
+    double renew = 0;                       // when to do that, 0: not
     while (ok && !g_stop) {
         ramlog::startAgain();
         std::string m;
@@ -546,7 +558,8 @@ int run(GcfClient& g, int channel) {
             registered = announce(g);
             printf("[Id4Bt] [%9.3f] Android Auto switched on: %s\n", up(), registered ? "announced" : "the car refused it, again in 10 s");
             retry = up() + 10;
-            nodeSeen = false;
+            nodeSeen = afterLink = false;
+            renew = 0;
             round = 0;
             next = up() + base;
             continue;
@@ -558,11 +571,24 @@ int run(GcfClient& g, int channel) {
                 if (nodeSeen) printf("[Id4Bt] [%9.3f] the phone's link has ended\n", up());
                 else printf("[Id4Bt] [%9.3f] accepted, but /dev/%s never appeared; new in /dev since the start: %s\n", up(),
                             NBT_ID4_INSTANCE, newNames(devBefore, devNames()).c_str());
+                if (!handle.empty())
+                    printf("[Id4Bt] [%9.3f] closed on our side too: %s\n", up(),
+                           answerText(g.call("BSS_USPP_Disconnect", "handle=" + handle, 2), linked).c_str());
                 nodeSeen = false;
                 linked.clear();
                 handle.clear();
+                afterLink = true;
                 round = 0;
-                next = up() + base;
+                next = up() + base;   // not sooner: a phone that is just joining the Wi-Fi has closed this link too
+            }
+        }
+        // Also checked on every pass, for the same reason.
+        if (renew > 0 && up() >= renew) {
+            renew = 0;
+            if (registered && base > 0 && linked.empty()) {
+                printf("[Id4Bt] [%9.3f] refused after a link that ended: the service is announced anew\n", up());
+                if (withdraw(g)) ok = registered = announce(g);
+                next = up() + sppReregIntervalSec(++round, base);
             }
         }
         if (!got) {
@@ -603,10 +629,16 @@ int run(GcfClient& g, int channel) {
             handle.clear();
             if (direct) gcfField(r, "handle", handle);
             tries = 0;
+            afterLink = false;
+            renew = 0;
+        } else if (afterLink) {
+            afterLink = false;
+            renew = up() + 1;
         }
         printf("[Id4Bt] [%9.3f] accepting the phone's link (%s, %.1f ms): %s; /dev/%s %s\n", answered,
                direct ? "direct" : "gap", (answered - seen) * 1000, e.c_str(), NBT_ID4_INSTANCE,
                access("/dev/" NBT_ID4_INSTANCE, F_OK) == 0 ? "is there" : "is not there");
+        if (linked.empty()) printf("[Id4Bt] the car's whole answer: %s\n", answerText(r, ev.address).c_str());
         if (stale) printf("[Id4Bt] %d older request(s) from the phone left unanswered: refused by the car by now\n", stale);
     }
     if (registered) {

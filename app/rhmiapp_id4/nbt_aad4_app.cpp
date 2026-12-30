@@ -182,7 +182,7 @@ extern char** environ;
 #define NBT_AAD4_CMD_FILE "/dev/shmem/" NBT_ID4_RAM_NAME "-cmd"      // "event 54" | "event 55": one test command (menu.sh cmd)
 #endif
 #ifndef NBT_AAD4_KEYHOLD_LAYOUT
-#define NBT_AAD4_KEYHOLD_LAYOUT keyhold::kLayout
+#define NBT_AAD4_KEYHOLD_LAYOUT keyhold::kLayouts
 #endif
 #ifndef NBT_AAD4_NAV_FILE
 #define NBT_AAD4_NAV_FILE "/dev/shmem/nbt-aad-nav-shows"   // there: NAV brings the phone's picture back (main.cpp)
@@ -470,7 +470,7 @@ void keyholdTick(bool onScreen, bool connected) {
         putFile("keyhold-try");
         const char* why = keyhold::install(NBT_AAD4_KEYHOLD_LAYOUT);
         if (*why) { g_keyholdOther = strstr(why, "other entry") != NULL; dropFile("keyhold-try"); alog("key hold: not in: %s", why); }
-        else { g_keyholdMs = nowMs() | 1u; alog("key hold: in, %u queues of iDrive's", keyhold::g_count); }
+        else { g_keyholdMs = nowMs() | 1u; alog("key hold: in, %u queues of iDrive's, %s", keyhold::g_count, keyhold::g_layout->name); }
     }
     static bool was = false;
     static unsigned polls = 0;

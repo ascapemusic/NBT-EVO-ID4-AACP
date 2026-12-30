@@ -2,7 +2,7 @@
 
 For developers: what is known about this head unit, and why the programs do things the way they do.
 
-The project also runs on `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E15501A`, `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.7.2 ran in cars. Points
+The project also runs on `NBTevo_D15182I`, `NBTevo_E15351B`, `NBTevo_E15413A`, `NBTevo_E15501A`, `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`, but the details here come from **one car**: `NBTevo_D15252I`, HMI `3D1507-490-1508J Build 38`, 6WA instrument cluster. Versions 1.0 to 1.7.3 ran in cars. Points
 marked **(open)** were read in BMW's programs or tested on a PC, and not confirmed one by one in the car. If you can confirm or
 correct one, please [tell us](../../CONTRIBUTING.md).
 
@@ -55,8 +55,9 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 - The controller always reaches iDrive too. So the menu entry puts its own function into the event queue of iDrive's main thread (virtual function
   7 of `CHmiProcUnit`, `0xac9530` in this HMI) and leaves out turn, push, tilts and BACK while a phone's picture is on the screen. MENU, MEDIA, TEL and NAV
   only if they are the phone's (menu row). OPTION always goes through.
-- It is put in only if the code at all known places is byte for byte the known one. **Another HMI version needs its own addresses**
-  (`rhmiapp_id4/idrive_key_hold.hpp`). Without them iDrive's menu moves behind the phone's picture.
+- It is put in only if the code at all known places is byte for byte the known one. **Every HMI version needs its own addresses**
+  (`kLayouts` in `rhmiapp_id4/idrive_key_hold.hpp`). Known: `3D1507-490-1508J` (`NBTevo_D15252I`) and, not tried in a car yet, `3D1511-501-1533C`, which is the same
+  file in `NBTevo_E16382A` and `NBTevo_E17235A`; "Save logs" of an `NBTevo_E16202A` shows the same version and the same places. Without them iDrive's menu moves behind the phone's picture.
 - `nbt-aad` has to renew it: after 1.5 s without a sign of it, iDrive has the controller back. If iDrive goes down twice within 20 s, the file
   `keyhold-crashed` turns it off for good. The file `no-key-hold` does that by hand.
 - Another iDrive version has these places elsewhere. `nbt-aad-id4 --idrive-places` (`aa.sh idrive-places`, asked for by "Save logs") looks for them in iDrive's program file
@@ -83,6 +84,8 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 - The Bluetooth service takes only one service that phones can call (type DevB). Android Auto has it. CarPlay's are only published (DevA), and the
   car calls the iPhone.
 - Withdraw a service **before** disconnecting its phone. The other way round the phone is back at once.
+- After a link that ended, the car can refuse the same Android phone for about half a minute (`NBTevo_E16382A`; the reason is not known). `src/id4_bt.cpp` closes the ended link
+  with `BSS_USPP_Disconnect`, and after the first refusal withdraws and announces the service once. Whether that ends the refusals is not seen in a car yet **(open)**.
 - An iPhone has one iAP2 link, and BMW's music program takes it right after pairing. To get it: `BSS_GAP_ServiceDisconnect` for `BtCtrl` / `IAP1`,
   then `BSS_USPP_Connect`.
 - The car's own hotspot settings are saved before ours are set, and put back on Stop (`src/id4_bt.cpp`).
@@ -121,7 +124,9 @@ order are the same in iDrive 4's program. **Not seen in a car yet (open).**
 
 - MOST function block 54, instance 00: C13 sets the ticks (01 telephone, 02 audio, 04 data, 10 additional telephone), C12 disconnects, C11 connects (1 telephone, 3 audio).
 - `id4_bt.cpp` says which iPhone in `/dev/shmem/nbt-carplay-bt-phone`, and how far: `tel` while our iAP2 link over Bluetooth is alive, which needs Audio and carries song,
-  calls and directions; `both` when it has ended, and by cable. In every log from a MINI F54 it ended 1 to 12 s after CarPlay had started. How that is in other cars is not known **(open)**.
+  calls and directions; `both` when it has ended, and by cable. In every log from a MINI F54 it ended 1 to 12 s after CarPlay had started, in an F36 (`NBTevo_E16202A`) about 1 s after, both times it
+  was seen. From then on no song, call or directions come over it, so "Song in cluster" stays empty without a cable. In the F36 our own
+  request to take Telephone off went out in the same second; whether that ends it is not known: compare with `NBT_PHONE_TICKS=0`. How that is in other cars is not known **(open)**.
 - Given back 4 s after CarPlay, and when `nbt-aad` ends. `phone-ticks.off` in the folder `NbtAad4` is there from before the first request until the car has answered the last
   one, so after a power cut the next start does it. `phone-ticks.user` has the driver's own choice, if he made one in iDrive while `nbt-aad` ran; else both go on. Both files have the
   phone's Bluetooth address in them and are not part of "Save logs".
@@ -192,8 +197,10 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
 - An adapter is left alone for its first 5 seconds (not one with an RTL8821AU, whose start is not hurt by it). On the original NBT, BMW's media launcher resets an unknown USB device 2 to 3 seconds after it appears.
 - **Adapters with Wi-Fi and Bluetooth in one** (TP-Link Archer T2UB Nano, `0bda:c820` or `2357:013c`): `nbt-wifi` finds the Wi-Fi part, which is not the first interface. On the original NBT, `io-usb` refused
   the whole device, because the Bluetooth sound has endpoints of size 0 ("Endpoint has wMaxPacketSize of zero" in the system log). With that check changed the adapter ran there. Nothing like it is done
-  here. The check is not in QNX 6.5.0's own `io-usb` (2010) but in the original NBT's (6.5.0 SP1, January 2013). On iDrive 4 the adapter is tested in a car with
-  `NBTevo_D15252I`, while a log from `NBTevo_E16202A` shows the check in its `io-usb`. Which other versions have it is not known **(open)**. "Save logs" of the installer says it (`usb_program` in `installer/headunit.py`). In 1.7.1 it found no `io-usb`, though it runs: it read over `/net`, where a folder that is a link leads elsewhere. A change needs that `io-usb`, for ARM, at hand.
+  here, and it is not needed: iDrive 4's `io-usb` (ARM, 2014-11-12, the same file in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`) has the same words, but writes them into the system log and goes
+  on; the original NBT's (6.5.0 SP1, January 2013) goes back with an error at that place. Afterwards the size is only divided by when something is sent to such an endpoint, and nobody uses the adapter's
+  Bluetooth. This was read in the program; in a car the adapter is tested with `NBTevo_D15252I`, whose `io-usb` we have not seen. "Save logs" of the installer tells which one a head unit has (`usb_program` in
+  `installer/headunit.py`). In 1.7.1 it found no `io-usb`, though it runs: it read over `/net`, where a folder that is a link leads elsewhere.
 - Linux's drivers read numbers at odd addresses. ARM allows that if the system does. `nbt-wifi` tries it at its start, asks the system for it if needed, and says the result in its log
   ("reading numbers at odd addresses").
 - `aa.sh wifilog` shows the log; `nbt-wifi --probe` names the adapter that the USB stack sees.
