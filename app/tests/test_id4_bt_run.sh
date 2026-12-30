@@ -126,6 +126,17 @@ for w in p a i s n; do
         for i in $(seq 50); do grep -q both "$t/nbt-carplay-bt-phone" && break; sleep 0.1; done
         check "our link has ended: Audio is not needed either" '[ "$(cat "$t/nbt-carplay-bt-phone")" = "02:AB:CD:00:05:A8 both" ]'
         mv "$t/node.was" "$t/nbtcp0"
+        # the iPhone left the Wi-Fi in the middle: nbt-carplay ends the session and asks for a new link over Bluetooth
+        for i in $(seq 200); do [ "$(grep -c "took our call\|the iPhone calls: accepted" "$t/log")" -ge 2 ] && break
+            [ $i = 20 ] && { rm "$t/nbt-carplay-sound"; printf "idle 12 0 0 0 0 -\n" > "$t/nbt-aad-state"; }; sleep 0.1; done
+        k=$(grep -c "took our call" "$t/log"); touch "$t/nbt-carplay-sound"; printf "connected 12 1 0 0 0 carplay\n" > "$t/nbt-aad-state"
+        touch "$t/nbt-carplay-relink"; sleep 3
+        check "over the hotspot: no new link while the session is up" '! grep -q "CarPlay starts again" "$t/log"'
+        rm "$t/nbt-carplay-sound"; printf "idle 12 0 0 0 0 -\n" > "$t/nbt-aad-state"; until_log "CarPlay starts again"
+        for i in $(seq 200); do [ "$(grep -c "took our call" "$t/log")" -gt $k ] && break; sleep 0.1; done
+        check "over the hotspot: the session over, a new link" 'grep -q "CarPlay starts again" "$t/log" && [ "$(grep -c "took our call" "$t/log")" -gt $k ] && [ ! -e "$t/nbt-carplay-relink" ]'
+        touch "$t/nbt-carplay-sound"; printf "connected 12 1 0 0 0 carplay\n" > "$t/nbt-aad-state"
+        n=$(grep -c "link to the iPhone closed" "$t/log"); for i in $(seq 100); do [ "$(grep -c "link to the iPhone closed" "$t/log")" -ge $((n+2)) ] && break; sleep 0.1; done
         : > "$t/calls"
     fi
     sleep 0.6; kill -TERM $p; wait $p; rc=$?

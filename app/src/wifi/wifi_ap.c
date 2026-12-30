@@ -822,6 +822,11 @@ static void data_in(struct ap* ap, const unsigned char* f, unsigned n)
         msdu_in(ap, f + 16, f + 10, body, body_n, prot);
         return;
     }
+    /* That bit is not authenticated (CCMP leaves it out), so an ordinary frame can be passed off as an A-MSDU: its SNAP
+     * header is then the first subframe's address (CVE-2020-24588). And none in the clear: a phone's EAPOL frames never
+     * come in one (CVE-2020-26144). */
+    if (!prot || body_n < 14 || !memcmp(body, SNAP, 6))
+        return;
     {   /* A-MSDU: subframes of DA, SA, length, MSDU, padded to 4 bytes */
         unsigned at = 0;
         while (at + 14 <= body_n) {

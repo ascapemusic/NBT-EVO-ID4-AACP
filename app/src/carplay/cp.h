@@ -38,6 +38,8 @@ enum { STEP_USB = 1, STEP_FIRST, STEP_LINK, STEP_CHECK, STEP_WIFI, STEP_SECURE, 
 void cp_step(int rank, const char* text);
 void cp_step_over(void);
 long long ms_now(void);
+void cp_heard(void);         /* the session's iPhone sent something */
+unsigned cp_silent_ms(void); /* ... that long ago */
 void sleep_ms(unsigned ms);
 
 void put16(unsigned char* p, unsigned v);
@@ -250,7 +252,7 @@ struct decoder;
 struct decoder* decoder_open(int codec, int rate, int channels);
 int decoder_rate(const struct decoder* d);       /* of the output */
 int decoder_channels(const struct decoder* d);
-int decoder_run(struct decoder* d, const unsigned char* in, unsigned n, short* out, unsigned max_frames);   /* frames */
+int decoder_run(struct decoder* d, const unsigned char* in, unsigned n, short* out, unsigned max_frames);   /* frames; out: 2 * max_frames */
 void decoder_close(struct decoder* d);
 struct encoder;
 struct encoder* encoder_open(int rate, int channels);

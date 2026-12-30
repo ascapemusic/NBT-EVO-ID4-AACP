@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 //
-// Manual gearbox: reverse -> neutral (handbrake on, no P) leaves iDrive's park-assist view up, because park assist
-// only ends when the car drives off or the driver closes it. An automatic ends it by going to P. NBT_NEUTRAL_RESUME_S
-// (seconds, default 5, 0 = off) brings Android Auto back once the car has sat in neutral that long straight after
-// reverse. Pure state machine so it can be host-tested (tests/test_neutral_resume.cpp).
+// Reverse -> neutral: NBT_NEUTRAL_RESUME_S (seconds, default 5, 0 = off) puts Android Auto's picture up once more when the car
+// has sat in neutral that long straight after reverse, as iDrive's camera page may have come over it. main.cpp leaves the
+// parking view alone while park assist is on. Pure state machine so it can be host-tested (tests/test_neutral_resume.cpp).
 #ifndef NBT_NEUTRAL_RESUME_HPP
 #define NBT_NEUTRAL_RESUME_HPP
 
@@ -44,6 +43,14 @@ private:
     bool fired_;
     uint32_t since_;
 };
+
+// What to do then. The parking view is iDrive's for as long as park assist is on, unless the driver has pressed Open over it.
+enum NeutralDue { kNeutralNothing, kNeutralDriverLeft, kNeutralParkingView, kNeutralShow };
+inline NeutralDue neutralDue(bool due, bool driverLeft, bool parkAssist, bool openedOverPark) {
+    if (!due) return kNeutralNothing;
+    if (driverLeft) return kNeutralDriverLeft;
+    return parkAssist && !openedOverPark ? kNeutralParkingView : kNeutralShow;
+}
 
 } // namespace nbt
 

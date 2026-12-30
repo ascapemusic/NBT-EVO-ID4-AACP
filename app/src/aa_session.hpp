@@ -228,6 +228,10 @@ private:
 
     uint32_t av_session_[32];    // AV session id per channel from START_INDICATION; echoed in media acks (session thread)
     std::map<uint8_t, std::vector<uint8_t> > reassembly_;
+    // Unfinished messages of all channels: together at most kMaxReassembly, or all are dropped.
+    enum { kMaxReassembly = 16 * 1024 * 1024 };
+    size_t reassemblyHeld() const;
+    bool plain_told_;            // session thread: a plain frame on a channel other than 0 after the handshake was logged
     std::map<uint8_t, uint32_t> reassembly_total_;   // size the phone announced on the FIRST fragment
     std::map<uint8_t, uint32_t> reassembly_wire_;    // sum of the fragment length fields
     uint32_t media_frames_;

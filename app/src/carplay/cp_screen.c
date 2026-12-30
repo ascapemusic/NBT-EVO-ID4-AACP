@@ -148,6 +148,7 @@ static int read_all(int s, unsigned char* b, unsigned n)
         }
         if (r <= 0)
             return -1;
+        cp_heard();
         b += r;
         n -= (unsigned)r;
     }

@@ -72,6 +72,19 @@ long long ms_now(void)
     return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
 }
 
+static volatile unsigned g_heard;   /* 32 bits: written by several threads without a lock */
+
+void cp_heard(void)
+{
+    g_heard = (unsigned)ms_now();
+}
+
+unsigned cp_silent_ms(void)
+{
+    const unsigned heard = g_heard;   /* first: a later one must not make this negative */
+    return (unsigned)ms_now() - heard;
+}
+
 void sleep_ms(unsigned ms)
 {
     struct timespec t;

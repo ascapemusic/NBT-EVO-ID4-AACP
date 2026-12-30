@@ -92,6 +92,8 @@ gcc $F $S "${I[@]}" -o "$t/bplist-test" src/carplay/test_bplist_host.c src/carpl
 part "$t/bplist-test"
 gcc $F $S -DLOG_MAX=60000 -Wall -Wextra "${I[@]}" -o "$t/util-test" src/carplay/test_util_host.c $P "$O/lib.a" -lpthread
 part "$t/util-test" "$t"
+gcc $F $S -Wall -Wextra -o "$t/address-test" tests/test_own_address.c
+part "$t/address-test"
 gcc $F $S -Wall -Wextra "${I[@]}" -o "$t/annexb-test" src/carplay/test_annexb_host.c
 part "$t/annexb-test"
 gcc $F $S "${I[@]}" -o "$t/input-test" src/carplay/test_input_host.c -lpthread

@@ -367,6 +367,13 @@ void AASession::releaseSocket() {
     }
 }
 
+size_t AASession::reassemblyHeld() const {
+    size_t held = 0;   // capacity: a buffer keeps its memory after clear()
+    for (std::map<uint8_t, std::vector<uint8_t> >::const_iterator i = reassembly_.begin(); i != reassembly_.end(); ++i)
+        held += i->second.capacity();
+    return held;
+}
+
 bool AASession::start(int client_fd) {
     pthread_mutex_lock(&lifecycle_mutex_);
 
@@ -390,6 +397,8 @@ bool AASession::start(int client_fd) {
     reassembly_.clear();
     reassembly_total_.clear();
     reassembly_wire_.clear();
+    cryptor_.cleanup();   // the last phone's handshake does not count for this one
+    plain_told_ = false;
     sps_pps_cache_.clear();
     pthread_mutex_lock(&queue_mutex_);
     input_ready_ = false;
@@ -1156,6 +1165,18 @@ void AASession::sessionLoop() {
                 break;
             }
 
+            // Until the TLS handshake is through there is only the control channel: the phone learns of the others from
+            // our (encrypted) ServiceDiscoveryResponse. Anything else comes from no phone.
+            if (channel != 0 && !(flags & 0x08)) {
+                if (!cryptor_.isHandshakeComplete()) {
+                    if (!plain_told_) printf("[AASession] plain frame on channel %u before the TLS handshake: dropped\n", channel);
+                    plain_told_ = true;
+                    continue;
+                }
+                if (!plain_told_) printf("[AASession] plain frame on channel %u after the TLS handshake (flags 0x%02X)\n", channel, flags);
+                plain_told_ = true;
+            }
+
             // Decrypt payload if frame has encryption flag (0x08)
             g_crumb_stage = 2;
             decrypted_chunk.clear();
@@ -1200,6 +1221,13 @@ void AASession::sessionLoop() {
                 reassembly_[channel].clear();
                 reassembly_total_.erase(channel);
                 reassembly_wire_.erase(channel);
+                continue;
+            }
+            if (frame_type != 0x03 && reassemblyHeld() + decrypted_chunk.size() > (size_t)kMaxReassembly) {
+                printf("[AASession] Reassembly overflow, all channels together: dropping their fragments.\n");
+                reassembly_.clear();   // the memory too
+                reassembly_total_.clear();
+                reassembly_wire_.clear();
                 continue;
             }
 
@@ -1475,6 +1503,9 @@ void AASession::sessionLoop() {
                                status);
 
                         // Step 2: Initialize Cryptor with mTLS cert and send TLS ClientHello
+                        // By cable the other end is what the driver plugged in, and a wireless adapter shows a certificate
+                        // of its own. Over Wi-Fi it has to be an Android Auto phone's. NBT_AA_ANY_PHONE=1: no check.
+                        cryptor_.setAnyPeer(cable_ || nbt::envFlag("NBT_AA_ANY_PHONE") > 0);
                         if (cryptor_.init()) {
                             std::vector<uint8_t> tls_client_hello;
                             if (cryptor_.startHandshake(tls_client_hello)) {
@@ -1501,6 +1532,12 @@ void AASession::sessionLoop() {
                                static_cast<unsigned int>(tls_out.size()));
                     }
 
+                    if (cryptor_.refused()) {
+                        nbt::aaStep("Android Auto: this phone is not accepted");
+                        printf("[AASession] this is not an Android Auto phone we know (see [AACryptor] above): ending the session. "
+                               "NBT_AA_ANY_PHONE=1 in the file settings turns the check off\n");
+                        break;
+                    }
                     if (cryptor_.isHandshakeComplete()) {
                         printf("[AASession] >>> TLS Handshake Complete! Sending AuthCompleteNotification...\n");
                         sendAuthComplete();

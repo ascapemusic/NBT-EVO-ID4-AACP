@@ -76,6 +76,23 @@ int main() {
         assert(!nr.update(N, R, N, 0x00000100u, kDelay));
         assert(nr.update(N, R, N, 0x00001000u, kDelay));
     }
+    // Issue 38, R then N with park assist on: the parking view stays, for good. Without park assist, or when the driver has
+    // pressed Open over it, the picture comes; never after the driver has left it for iDrive.
+    {
+        NeutralResume nr;
+        int shown = 0, kept = 0;
+        nr.update(R, R, N, 0, kDelay);
+        for (uint32_t t = 0; t < 60000; t += 250) {
+            const nbt::NeutralDue d = nbt::neutralDue(nr.update(N, R, N, t, kDelay), false, true, false);
+            shown += d == nbt::kNeutralShow;
+            kept += d == nbt::kNeutralParkingView;
+        }
+        assert(shown == 0 && kept == 1);
+        assert(nbt::neutralDue(true, false, false, false) == nbt::kNeutralShow);
+        assert(nbt::neutralDue(true, false, true, true) == nbt::kNeutralShow);
+        assert(nbt::neutralDue(true, true, true, false) == nbt::kNeutralDriverLeft && nbt::neutralDue(true, true, false, false) == nbt::kNeutralDriverLeft);
+        assert(nbt::neutralDue(false, false, false, false) == nbt::kNeutralNothing);
+    }
     printf("test_neutral_resume OK\n");
     return 0;
 }

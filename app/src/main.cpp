@@ -114,6 +114,8 @@
 #include "car/gps.hpp"
 #include "car/vehicle.hpp"
 #include "car/gear.hpp"
+#include "car/quick_keys.hpp"
+#include "quick_open.hpp"
 #include "car/car_calls.hpp"               // the iPhone's calls in the cluster and in iDrive
 #include "car/phone_link.hpp"
 #include "car/cameras.hpp"
@@ -176,6 +178,7 @@ static nbt::car::Cameras g_cameras;          // side view, night vision
 static nbt::car::PhoneLink g_phoneLink;          // the iPhone's ticks in the car's Bluetooth settings
 static nbt::car::CarCalls g_carCalls;
 static nbt::car::CarGear g_carGear;          // the car's gear: a consumer of g_most
+static nbt::car::QuickKeys g_quickKeys;      // iDrive's keys 1 to 8: a consumer of g_most
 static nbt::car::CarFile g_carFile;          // the same for CarPlay
 static bool g_carplayOn = false;             // main thread
 static nbt::car::CarGps g_carGps;            // the car's position and heading for the phone: a consumer of g_most
@@ -185,8 +188,10 @@ static volatile sig_atomic_t g_mainWake = 0;   // cuts the main loop's 250 ms sl
 
 // ---- Single instance + control port (NBT_CTL=0 disables, NBT_CTL_PORT overrides 52790) -------------------
 // The first instance owns UDP 127.0.0.1:52790; a later one finds the port taken, sends "show" to the running daemon and
-// exits before touching the screen or Bluetooth. The menu app sends "show" (its Open row), "pdc <n>", "gear <n>" and "daynight <n>".
+// exits before touching the screen or Bluetooth. The menu app sends "show" (its Open row), "quick" (its page opened
+// with one of the keys 1 to 8), "pdc <n>", "gear <n>" and "daynight <n>".
 static volatile sig_atomic_t g_showReq = 0;
+static volatile sig_atomic_t g_quickReq = 0;   // the same from one of the keys 1 to 8 ("quick"): not over reverse, park assist or a camera
 static volatile sig_atomic_t g_hideReq = 0;   // MENU, a key that is iDrive's, or the BMW icon on CarPlay's home screen
 static int g_ctlFd = -1;
 
@@ -341,6 +346,7 @@ static void* ctlThread(void*) {
             sendto(g_ctlFd, pong, 4, 0, (struct sockaddr*)&from, flen);
         }
         else if (!strncmp(buf, "show", 4)) { printf("[Ctl] 'show' (the menu's Open): the picture to the front.\n"); g_showReq = 1; }
+        else if (!strncmp(buf, "quick", 5)) { g_quickReq = 1; g_mainWake = 1; }
         else if (!strncmp(buf, "pdc ", 4)) {
             int v = atoi(buf + 4);
             const bool changed = v != g_pdc;
@@ -891,7 +897,11 @@ static void onCarVolume(const nbt::car::CarVolume& v, void*) {
 // NAV MAP; default none: the menu's Open row does that). Set in main().
 static const char* g_showKey = NULL;
 static nbt::DoublePress g_showPress;
+// The last press of a key 1 to 8 or of the controller, for the menu entry (quick_open.hpp). Both on the DSI callback thread.
+static const char* const kLastPress = "/dev/shmem/nbt-aad-last-press";
+static void onQuickKey(int key, bool, void*) { nbt::notePress(kLastPress, key, monoMs()); }   // the release too: iDrive may wait for it
 static void onCarInput(const char* what, void*) {
+    if (what && !strcmp(what, "PUSH")) nbt::notePress(kLastPress, 0, monoMs());
     if (g_showKey && what && !strcmp(what, g_showKey) && g_showPress.press(monoMs(), 800)) {
         printf("[Input] %s pressed twice: back to Android Auto\n", what);
         g_showReq = 1;
@@ -1256,6 +1266,8 @@ int main(int argc, char* argv[]) {
         printf("[Main] car volume input failed to start.\n");
     if (!g_most.requireConsumer("gear", g_carGear.attach(g_most, &onCarGear, NULL)))
         printf("[Main] car gear failed to start.\n");
+    if (!g_most.requireConsumer("keys 1 to 8", g_quickKeys.attach(g_most, &onQuickKey, NULL)))
+        printf("[Main] keys 1 to 8 failed to start.\n");
     if (nbt::envFlag("NBT_CAMERA_ACTION") == 0) printf("[Camera] NBT_CAMERA_ACTION=0: the picture stays over the side cameras and night vision\n");
     else if (!g_most.requireConsumer("cameras", g_cameras.attach(g_most, &g_mainWake)))
         printf("[Main] side cameras and night vision: failed to start.\n");
@@ -1302,9 +1314,9 @@ int main(int argc, char* argv[]) {
     bool was_park = false;
     bool was_camera = false, camera_dismissed = false;   // side view or night vision, the same way
     bool park_dismissed = false;   // the menu's Open chosen while park assist is active: the phone until it ends
-    // Manual gearbox: reverse -> neutral + handbrake leaves park assist (and with it iDrive's parking view) up, since only P
-    // or driving off ends it. NBT_NEUTRAL_RESUME_S=<s> (default 5, 0 = off) brings the picture back after that many seconds
-    // in neutral straight after reverse, as the menu's Open does.
+    // Reverse -> neutral: NBT_NEUTRAL_RESUME_S=<s> (default 5, 0 = off) puts the picture up once more after that many seconds, in
+    // case iDrive's camera page came over it. Never over the parking view: with a manual gearbox park assist stays on in
+    // neutral, and the driver may still be parking (issue 38). The picture is back when park assist ends, or with Open.
     const uint32_t neutral_resume_ms = (uint32_t)nbt::envRange("NBT_NEUTRAL_RESUME_S", 5, 0, 3600) * 1000u;
     nbt::NeutralResume neutral_resume;
     bool neutral_wait_logged = false;
@@ -1397,6 +1409,12 @@ int main(int argc, char* argv[]) {
             g_carExit = 1;
             printf("[Focus] the driver left the phone's picture: iDrive gets the screen\n");
         }
+        if (g_quickReq) {
+            g_quickReq = 0;
+            const char* const why = !act ? "no phone session" : was_reverse ? "reverse" : was_park ? "park assist" : was_camera ? "a camera" : "";
+            printf("[Keys 1-8] our page was opened with a key: %s%s\n", *why ? "the picture stays away: " : "the phone's picture", why);
+            if (!*why) g_showReq = 1;
+        }
         if (g_showReq) {
             g_showReq = 0;
             g_userExit = 0;
@@ -1423,14 +1441,16 @@ int main(int argc, char* argv[]) {
         } else if (!neutral_resume.waiting()) {
             neutral_wait_logged = false;
         }
-        if (neutral_due) {
-            if (g_userExit) {
+        const nbt::NeutralDue due = nbt::neutralDue(neutral_due, g_userExit, park_raw, park_dismissed);
+        if (due != nbt::kNeutralNothing) {
+            if (due == nbt::kNeutralDriverLeft) {
                 printf("[Gear] [%9.3f] %u s in neutral after reverse: Android Auto stays minimized (driver exited it)\n",
                        upSec(), neutral_resume_ms / 1000u);
+            } else if (due == nbt::kNeutralParkingView) {
+                printf("[Gear] [%9.3f] %u s in neutral after reverse: park assist is on, its view stays\n", upSec(), neutral_resume_ms / 1000u);
             } else {
-                printf("[Gear] [%9.3f] %u s in neutral after reverse: back to Android Auto%s\n", upSec(),
-                       neutral_resume_ms / 1000u, park_raw ? " over the park-assist view" : "");
-                if (park_raw) park_dismissed = true;     // like the iDrive entry during park assist: AA until it ends
+                printf("[Gear] [%9.3f] %u s in neutral after reverse: back to Android Auto\n", upSec(),
+                       neutral_resume_ms / 1000u);
                 force_show = true;                       // re-assert even if we think it is up (HMI may have raised the camera)
                 if (act && !overlay_on) g_session.postVideoFocus(true);   // phone resumes projecting if it paused
             }

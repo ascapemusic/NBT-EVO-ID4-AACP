@@ -55,8 +55,10 @@ SRC_test_car_gps           := src/car/geoid.cpp src/car/gps.cpp src/most/client.
 SRC_test_car_vehicle       := src/car/vehicle.cpp src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_sdr               := src/sdr_builder.cpp
 SRC_test_bt_addr           := src/sdr_builder.cpp
+SRC_test_aa_certificate    :=
+SRC_test_session_phone     := src/aa_cryptor.cpp src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_control   := src/aa_cryptor.cpp src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
-SRC_test_session_fragments := src/aa_cryptor.cpp src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
+SRC_test_session_fragments := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_lifecycle := src/aa_cryptor.cpp src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_bye       := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_owner     :=
@@ -77,6 +79,7 @@ SRC_test_aa_back_home      :=
 SRC_test_phone_front       :=
 SRC_test_cluster_arrows    :=
 SRC_test_keys_back         :=
+SRC_test_quick_keys        := src/car/input_activity.cpp src/car/ccs_input.cpp src/car/volume_input.cpp src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_usb_sticks        :=
 SRC_test_wheel_songs       :=
 SRC_test_rhmiapp_cp4       :=
@@ -126,15 +129,19 @@ $(OUT)/test_own_video: CXXFLAGS += -I$(ROOT)/tests/qnx_stub
 # These #include aa_session.cpp or aa_session.hpp, and with several sources -MF keeps only the last one's dependencies:
 # without these lines, a change to the session or a header it pulls in would not rebuild them.
 SESSION_DEPS := $(ROOT)/src/aa_session.cpp $(ROOT)/src/aa_session.hpp $(ROOT)/src/aa_sensor_msg.hpp $(ROOT)/src/aa_proto.hpp
+$(OUT)/test_quick_keys: $(addprefix $(ROOT)/src/,quick_open.hpp car/quick_keys.hpp car/cameras.hpp most/client.hpp)
 $(OUT)/test_session_sensors: $(SESSION_DEPS) stub_cryptor.hpp
 $(OUT)/test_session_rx_timeout: $(SESSION_DEPS) stub_cryptor.hpp
 $(OUT)/test_session_bye: $(SESSION_DEPS) stub_cryptor.hpp
-$(OUT)/test_session_control $(OUT)/test_session_fragments $(OUT)/test_session_lifecycle: $(SESSION_DEPS)
+$(OUT)/test_aa_certificate: $(ROOT)/src/aa_cryptor.cpp $(ROOT)/src/aa_cryptor.hpp
+$(OUT)/test_session_phone $(OUT)/test_session_control $(OUT)/test_session_fragments $(OUT)/test_session_lifecycle: $(SESSION_DEPS)
 $(OUT)/test_session_lifecycle.tsan: $(SESSION_DEPS)
 
 # Frames are not really encrypted in this one, so it can script the phone without a TLS handshake.
 $(OUT)/test_session_bye: CXXFLAGS += -include stub_cryptor.hpp
 $(OUT)/test_bt_pairing: CXXFLAGS += -include stub_cryptor.hpp
+$(OUT)/test_session_fragments: CXXFLAGS += -include stub_cryptor.hpp
+$(OUT)/test_session_fragments $(OUT)/test_bt_pairing: stub_cryptor.hpp
 # The pretend sound library is found next to the test.
 $(OUT)/test_aa_mic: $(SESSION_DEPS) stub_cryptor.hpp $(OUT)/a2i/liba2i_client.so
 $(OUT)/test_aa_mic: CXXFLAGS += -include stub_cryptor.hpp -Wl,-rpath,'$$ORIGIN/a2i'

@@ -91,6 +91,7 @@
 
 #include "idrive_reboot.hpp"             // the reboot row's two presses and guards
 #include "idrive_key_hold.hpp"           // the controller kept from iDrive's menu under a phone's picture
+#include "../src/quick_open.hpp"         // the page opened with one of the keys 1 to 8
 
 #ifndef NBT_AAD4_HOST_TEST   // the host test brings a stand-in framework of its own
 namespace bmw {
@@ -192,6 +193,9 @@ extern char** environ;
 #endif
 #ifndef NBT_AAD4_KEYS_FILE
 #define NBT_AAD4_KEYS_FILE "/dev/shmem/nbt-aad-keys-phone"   // there: MEDIA, TEL and NAV are the phone's (main.cpp)
+#endif
+#ifndef NBT_AAD4_PRESS_FILE
+#define NBT_AAD4_PRESS_FILE "/dev/shmem/nbt-aad-last-press"   // "<key> <ms>": the last press of a key 1 to 8, or 0: the controller (main.cpp)
 #endif
 #ifndef NBT_AAD4_STATE_FILE
 #define NBT_AAD4_STATE_FILE "/dev/shmem/nbt-aad-state"   // nbt-aad: "<idle|connecting|connected> <pid> <overlay> ..."
@@ -488,6 +492,32 @@ void keyholdTick(bool onScreen, bool connected) {
     keyhold::holdNavUntil(!onScreen && connected && keyhold::g_toPhone && access(NBT_AAD4_NAV_FILE, F_OK) == 0);
 }
 
+// ---- keys 1 to 8 ----
+// The page opened with one of them, and this entry's phone is connected: its picture, as with Open. Without a phone, or with
+// the other entry's, the page stays. nbt-aad decides about reverse, park assist and the cameras.
+nbt::QuickOpen g_quick;
+
+void quickTick() {
+    int key = 0;
+    uint32_t ms = 0;
+    if (!nbt::lastPress(NBT_AAD4_PRESS_FILE, &key, &ms)) return;
+    key = g_quick.by(key, ms, nowMs());
+    if (!key) return;
+    const DaemonState d = readDaemonState();
+    if (d.overlay) return;                         // parked here under the phone's picture
+    const bool ok = d.mine && sendToDaemon("quick");
+    alog("page 10 was opened with key %d: %s", key, ok ? "the phone's picture asked for" : d.connected && !d.mine ? "the other phone is in use, the page stays" : "no phone, the page stays");
+}
+// For the log: the last press before the page opened. "none" with a key used: this car does not tell us its keys.
+void sayOpened() {
+    int key = 0;
+    uint32_t ms = 0;
+    const int32_t ago = nbt::lastPress(NBT_AAD4_PRESS_FILE, &key, &ms) ? (int32_t)(nowMs() - ms) : -1;
+    if (ago < 0 || ago > 10000) alog("page 10: opened (no press in the last 10 s)");
+    else if (key) alog("page 10: opened (key %d, %d ms before)", key, (int)ago);
+    else alog("page 10: opened (controller, %d ms before)", (int)ago);
+}
+
 void refreshStatus(bool force);
 unsigned textId(const char* en);
 void showAutostart();
@@ -530,6 +560,7 @@ void pollTick() {
     refreshStatus(false);
     static unsigned s_polls = 0;
     if (++s_polls % 5 == 0) nightTick();   // once a second
+    quickTick();
     DaemonState d = readDaemonState();
     keyholdTick(d.overlay != 0, d.connected);
     if (!d.mine) d.overlay = 0;            // the other entry parks iDrive for its own phone
@@ -550,10 +581,12 @@ bool onFocus(bool child, const bmw::Parcel& p) {
     bool f = false;
     p.readBool(f);
     (child ? g_onChild : g_onPage) = f;
-    alog("%s: %s", child ? "empty sub-page 15" : "page 10", f ? "opened" : "left");
+    if (f && !child) sayOpened();
+    else alog("%s: %s", child ? "empty sub-page 15" : "page 10", f ? "opened" : "left");
     if (!f && child == g_child) g_leftMs = nowMs() | 1u;
     if (f && child == g_child) g_missed = 0;
-    if (f && !child) { refreshStatus(true); showAutostart(); showConnection(); showSound(); showCluster(); showKeys(); }
+    if (f && !child) { refreshStatus(true); showAutostart(); showConnection(); showSound(); showCluster(); showKeys(); g_quick.opened(nowMs()); quickTick(); }
+    else if (!child) g_quick.left();
     return true;
 }
 bool onPageFocus(void*, const bmw::Parcel& p) { return onFocus(false, p); }
@@ -735,6 +768,7 @@ bool serviceAlive() {
 enum RunKind { kRunNone, kRunStart, kRunStop, kRunReboot };
 RunKind g_run = kRunNone;   // what aa.sh was last asked to do
 uint32_t g_runMs = 0;
+const char* g_runArgs = "";   // ... in its words
 
 // aa.sh <args> from this app's folder, not waited for (it takes up to ~90 s).
 bool runScript(const char* args, RunKind kind) {
@@ -743,6 +777,7 @@ bool runScript(const char* args, RunKind kind) {
         return false;
     }
     g_run = kind;
+    g_runArgs = args;
     g_runMs = nowMs() | 1u;
 #ifdef NBT_AAD4_HOST_TEST
     nbtAad4TestRun(args);
@@ -829,6 +864,7 @@ void setText(unsigned model, const char* en) {
     else if (g_app) g_app->updateModel(model, bmw::TextID(id));
 }
 
+bool stillStarting();
 void refreshStatus(bool force) {
     static char last[64] = "";
     char now[64];
@@ -840,6 +876,7 @@ void refreshStatus(bool force) {
     const bool recent = g_runMs && (int32_t)(nowMs() - g_runMs) < 100000;
     if (g_run == kRunStop && recent && (changing() || (int32_t)(nowMs() - g_runMs) < 1500)) snprintf(now, sizeof now, "Stopping...");
     else if (alive && d.connected && !d.mine) snprintf(now, sizeof now, "Waiting: {other} is in use");
+    else if (stillStarting() && strstr(g_runArgs, "restart")) { if (!stepText(now, sizeof now)) snprintf(now, sizeof now, "Starting..."); }
     else if (alive && !(kCarplay && d.connected) && access(NBT_AAD4_TRUST_FILE, F_OK) != 0 && stepText(now, sizeof now)) {}
     else if (alive && !d.connected && adapterMissing()) snprintf(now, sizeof now, "Waiting for the Wi-Fi adapter");
     else if (alive && kCarplay) snprintf(now, sizeof now, "%s", d.connected ? "iPhone connected" :
@@ -894,8 +931,20 @@ bool onOpen(void*, const bmw::Parcel&) {
     return true;
 }
 
+// A start or restart that the driver asked for here is still at work ("later" is the start with the car). aa.sh takes its lock within a second and holds it to the end.
+bool stillStarting() {
+    const int32_t ms = (int32_t)(nowMs() - g_runMs);
+    return g_run == kRunStart && !strstr(g_runArgs, "later") && g_runMs && (ms < 1500 || (ms < 100000 && changing()));
+}
+
 bool onRestart(void*, const bmw::Parcel&) {
     if (underAndroidAuto("restart")) return true;
+    // Every press used to start one more aa.sh: 26 in 54 s, one after the other, and the head unit stood still (MINI, 2026-12-30)
+    if (stillStarting()) {
+        alog("restart: still at work, not started again");
+        refreshStatus(true);
+        return true;
+    }
     alog("restart selected");
     runScript(kCmdRestart, kRunStart);
     refreshStatus(true);

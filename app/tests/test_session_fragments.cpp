@@ -3,6 +3,7 @@
 // Exercise the real session's per-channel reassembly with plaintext frames.
 #include "aa_session.hpp"
 #include <assert.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -31,6 +32,15 @@ static void readExact(int fd, unsigned char* data, size_t n) {
         const ssize_t result = read(fd, data + got, n - got);
         assert(result > 0);
         got += (size_t)result;
+    }
+}
+
+static void writeAll(int fd, const unsigned char* p, size_t n) {
+    while (n) {
+        const ssize_t w = write(fd, p, n);
+        assert(w > 0);
+        p += w;
+        n -= (size_t)w;
     }
 }
 
@@ -90,6 +100,25 @@ static void run(const char* scenario) {
         checkpoint(sv[1], received, 1);
         frame(sv[1], 3, whole, 4);
         checkpoint(sv[1], received, 2);
+    } else if (!strcmp(scenario, "flood")) {
+        // Six channels with 7 MB each and no end: under the limit of one channel, together over the limit of all.
+        std::vector<unsigned char> big(4 + 60000, 0);
+        long most = 0;
+        for (unsigned c = 20; c < 26; ++c)
+            for (unsigned k = 0; k < 120; ++k) {
+                const bool first = k == 0;
+                const unsigned char head8[8] = { (unsigned char)c, (unsigned char)(first ? 1 : 0), 60000 >> 8, 60000 & 0xff, 0, 0x7f, 0, 0 };
+                writeAll(sv[1], head8, first ? 8 : 4);
+                writeAll(sv[1], &big[4], 60000);
+                const long held = (long)mallinfo2().uordblks + (long)mallinfo2().hblkhd;
+                if (held > most) most = held;
+            }
+        checkpoint(sv[1], received, 0);
+        printf("most memory in use: %ld MB\n", most >> 20);
+        assert(most < 40L << 20);
+        frame(sv[1], 1, head, 2);          // and a message in pieces still gets through
+        frame(sv[1], 2, tail, 2);
+        checkpoint(sv[1], received, 1);
     } else {
         // Both FIRST/LAST and FIRST/MIDDLE/LAST still deliver once.
         frame(sv[1], 1, head, 2);
@@ -108,7 +137,7 @@ static void run(const char* scenario) {
 int main(int argc, char** argv) {
     alarm(20);
     signal(SIGPIPE, SIG_IGN);
-    const char* const scenarios[] = { "orphan", "bulk", "valid" };
+    const char* const scenarios[] = { "orphan", "bulk", "valid", "flood" };
     for (size_t i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); ++i) {
         if (argc == 1 || (argc == 2 && !strcmp(argv[1], scenarios[i]))) {
             run(scenarios[i]);

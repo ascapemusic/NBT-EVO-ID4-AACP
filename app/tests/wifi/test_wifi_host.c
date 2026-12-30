@@ -657,6 +657,37 @@ static void test_ap(void)
         g_eth_n = 0;
         ap_rx(&ap, plain, pl);   /* in the clear after the handshake: dropped */
         check("unencrypted IPv4 after the handshake: dropped", g_eth_n == 0);
+        {   /* A-MSDUs: one subframe with the IP packet. The bit that says so is not under CCMP's protection */
+            unsigned char sub[26 + 14 + 18];
+            memset(sub, 0, sizeof(sub));
+            memcpy(sub, plain, 26);
+            sub[24] = 0x80;
+            memcpy(sub + 26, BSSID, 6);
+            memcpy(sub + 32, IPHONE, 6);
+            sub[39] = 18;
+            memcpy(sub + 40, "\xaa\xaa\x03\x00\x00\x00\x08\x00", 8);
+            memcpy(sub + 48, "\x45hello-ip", 10);
+            k = (unsigned)ccmp_encrypt(ptk + 32, sub, 26, sizeof(sub), 2, 0, enc);
+            g_eth_n = 0;
+            ap_rx(&ap, enc, k);
+            check("an A-MSDU from the iPhone: its packet taken", g_eth_n == 24 && !memcmp(g_eth + 14, "\x45hello-ip", 10));
+            /* an ordinary frame with the bit set in the air: SNAP read as an address, then a packet of the attacker's */
+            {
+                unsigned char trick[26 + 16 + 32];
+                memset(trick, 0, sizeof(trick));
+                memcpy(trick, plain, 26);
+                memcpy(trick + 26, "\xaa\xaa\x03\x00\x00\x00\x08\x00", 8);   /* + 12: length 0, the next subframe at + 16 */
+                memcpy(trick + 42, sub + 26, 32);
+                k = (unsigned)ccmp_encrypt(ptk + 32, trick, 26, sizeof(trick), 3, 0, enc);
+            }
+            enc[24] |= 0x80;
+            g_eth_n = 0;
+            {
+                const unsigned before = ap.sta.rx_frames;
+                ap_rx(&ap, enc, k);
+                check("an ordinary frame passed off as an A-MSDU: decrypts, and is dropped", ap.sta.rx_frames == before + 1 && g_eth_n == 0);
+            }
+        }
     }
     /* from the stack to the iPhone: QoS data under the TK at MCS 7; multicast: under the GTK */
     {

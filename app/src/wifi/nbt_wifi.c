@@ -138,8 +138,9 @@ static long long ms_now(void)
     return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
-void random_bytes(unsigned char* out, unsigned n)
+int random_bytes(unsigned char* out, unsigned n)
 {
+    static volatile int told;
     int fd = open("/dev/urandom", O_RDONLY);
     unsigned got = 0;
     if (fd < 0)
@@ -158,7 +159,13 @@ void random_bytes(unsigned char* out, unsigned n)
             x = x * 6364136223846793005ULL + 1442695040888963407ULL;
             out[got] = (unsigned char)(x >> 56);
         }
+        if (!told) {
+            told = 1;
+            say("wifi: no random numbers from the system: the clock is used, which can be guessed");
+        }
+        return -1;
     }
+    return 0;
 }
 
 /* a phone's for the log: its end only */
@@ -759,7 +766,10 @@ static int make_passphrase(char* out, unsigned size)
     unsigned i;
     if (size < 17)
         return -1;
-    random_bytes(r, 16);
+    if (random_bytes(r, 16)) {   /* it would be kept for good */
+        say("wifi: no passphrase is made without real random numbers");
+        return -1;
+    }
     for (i = 0; i < 16; ++i)
         out[i] = set[r[i] % (sizeof(set) - 1)];
     out[16] = 0;

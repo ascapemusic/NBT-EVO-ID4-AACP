@@ -44,12 +44,16 @@ static Bytes readReply(int fd) {
     return body;
 }
 
+static int g_nav;
+static void onNav(uint16_t, const uint8_t*, size_t, void*) { ++g_nav; }
+
 int main() {
     alarm(20);
     signal(SIGPIPE, SIG_IGN);
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
     AASession session;
+    session.setNavStatusCallback(onNav, NULL);
     assert(session.start(sv[0]));
     const int phone = sv[1];
 
@@ -100,6 +104,16 @@ int main() {
         sendPlain(phone, bytes(focus));
         sendPlain(phone, bytes(ping));
         assert(readReply(phone) == bytes(want));
+    }
+    // No TLS handshake has run: a plain frame on another channel is dropped, and the session goes on.
+    {
+        const uint8_t turn[] = { 10, 0x03, 0, 4, 0x80, 0x06, 0x08, 0x01 };
+        const uint8_t ping[] = { 0x00, 0x0B, 0x08, 0x09 };
+        const uint8_t want[] = { 0x00, 0x0C, 0x08, 0x09 };
+        assert(write(phone, turn, sizeof(turn)) == (ssize_t)sizeof(turn));
+        sendPlain(phone, bytes(ping));
+        assert(readReply(phone) == bytes(want));
+        assert(g_nav == 0);
     }
 
     session.stop();

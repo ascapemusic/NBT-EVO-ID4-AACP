@@ -122,6 +122,8 @@ int decoder_run(struct decoder* d, const unsigned char* in, unsigned n, short* o
         pcm = (const int*)NeAACDecDecode(d->aac, &info, (unsigned char*)in, n);
         if (info.error || !pcm || !info.channels)
             return info.error ? -1 : 0;
+        if (info.channels > 2)   /* the stream's own count, up to 64: out has room for max_frames in stereo */
+            return -1;
         frames = (unsigned)(info.samples / info.channels);
         if (frames > max_frames)
             frames = max_frames;

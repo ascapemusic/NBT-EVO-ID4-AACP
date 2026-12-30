@@ -19,7 +19,7 @@
  * --sound: music, prompts, Siri and calls over CarPlay (cp_audio.c, cp_mic.c) instead of the car's Bluetooth. The sound is
  *          UDP, and the firewall lets UDP from the hotspot in on port 53 only, for the whole of the hotspot's network. The
  *          car's name server has that port on the hotspot's address (it answers the phones there), so CarPlay gets an
- *          address of its own next to it, <network>.2 (the car gives phones .100 to .110), in RAM only and taken away at the
+ *          address of its own next to it, <network>.2 to .9 (own_address.h; the car gives phones .100 to .110), in RAM only and taken away at the
  *          end. When anything of this fails, everything is as without --sound.
  *          --sound-address A, --sound-port N: tests, A is there already
  * --stick: over a USB Wi-Fi stick's network (nbt-wifi, cp_wifi.c) instead of the car's hotspot. Its name, password and channel
@@ -53,6 +53,7 @@
 #include "mbedtls/platform_time.h"
 #include "psa/crypto.h"
 #include "cp.h"
+#include "own_address.h"
 #include "cp_lockdown.h"
 #include "cp_wifi.h"
 #include "cp_wired.h"
@@ -263,19 +264,20 @@ static void address_off(void)
     g_alias = 0;
 }
 
+/* the file first: a kill in between must not leave the address unknown */
+static int address_try(void* name, const char* ip)
+{
+    char line[64];
+    const int n = snprintf(line, sizeof(line), "%s %s\n", (const char*)name, ip);
+    ram_write(ADDRESS_FILE, line, (unsigned)n);
+    return alias_set((const char*)name, ip, 1);
+}
+
 /* CarPlay's own address, UDP port and sound output; -1 = one of them is not to be had */
 static int sound_prepare(const char* name, unsigned short udp)
 {
     if (!g_sound_ip[0]) {
-        unsigned a, b, c, d;
-        char line[64];
-        int n;
-        if (sscanf(g_ip, "%u.%u.%u.%u", &a, &b, &c, &d) != 4)
-            return -1;
-        snprintf(g_sound_ip, sizeof(g_sound_ip), "%u.%u.%u.%u", a, b, c, d == 2 ? 3 : 2);
-        n = snprintf(line, sizeof(line), "%s %s\n", name, g_sound_ip);
-        ram_write(ADDRESS_FILE, line, (unsigned)n);   /* first: a kill in between must not leave it unknown */
-        if (alias_set(name, g_sound_ip, 1)) {
+        if (own_address(g_ip, g_sound_ip, sizeof(g_sound_ip), address_try, (void*)name)) {
             unlink(ADDRESS_FILE);
             return -1;
         }

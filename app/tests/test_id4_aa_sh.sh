@@ -188,6 +188,11 @@ check "both start with the car: one of each" '[ $ra = 0 ] && [ $rb = 0 ] && up "
 aa stop-all; check "everything off" '[ $rc = 0 ] && ! up "$MAIN" && ! up "$HOT" && ! up "$CP"'
 # a lock left behind by a killed aa.sh
 echo 999999 > "$t/ram/nbt-aad-id4.lock"; aa start bt; check "stale lock" '[ $rc = 0 ] && up "$MAIN"'; aa stop
+# many waiters on a slow unit (Restart pressed again and again): one at a time, and nobody goes on without the lock
+mkdir "$t/many"; printf '#!/bin/sh\nsleep 0.4\n%s\n' "$(sed 1d "$t/bin/pidin")" > "$t/many/pidin"; chmod 755 "$t/many/pidin"
+{ echo 'LOCK=$1/aa.sh-lock'; sed -n '/^lock() {/,/^}/p' tools/id4_test/aa.sh; echo 'lock; mkdir $1/in || echo "two at once"; sleep 0.7; rmdir $1/in'; } > "$t/many/aa.sh"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do PATH="$t/many:$PATH" sh "$t/many/aa.sh" "$t/many" >> "$t/many/out" 2>&1 & w="$w $!"; done; wait $w
+cp "$t/many/out" "$t/out"; check "12 at the lock: one at a time" '[ ! -s "$t/many/out" ] && [ ! -e "$t/many/aa.sh-lock" ]'
 # failures stay on their own side
 touch "$t/crash"; rm "$t/order"; aa start bt; aa cp-start
 check "CarPlay ends at once: Android Auto runs" '[ $rc = 1 ] && grep -q "Android Auto is not affected" "$t/out" && up "$MAIN" && up "$HOT" && announced && ! up "$CPB" && [ ! -e "$t/ram/nbt-aad-id4.cp-on" ]'

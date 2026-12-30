@@ -18,6 +18,9 @@ public:
     AACryptor();
     ~AACryptor();
 
+    // Before init(). false (the default): only a phone whose certificate Google Automotive Link signed. true: anyone, for the
+    // cable, where wireless adapters have certificates of their own.
+    void setAnyPeer(bool any) { any_peer_ = any; }
     bool init();
     void cleanup();
 
@@ -25,6 +28,7 @@ public:
     bool processHandshakeData(const uint8_t* in_data, size_t in_len, std::vector<uint8_t>& out_handshake_bytes);
 
     bool isHandshakeComplete() const { return is_handshake_complete_; }
+    bool refused() const { return refused_; }   // the handshake ended because of the phone's certificate
 
     bool encrypt(const uint8_t* plain_data, size_t plain_len, std::vector<uint8_t>& out_encrypted);
     bool decrypt(const uint8_t* encrypted_data, size_t encrypted_len, std::vector<uint8_t>& out_decrypted);
@@ -39,8 +43,11 @@ private:
     BIO*     rbio_;
     BIO*     wbio_;
     bool     is_handshake_complete_;
+    bool     any_peer_;
+    bool     refused_;
     char     last_error_[192];
 
+    static int checkPeer(int ok, X509_STORE_CTX* store);
     bool readPendingBio(std::vector<uint8_t>& out_data);
 };
 

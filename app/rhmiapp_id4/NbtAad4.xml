@@ -4,12 +4,15 @@
      exactly one top page (an hmiState without parentId). With more than one, iDrive never showed the second (car
      2026-12-15). The page: Open / Restart / Stop Android Auto, "Start with the car", "Reboot head unit" and a status
      line (model 44, with the icon, not selectable, as SecurityMenu's state 16). The rows whose text changes are
-     textIdModels too: the app sets another text number while it runs, as BMW's SecurityMenu does (its InfoText). Texts: make_db.py. -->
+     textIdModels too: the app sets another text number while it runs, as BMW's SecurityMenu does (its InfoText). Texts: make_db.py.
+     The row's property 22: iDrive may put it on one of the keys 1 to 8 (hold the key on the row). -->
 <pluginApps>
   <pluginApp applicationType="Multimedia" applicationWeight="200" text="Android Auto">
     <comment/>
     <entryButton action="5" id="1" model="3" imageModel="4">
-      <properties/>
+      <properties>
+        <property id="22" value="true"/>
+      </properties>
     </entryButton>
     <actions>
       <hmiAction id="5" target="10"/>

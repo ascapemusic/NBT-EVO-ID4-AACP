@@ -230,7 +230,9 @@ struct session {
     pthread_t ntp_rx, ntp_tx;
     int ntp_on;
     /* streams */
-    volatile int drop;   /* airplay_drop */
+    volatile int drop;   /* airplay_drop, session_claim, session_enter: this connection is to end */
+    long long since;     /* ms_now() when it was opened */
+    volatile int clock_seen;   /* the iPhone has answered our clock requests, one a second */
     int screen, audio[3], mic_pending;
     struct net_addr mic_to;
     unsigned char mic_key[32];
@@ -240,12 +242,14 @@ struct session {
     unsigned char ev_raw[1 << 16], ev_plain[1 << 16];   /* event connection */
     volatile int closing;
     unsigned number;     /* 1, 2, ... */
+    struct session* older;   /* g_m: the list of open connections, from g_newest on */
 };
 
-/* g_cur, and of each session ev_s, ev_sent, ev_answered, ev_dead, ev_users. Never held while something is sent */
+/* g_cur, g_newest, and of each session ev_s, ev_sent, ev_answered, ev_dead, ev_users. Never held while something is sent */
 static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_ev_idle = PTHREAD_COND_INITIALIZER;   /* with g_m: a session's ev_users reached 0 */
 static struct session* g_cur;
+static struct session* g_newest;
 static unsigned g_sessions;
 
 /* ---- encrypted frames: {u16 LE length, ciphertext, 16-byte tag}, AAD = the length, nonce = counter ---- */
@@ -1148,6 +1152,7 @@ static void* event_thread(void* arg)
             continue;
         if (r <= 0)
             break;
+        cp_heard();
         bn += (unsigned)r;
         if (open_frames(&s->ev, buf, &bn, plain, &pn, sizeof(s->ev_plain))) {
             say("airplay: event connection: frame not authentic");
@@ -1381,6 +1386,7 @@ static void* timing_rx(void* arg)
             break;
         if (n < 32)
             continue;
+        cp_heard();
         if (m[1] == 210) {   /* a request: answered */
             memset(a, 0, sizeof(a));
             a[0] = 0x80;
@@ -1390,8 +1396,10 @@ static void* timing_rx(void* arg)
             put_ntp(a + 16, ntp_now());
             put_ntp(a + 24, ntp_now());
             net_sendto(s->ntp_s, a, 32, &from);
-        } else if (m[1] == 211)
+        } else if (m[1] == 211) {
+            s->clock_seen = 1;
             timing_answer(m);
+        }
     }
     return 0;
 }
@@ -1438,6 +1446,8 @@ static void session_claim(struct session* s)
     pthread_mutex_lock(&g_m);
     before = g_cur;
     g_cur = s;
+    if (before && before != s)
+        before->drop = 1;   /* nothing of it is used any more: its connection is closed too, not only its picture (issue 42) */
     pthread_mutex_unlock(&g_m);
     if (before == s)
         return;
@@ -1861,12 +1871,101 @@ static void session_end(struct session* s)
         flag_clear(CP_RAM "voice");
 }
 
+/* Room for one more connection? Each has a thread and 0.5 MB. A phone that left the hotspot leaves its connection open
+ * here, so with SESSIONS_KEEP of them the oldest that is not THE session is told to end; SESSIONS_MAX are never passed. */
+#define SESSIONS_KEEP 5
+#define SESSIONS_MAX 8
+static int session_enter(struct session* s)
+{
+    struct session *i, *oldest = 0;
+    unsigned n = 0, staying = 0, end = 0;
+    pthread_mutex_lock(&g_m);
+    for (i = g_newest; i; i = i->older) {
+        ++n;
+        staying += !i->drop;
+        if (i != g_cur && !i->drop)
+            oldest = i;
+    }
+    if (n < SESSIONS_MAX && staying >= SESSIONS_KEEP && oldest) {
+        oldest->drop = 1;
+        end = oldest->number;
+    }
+    if (n < SESSIONS_MAX) {
+        s->older = g_newest;
+        g_newest = s;
+    }
+    pthread_mutex_unlock(&g_m);
+    if (end)
+        say("airplay: %u connections open: the oldest one not in use (%u) is closed", n, end);
+    if (n >= SESSIONS_MAX)
+        say("airplay: too many connections: this one is refused");
+    return n < SESSIONS_MAX ? 0 : -1;
+}
+
+static void session_leave(struct session* s)
+{
+    struct session** i;
+    pthread_mutex_lock(&g_m);
+    for (i = &g_newest; *i; i = &(*i)->older)
+        if (*i == s) {
+            *i = s->older;
+            break;
+        }
+    pthread_mutex_unlock(&g_m);
+}
+
+/* An iPhone whose Wi-Fi was switched off, or that was carried away, closes nothing: its last picture stayed on the screen for
+ * good (MINI F54, 2026-12-30). One that is there answers our clock request every second. So a session in use whose iPhone has
+ * done that and then sends nothing at all any more, no picture and no sound either, for NBT_CP_GONE_S seconds (10; 0 = off)
+ * is over. Seen in several looks a second apart: after a stall of our own its packets are still waiting to be read. */
+static int iphone_gone(struct session* s, int* looks)
+{
+    static int limit = -1;
+    int current;
+    if (limit < 0) {
+        const char* e = getenv("NBT_CP_GONE_S");
+        limit = e && *e ? atoi(e) : 10;
+        if (limit < 0 || limit > 600)
+            limit = 10;
+    }
+    pthread_mutex_lock(&g_m);
+    current = g_cur == s;
+    pthread_mutex_unlock(&g_m);
+    if (!limit || !g_opt.wireless || !current || !s->clock_seen || cp_silent_ms() < (unsigned)limit * 1000u) {
+        *looks = 0;
+        return 0;
+    }
+    if (++*looks < 3)
+        return 0;
+    say("airplay: nothing from the iPhone for %u s: it has left the Wi-Fi, the session ends", cp_silent_ms() / 1000);
+    ram_write(CP_RAM "relink", "1\n", 2);   /* id4_bt.cpp: a Bluetooth link that is still there starts anew */
+    return 1;
+}
+
+/* A connection that has not proved within NBT_CP_PAIR_S seconds (60; 0 = off) that it is an iPhone paired with us is closed,
+ * also one that sends something now and then (issue 42). An iPhone is through with it in a few seconds. */
+static int never_paired(const struct session* s)
+{
+    static int limit = -1;
+    if (limit < 0) {
+        const char* e = getenv("NBT_CP_PAIR_S");
+        limit = e && *e ? atoi(e) : 60;
+        if (limit < 0 || limit > 600)
+            limit = 60;
+    }
+    if (!limit || s->have_shared || ms_now() - s->since < limit * 1000ll)
+        return 0;
+    say("airplay: connection %u has not paired in %d s: closed", s->number, limit);
+    return 1;
+}
+
 static void* session_thread(void* arg)
 {
     struct session* s = (struct session*)arg;
     unsigned char* raw = s->raw;
     unsigned char* plain = s->plain;
     unsigned rn = 0, pn = 0;
+    int looks = 0;
     char peer[80];
     say("airplay: connection from %s", net_text(&s->peer, peer, sizeof(peer)));
     g_ended_at = 0;
@@ -1875,12 +1974,19 @@ static void* session_thread(void* arg)
         int used;
         const int r = net_recv(s->s, s->encrypted ? raw + rn : plain + pn,
                                (int)(s->encrypted ? sizeof(s->raw) - rn : sizeof(s->plain) - pn), 1000);
-        if (r == -2)
+        if (never_paired(s))
+            break;
+        if (r == -2) {
+            if (iphone_gone(s, &looks))
+                break;
             continue;
+        }
         if (r <= 0) {
             say("airplay: the iPhone closed the connection");
             break;
         }
+        if (s->encrypted)   /* another device in the network cannot keep it up */
+            cp_heard();
         if (s->encrypted) {
             rn += (unsigned)r;
             if (open_frames(&s->c, raw, &rn, plain, &pn, sizeof(s->plain))) {
@@ -1910,6 +2016,7 @@ static void* session_thread(void* arg)
         }
     }
     session_end(s);
+    session_leave(s);
     pthread_mutex_destroy(&s->ev_tx);
     free(s);
     say("airplay: session over");
@@ -1954,9 +2061,16 @@ static void* listen_thread(void* arg)
         s->s = c;
         s->peer = peer;
         s->number = ++g_sessions;
+        s->since = ms_now();
         s->ev_listen = s->ev_s = s->ntp_s = s->keepalive_s = -1;
+        if (session_enter(s)) {
+            net_close(c);
+            free(s);
+            continue;
+        }
         pthread_mutex_init(&s->ev_tx, 0);
         if (pthread_create(&t, 0, session_thread, s)) {
+            session_leave(s);
             net_close(c);
             pthread_mutex_destroy(&s->ev_tx);
             free(s);

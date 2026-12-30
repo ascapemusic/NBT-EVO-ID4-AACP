@@ -6,6 +6,7 @@
 #include <openssl/rsa.h>
 #include <openssl/x509.h>
 #include <openssl/pem.h>
+#include <openssl/x509_vfy.h>
 
 extern "C" {
     const SSL_METHOD* TLSv1_2_client_method(void);
@@ -51,14 +52,71 @@ static const char* kHeadUnitKeyPem =
     "ceNUNAcsRNuDNZmo3WvDVBNVGQaJKQcm0EzUwc94UKuWZ/lTBOJyBYUbdsiQTHsd\nuHk0bUmP1II7/k7cieP4sGGZEV9ouB6PC8N3wPryncyBQdRAUsoaOsWu/bzAP08w\nq08LxwtweUiTzubPjnwKdBUV0QKBgQDvrMZsHmn6PLIaC1kpvWLeIAC4ZHOJffD8\n++ap5djTDLP6tmve7eZVL1XuVhsPag5JlBs1bPenvqcTMTqP4my33W6GSXz8dqHq\nX271tY7Zw+pf1rjTYZ8khufrdMia5zSAKTZ27hofVobDJWDJwo+ijQLcIwwkVN3K\nCOqdU53J2QKBgGP8jY4oBfXHSk5MU1kdI5ynHSl55Lcnub2yjoTxmHP/oL93v1ee\nYUP2wrp8wIavWl/yxNHQ2EOq9/aDh0lFc/vgdbWx32nPsZyMhihS12bMQ0XwkVyl\nYglG3cbcd4tWJ84VMhjhTseY30LMTF895xqZCVvPxbukBEom/wBP9GyRAoGAXSR6\n9DeZnesKl/6DByqXipVLUl2PXQZ5qgdHLA2sBtDv/OX54+f2VHKR5Y7G82WW6ddJ\n/6g6UpFQIrBF/vbSo13FfyB+FysPX6L43zpQqqZtphMvPs64ZxyacrGu6CwkBg5+\nIRgFRNp+gsY66A3ZfiVo0B46sL/edY6jhsKhFnkCgYEAqHKJM0GrxITZYLMjCXZC\nudZvONe14MnYUJfxpQ3CLgpBq5QbTQq8ITtVAvd7PHrdHzW4B4+yKroTQ2gn6ev0\nnTFBkYuHpa2CvVSumc30qfZpeKMatdmbQC2FVEPSOQS5cx6B7YYS0nW9nRon+Sbt\nGQ5XKUTGTaUvJR1gYDDMrlM=\n"
     "-----END PRIVATE KEY-----\n";
 
+// The root that signs every Android Auto phone's certificate (O=CarService) and the head units': public, valid through 2044
+static const char* kPhoneRootPem =
+    "-----BEGIN CERTIFICATE-----\n"
+    "MIIDiTCCAnGgAwIBAgIJAMFO56WkVE1CMA0GCSqGSIb3DQEBBQUAMFsxCzAJBgNV\n"
+    "BAYTAlVTMRMwEQYDVQQIDApDYWxpZm9ybmlhMRYwFAYDVQQHDA1Nb3VudGFpbiBW\n"
+    "aWV3MR8wHQYDVQQKDBZHb29nbGUgQXV0b21vdGl2ZSBMaW5rMB4XDTE0MDYwNjE4\n"
+    "MjgxOVoXDTQ0MDYwNTE4MjgxOVowWzELMAkGA1UEBhMCVVMxEzARBgNVBAgMCkNh\n"
+    "bGlmb3JuaWExFjAUBgNVBAcMDU1vdW50YWluIFZpZXcxHzAdBgNVBAoMFkdvb2ds\n"
+    "ZSBBdXRvbW90aXZlIExpbmswggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIB\n"
+    "AQDUH+iIbwwVb74NdI5eBv/ACFmh4ml/NOW7gUVWdYX50n8uQQsHHLCNIhk5VV2H\n"
+    "hanvAZ/XXHPuVAPadE2HpnNqePKF/RDo4eJo/+rOief8gBYq/Z+OQTZeLdNm+GoI\n"
+    "HBrEjU4Ms8IdLuFW0jF8LlIRgekjLHpc7duUl3QpwBlmAWQK40T/SZjprlmhyqfJ\n"
+    "g1rxFdnGbrSibmCsTmb3m6WZyZUyrcwmd7t6q3pHbMABO+o02asPG/YPj/SJo4+i\n"
+    "fb5/Nk56f3hH9pBiPKQXJnVUdVLKMXSRgydDBsGSBol4C0JL77MNDrMR5jdafJ4j\n"
+    "mWmsa2+mnzoAv9AxEL9T0LiNAgMBAAGjUDBOMB0GA1UdDgQWBBS5dqvv8DPQiwrM\n"
+    "fgn8xKR91k7wgjAfBgNVHSMEGDAWgBS5dqvv8DPQiwrMfgn8xKR91k7wgjAMBgNV\n"
+    "HRMEBTADAQH/MA0GCSqGSIb3DQEBBQUAA4IBAQDKcnBsrbB0Jbz2VGJKP2lwYB6P\n"
+    "dCTCCpQu7dVp61UQOX+zWfd2hnNMnLs/r1xPO+eyN0vmw7sD05phaIhbXVauKWZi\n"
+    "9WqWHTaR+9s6CTyBOc1Mye0DMj+4vHt+WLmf0lYjkYUVYvR1EImX8ktXzkVmOqn+\n"
+    "e30siqlZ8pQpsOgegIKfJ+pNQM8c3eXVv3KFMUgjZW33SziZL8IMsLvSO+1LtH37\n"
+    "KqbTEMP6XUwVuZopgGvaHU74eT/WSRGlL7vX4OL5/UXXP4qsGH2Zp7uQlErv4H9j\n"
+    "kMs37UL1vGb4M8RM7Eyu9/RulepSmqZUF+3i+3eby8iGq/3OWk9wgJf7AXnx\n"
+    "-----END CERTIFICATE-----\n";
+
 namespace nbt {
+
+// Called for each certificate of the phone's chain, the phone's own (depth 0) last. Only errors about dates are let through:
+// the car's clock may be wrong, and the phone's certificate is one that every phone has.
+int AACryptor::checkPeer(int ok, X509_STORE_CTX* store) {
+    const int e = X509_STORE_CTX_get_error(store), depth = X509_STORE_CTX_get_error_depth(store);
+    if (!ok && (e == X509_V_ERR_CERT_NOT_YET_VALID || e == X509_V_ERR_CERT_HAS_EXPIRED ||
+                e == X509_V_ERR_ERROR_IN_CERT_NOT_BEFORE_FIELD || e == X509_V_ERR_ERROR_IN_CERT_NOT_AFTER_FIELD)) {
+        X509_STORE_CTX_set_error(store, X509_V_OK);
+        return 1;
+    }
+    char org[80] = "", issuer[80] = "";
+    X509* cert = X509_STORE_CTX_get_current_cert(store);
+    if (cert) {
+        X509_NAME_get_text_by_NID(X509_get_subject_name(cert), NID_organizationName, org, sizeof(org));
+        X509_NAME_get_text_by_NID(X509_get_issuer_name(cert), NID_organizationName, issuer, sizeof(issuer));
+    }
+    if (ok && depth == 0) {
+        // The same root signed the head units' certificates, and the keys of these two are public: they are no phone's.
+        if (!strcmp(org, "Android-Auto-Internal") || !strcmp(org, "JVC Kenwood")) {
+            X509_STORE_CTX_set_error(store, X509_V_ERR_CERT_REJECTED);
+            ok = 0;
+        } else {
+            printf("[AACryptor] the phone's certificate: '%s', signed by '%s'%s\n", org, issuer,
+                   strcmp(org, "CarService") ? " (not the name phones have so far)" : "");
+        }
+    }
+    if (!ok)
+        printf("[AACryptor] the phone's certificate is refused: %s (depth %d, '%s', signed by '%s')\n",
+               X509_verify_cert_error_string(X509_STORE_CTX_get_error(store)), depth, org, issuer);
+    return ok;
+}
 
 AACryptor::AACryptor()
     : ssl_ctx_(NULL),
       ssl_(NULL),
       rbio_(NULL),
       wbio_(NULL),
-      is_handshake_complete_(false) {
+      is_handshake_complete_(false),
+      any_peer_(false),
+      refused_(false) {
     last_error_[0] = 0;
 }
 
@@ -88,7 +146,20 @@ bool AACryptor::init() {
 
     // Force modern TLS options
     SSL_CTX_set_options(ssl_ctx_, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
-    SSL_CTX_set_verify(ssl_ctx_, SSL_VERIFY_NONE, NULL);
+    if (any_peer_) {
+        SSL_CTX_set_verify(ssl_ctx_, SSL_VERIFY_NONE, NULL);
+    } else {
+        BIO* bio_root = BIO_new_mem_buf(const_cast<char*>(kPhoneRootPem), -1);
+        X509* root = PEM_read_bio_X509(bio_root, NULL, NULL, NULL);
+        BIO_free(bio_root);
+        const bool added = root && X509_STORE_add_cert(SSL_CTX_get_cert_store(ssl_ctx_), root) == 1;
+        X509_free(root);   // the store has its own reference
+        if (!added) {
+            printf("[AACryptor] Failed to load the root certificate for phones.\n");
+            return false;
+        }
+        SSL_CTX_set_verify(ssl_ctx_, SSL_VERIFY_PEER, &AACryptor::checkPeer);
+    }
     SSL_CTX_set_cipher_list(ssl_ctx_, "ALL:!aNULL:!eNULL:!LOW:!EXP:!RC4:!MD5");
 
     // Load authentic Google Automotive Link Head Unit Certificate
@@ -139,6 +210,7 @@ void AACryptor::cleanup() {
         ssl_ctx_ = NULL;
     }
     is_handshake_complete_ = false;
+    refused_ = false;
 }
 
 bool AACryptor::readPendingBio(std::vector<uint8_t>& out_data) {
@@ -174,7 +246,21 @@ bool AACryptor::processHandshakeData(const uint8_t* in_data, size_t in_len, std:
     BIO_write(rbio_, in_data, in_len);
     SSL_do_handshake(ssl_);
 
-    readPendingBio(out_handshake_bytes);
+    readPendingBio(out_handshake_bytes);   // after a refusal: the alert that tells the phone
+
+    if (!any_peer_ && !is_handshake_complete_) {
+        bool known = SSL_get_verify_result(ssl_) == X509_V_OK;
+        if (known && SSL_is_init_finished(ssl_)) {
+            X509* cert = SSL_get_peer_certificate(ssl_);
+            known = cert != NULL;
+            X509_free(cert);
+        }
+        if (!known) {
+            refused_ = true;
+            ERR_clear_error();
+            return false;
+        }
+    }
 
     if (SSL_is_init_finished(ssl_)) {
         is_handshake_complete_ = true;

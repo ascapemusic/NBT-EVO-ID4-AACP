@@ -7,6 +7,7 @@ SPDX-License-Identifier: GPL-3.0-only
 """
 import plistlib
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,13 +27,17 @@ PORT, LINK_PORT = 18084, 18571
 class Phone:
     """reads the event connection while .reads, answers while .answers"""
 
-    def __init__(self):
-        self.reads = self.answers = True
+    def __init__(self, clock=False):
+        self.reads = self.answers = self.there = True
+        self.clock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.clock.bind(("127.0.0.1", 0))
+        if clock:
+            threading.Thread(target=self.time, daemon=True).start()
         self.s = socket.create_connection(("127.0.0.1", PORT))
         self.r = Rtsp(self.s)
         self.r.request("GET", "/info")
         shared = ct.pair(self.r)
-        st = plistlib.loads(self.r.request("SETUP", "/1", plistlib.dumps({"timingPort": 9, "name": "iPhone"}, fmt=plistlib.FMT_BINARY))[1])
+        st = plistlib.loads(self.r.request("SETUP", "/1", plistlib.dumps({"timingPort": self.clock.getsockname()[1] if clock else 9, "name": "iPhone"}, fmt=plistlib.FMT_BINARY))[1])
         self.ev = socket.socket()
         self.ev.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
         self.ev.connect(("127.0.0.1", st["eventPort"]))
@@ -40,6 +45,14 @@ class Phone:
         self.hid, self.owed = [], []
         self.lock = threading.Lock()
         threading.Thread(target=self.events, daemon=True).start()
+
+    def time(self):
+        """answers the car's clock requests while .there, as iPhones do"""
+        while True:
+            m, a = self.clock.recvfrom(128)
+            if self.there and m[1] == 210:
+                now = struct.pack(">II", int(time.time()) + 2208988800, 0)
+                self.clock.sendto(bytes([0x80, 211]) + m[2:8] + m[24:32] + now + now, a)
 
     def answer(self):
         """all that was not answered"""
@@ -90,6 +103,19 @@ def until(what, t=3):
     return False
 
 
+def shut(s, t):
+    """the car closes it within t seconds"""
+    s.settimeout(t)
+    try:
+        while s.recv(4096):
+            pass
+        return True
+    except ConnectionResetError:
+        return True
+    except socket.timeout:
+        return False
+
+
 def main():
     d = tempfile.mkdtemp()
     with open(d + "/cfg", "w") as f:
@@ -97,7 +123,8 @@ def main():
     link = subprocess.Popen([LINK, str(LINK_PORT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     log = open(d + "/log", "w+")
     car = subprocess.Popen([CARPLAY, "--cfg", d + "/cfg", "--state", d + "/state", "--dev", d + "/none", "--if", "lo", "--port", str(PORT),
-                            "--link-port", str(LINK_PORT)], stdout=log, stderr=subprocess.STDOUT, cwd=d)
+                            "--link-port", str(LINK_PORT)], stdout=log, stderr=subprocess.STDOUT, cwd=d,
+                           env=dict(os.environ, NBT_CP_GONE_S="3", NBT_CP_PAIR_S="8"))
     lines = []
     threading.Thread(target=lambda: [lines.append(x) for x in link.stdout], daemon=True).start()
 
@@ -151,6 +178,57 @@ def main():
         check("the next session comes up (%d ms)" % ((time.time() - t) * 1000), until(lambda: said("a new session takes over"), 2) and time.time() - t < 4)
         check("the old connection is given up after 20 s", until(lambda: said("event send failed"), 26) and time.time() - t > 12)
         check("and the controller works the new one", until(lambda: q.hid, 3))
+
+        # many connections that say nothing: only so many are kept, and never at the cost of the session in use
+        idle = [socket.create_connection(("127.0.0.1", PORT)) for _ in range(20)]
+        check("20 idle connections: some refused", until(lambda: said("too many connections"), 3))
+        time.sleep(2.5)
+        closed = 0
+        for x in idle:
+            x.settimeout(0.05)
+            try:
+                closed += x.recv(1) == b""
+            except ConnectionResetError:
+                closed += 1
+            except socket.timeout:
+                pass
+        check("at most 8 left open (%d closed)" % closed, closed >= 13)
+        q.hid.clear()
+        tell("turn 1")
+        check("the session in use is untouched", until(lambda: q.hid, 3))
+        for i in range(12):   # phones that went away without a word, one after the other
+            s = socket.create_connection(("127.0.0.1", PORT))
+            check("a new phone still gets in (%d)" % i, Rtsp(s).request("GET", "/info")[0] == 200)
+            idle.append(s)
+            time.sleep(1.1)
+        # the iPhone's Wi-Fi is switched off in the middle: it closes nothing and answers nothing any more
+        check("one that never answered the clock is left alone", not said("it has left the Wi-Fi"))
+        p = Phone(clock=True)
+        check("a new session took over: the old one's connection is closed", shut(q.s, 4))
+        check("an iPhone that answers the clock", until(lambda: said("clock synchronised"), 5))
+        downs = lambda: len([x for x in lines if x.strip() == "down"])
+        before = downs()
+        t = time.time()                      # two that never pair: one says nothing, one asks again and again
+        quiet, busy = [socket.create_connection(("127.0.0.1", PORT)) for _ in range(2)]
+        ask, asked = Rtsp(busy), 0
+        try:
+            while time.time() - t < 12:
+                asked += ask.request("GET", "/info")[0] == 200
+                time.sleep(0.5)
+        except Exception:
+            pass
+        check("asks but never pairs: closed after %.1f s, %d answers" % (time.time() - t, asked), asked > 8 and 7 < time.time() - t < 11)
+        check("says nothing: closed too", shut(quiet, 3))
+        check("silent but there: the session stays", not said("it has left the Wi-Fi") and downs() == before)
+        t = time.time()
+        p.there = p.reads = p.answers = False
+        check("gone: the session ends (%.1f s)" % (time.time() - t if until(lambda: said("it has left the Wi-Fi"), 9) else -1), said("it has left the Wi-Fi") and time.time() - t > 2.5)
+        check("and the picture goes", until(lambda: downs() == before + 1, 3))
+        n = len([x for x in lines if x.startswith("up 1")])
+        p = Phone(clock=True)
+        check("back again: a new session", until(lambda: len([x for x in lines if x.startswith("up 1")]) > n, 5))
+        time.sleep(5)
+        check("which stays", open(d + "/log").read().count("it has left the Wi-Fi") == 1)
         car.terminate()
         check("ends when told", car.wait(12) == 0)
     except BaseException:

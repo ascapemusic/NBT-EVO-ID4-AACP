@@ -1,9 +1,31 @@
 # What to try in a car
 
-Versions 1.0 to 1.7.4 have been tested in cars. N3 works in a BMW F34 with `NBTevo_E16382A` and Android Auto, and N5 in a BMW F36. Z5 to Z8 work in a MINI with CarPlay without a cable (Z6 without a route). Z2 and Z3 work in a BMW F36 by cable, in the head-up display. X1 to X3 work in a MINI with CarPlay without a cable, and X4 with CarPlay. In a BMW F36 with 1.7.2 F works for music, and T with
+Versions 1.0 to 1.7.4 have been tested in cars. N3 works in a BMW F34 with `NBTevo_E16382A` and Android Auto, in a BMW F36 with `NBTevo_E16202A` and CarPlay and in a MINI with `NBTevo_E17235A` and CarPlay, and N5 in a BMW F36. Z5 to Z8 work in a MINI with CarPlay without a cable (Z6 without a route). Z2 and Z3 work in a BMW F36 by cable, in the head-up display. X1 to X3 work in a MINI with CarPlay without a cable, and X4 with CarPlay. In a BMW F36 with 1.7.2 F works for music, and T with
 Side View. A Wi-Fi adapter (W2 to W5, without details) works in a BMW 428i. The other steps in the first eight tables have no report from a car yet. The tables after them are for another car or software, and to see that what worked before still does. Reports are welcome, good and bad.
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
+
+**New in 1.7.6**
+
+| | Do this | Should happen |
+|---|---|---|
+| K1 | Multimedia menu, highlight Android Auto, hold key 1 until iDrive confirms. The same with Apple CarPlay and key 2 | iDrive stores both. Please tell us which name and icon it shows when you touch the key |
+| K2 | No phone connected: press key 1 from the radio, the map and the main menu | Android Auto's page opens each time |
+| K3 | Phone connected, iDrive on the screen: press the key of that phone's entry, again from the radio, the map and the main menu | The phone's picture comes at once. If only the page opens: wait 10 seconds and Save logs |
+| K4 | Phone connected: open the entry with the controller | Its page opens, not the phone's picture |
+| K5 | One phone connected: press the key of the other entry | That entry's page opens, and the connected phone is not disturbed |
+| K6 | On a free, level place, foot on the brake, phone connected: select R, then press the key | The reversing camera stays on the screen |
+| K7 | Switch the car off, wait until the head unit sleeps, start again | Both keys are still stored |
+| P1 | Android Auto without a cable: connect as always, drive for a while, stop and connect again | It connects as before. Please save the logs: they name the phone's certificate. "This phone is not accepted" is a fault, please report it |
+| P2 | If you have a USB Wi-Fi adapter: the same over the adapter | The same |
+| P3 | Android Auto by cable, and with a wireless Android Auto adapter in the USB port if you have one | Both connect as before |
+| P4 | CarPlay without a cable: play music for some minutes, use Siri, leave the car and come back a few times | Sound without gaps, and it connects each time |
+| G1 | CarPlay without a cable, parked: switch the iPhone's Wi-Fi off in its Settings, not in the Control Center. Wait 20 seconds | After about 10 seconds iDrive is back on the screen, nothing is frozen |
+| G2 | Then switch Wi-Fi on again and wait a minute. If CarPlay does not come: press **Restart** once | CarPlay connects. Please tell us whether Restart was needed |
+| G3 | After that: play music, use Siri, make a call | All of it in CarPlay. Telephone and Audio in the car's Bluetooth settings go off and come back as before |
+| G4 | Press **Restart** five times quickly | The menu says "Starting...", the head unit stays quick, and CarPlay connects once |
+| G5 | CarPlay without a cable on a long drive, also with the iPhone locked and without music | It never ends by itself. If it does: Save logs |
+| G6 | On a free, level place, foot on the brake, phone connected, parking sensors on: select R, then N, and wait 20 seconds | The parking view stays on the screen. The phone's picture is back when park assist ends, or with **Open** |
 
 **New in 1.7.5**
 
@@ -112,7 +134,7 @@ Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names t
 
 | | Do this | Should happen |
 |---|---|---|
-| 1 | Both entries in the menu > About | Version: 1.7.5 beta |
+| 1 | Both entries in the menu > About | Version: 1.7.6 beta |
 | 2 | Forget the car on the iPhone and pair it again | It pairs at the first try |
 | 3 | Watch the status line in the menu while a phone connects | It names the steps. Once the phone is there, they are gone |
 | 4 | Settings > Day / night: Day, Night, then Automatic with the lights on and off | The look changes. Automatic: night with the lights on |

@@ -2,7 +2,8 @@
 
 | Version | State |
 |---|---|
-| 1.7.5 beta | Tested on a PC, not in a car yet |
+| 1.7.6 beta | Tested on a PC, not in a car yet |
+| 1.7.5 beta | Runs in a car. What is new in it: tested on a PC, not in a car yet |
 | 1.7.4 beta | Tested in a car |
 | 1.7.3 beta | Tested in a car |
 | 1.7.2 beta | Tested in a car |
@@ -10,6 +11,29 @@
 | 1.7 beta | Tested in a car |
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
+
+## 1.7.6 beta
+
+- iDrive's keys 1 to 8 can open Android Auto and Apple CarPlay: highlight the entry in the Multimedia menu and hold a key until iDrive has stored it. With the entry's phone connected, the key should go straight
+  to the phone's picture; without a phone it opens the entry's page, where Settings and the other rows are. Choosing the entry with the controller always opens the page. A key does not bring the picture
+  over the reversing camera, the parking view or another camera. Tested on a PC, not in a car yet: no car with iDrive 4 has shown us yet whether it tells our program about these keys. If it does not, a
+  key opens the page
+- **Security:** a device that knows the Wi-Fi password could crash CarPlay with a damaged sound packet, or worse. This needed CarPlay's own sound without a cable. Such packets are now refused. Found by TJ of
+  Mini Tuna in a security review of the code
+- From the same review: Android Auto takes nothing but the first messages before the connection is encrypted, and unfinished messages can no longer fill the memory. CarPlay keeps at most 8 connections open
+  and closes old ones that are not in use. It also closes a connection that has not paired within 60 seconds, and the old one when a new session takes over ([issue 42](../../issues/42)). With a USB Wi-Fi adapter, a known trick for slipping in foreign packets is refused, and no password is made without real random numbers. Tested on a PC, not in a car yet
+- Android Auto without a cable, or over a USB Wi-Fi adapter, now takes only a phone that shows a certificate signed by Google for Android Auto. Other devices are refused, and the menu says *this phone is not
+  accepted*. By cable nothing changes, so wireless Android Auto adapters still work. If a real phone should be refused, `NBT_AA_ANY_PHONE=1` in the file `settings` of `NbtAad4` turns the check off; please send
+  us the logs. Tested on a PC, not in a car yet
+- CarPlay without a cable: when the iPhone's Wi-Fi was switched off, or the iPhone was carried away, its last picture stayed on the screen for good. Now the session ends after about 10 seconds
+  without a sign of the iPhone, iDrive has the screen again, and CarPlay waits for the iPhone. `NBT_CP_GONE_S` in the file `settings` changes the time, 0 turns it off ([issue 7](../../issues/7)).
+  Tested on a PC, not in a car yet
+- **Restart** pressed several times started as many restarts, one after the other: the head unit got very slow, and the phone was cut off again each time. Now there is one at a time, and the
+  menu says *Starting...* until it is done (issue 7). Tested on a PC, not in a car yet
+- CarPlay's own sound: after some restarts a car refused the address it needs, and sound and calls stayed on Bluetooth. Now another address is tried (issue 7). Tested on a PC, not in a car yet
+- R, then N: the phone's picture came over the parking view after 5 seconds. Now the parking view stays for as long as park assist is on. With a manual gearbox the picture is back when park assist
+  ends, or with **Open** ([issue 38](../../issues/38)). Tested on a PC, not in a car yet
+- The installer knows the software `NBTevo_C14484J`
 
 ## 1.7.5 beta
 

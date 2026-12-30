@@ -160,6 +160,7 @@ void PluginApp::onFinalize() { ++g_baseFinal; }
 #define NBT_AAD4_NAV_FILE "/tmp/test_rhmiapp_id4.nav"
 #define NBT_AAD4_NIGHT_FILE "/tmp/test_rhmiapp_id4.night"
 #define NBT_AAD4_GEAR_FILE "/tmp/test_rhmiapp_id4.gear"
+#define NBT_AAD4_PRESS_FILE "/tmp/test_rhmiapp_id4.press"
 #define NBT_AAD4_OPEN_FILE "/tmp/test_rhmiapp_id4.open"
 #define NBT_AAD4_STEP_FILE "/tmp/test_rhmiapp_id4.step"
 #include "../rhmiapp_id4/idrive_key_hold.hpp"
@@ -542,9 +543,31 @@ int main() {
       usleep(1100 * 1000); runPosted(); assert(g_missed >= 5 && bmw::g_events == n);
       focus(true); assert(g_missed == 0); focus(false);
       state("connected 12 0 0\n"); runPosted(); }
+    // one of the keys 1 to 8 opened the page: the phone's picture ("quick" to nbt-aad); the controller did: the page
+    {
+        struct Q { static bool sent(int fd) { char b[32] = {0}; bool q = false; while (recv(fd, b, sizeof b - 1, MSG_DONTWAIT) > 0) { q |= !strcmp(b, "quick"); memset(b, 0, sizeof b); } return q; }
+                   static bool open(int fd, int key, unsigned ago) { focus(false); nbt::notePress(NBT_AAD4_PRESS_FILE, key, nowMs() - ago); focus(true); return sent(fd); } };
+        state("connected 12 0 0 0 0 aa\n"); g_quick = nbt::QuickOpen(); Q::sent(u);
+        assert(Q::open(u, 3, 150));
+        focus(false); focus(true); assert(!Q::sent(u));                               // the same press opens it once
+        g_quick = nbt::QuickOpen(); assert(!Q::open(u, 0, 150) && !Q::open(u, 3, 5000));
+        focus(false); focus(true); nbt::notePress(NBT_AAD4_PRESS_FILE, 2, nowMs()); assert(!Q::sent(u)); runPosted(); assert(Q::sent(u));   // heard after the page opened
+        state("idle 12 0 0 0 0 -\n"); g_quick = nbt::QuickOpen(); assert(!Q::open(u, 3, 150));                // no phone: the page
+        state("connected 12 0 0 0 0 carplay\n"); g_quick = nbt::QuickOpen(); assert(!Q::open(u, 3, 150));     // the other entry's phone
+        state("connected 12 1 0 0 0 aa\n"); g_quick = nbt::QuickOpen(); assert(!Q::open(u, 3, 150));          // its picture is there already
+        unlink(NBT_AAD4_PRESS_FILE); state("connected 12 0 0 0 0 aa\n"); runPosted();
+        g_quick = nbt::QuickOpen(); focus(false); focus(true); assert(!Q::sent(u));                           // nbt-aad has never said anything
+    }
     // Restart and Stop run aa.sh
     bmw::g_runs.clear();
     assert(act(34) && bmw::g_runs == "restart;");
+    assert(bmw::g_status == "Starting...");
+    for (int i = 0; i < 20; ++i) assert(act(34));                                 // pressed again and again: one restart
+    run(".lock", true); usleep(1600 * 1000);
+    assert(act(34) && bmw::g_runs == "restart;" && bmw::g_status == "Starting...");   // aa.sh is at work
+    run(".lock", false);
+    assert(act(34) && bmw::g_runs == "restart;restart;");                         // it is done: once more
+    bmw::g_runs = "restart;";
     assert(act(36) && bmw::g_runs == "restart;stop;" && bmw::g_status == "Stopping...");
     run(".aa-on", false); run(".lock", true); usleep(1600 * 1000); runPosted();
     assert(bmw::g_status == "Stopping...");                                       // while aa.sh is at work
@@ -680,6 +703,18 @@ int main() {
     bmw::g_runs.clear();
     assert(act(36) && act(34) && bmw::g_runs.empty());             // a push meant for the iPhone
     state("connected 12 0 0 0 0 carplay\n");
+    {   // a key 1 to 8 for this entry: the iPhone's picture
+        const int s = socket(AF_INET, SOCK_DGRAM, 0);
+        struct sockaddr_in to;
+        memset(&to, 0, sizeof to);
+        to.sin_family = AF_INET; to.sin_port = htons(52790); to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        assert(bind(s, (struct sockaddr*)&to, sizeof to) == 0);
+        char m[32] = {0};
+        focus(false); nbt::notePress(NBT_AAD4_PRESS_FILE, 8, nowMs() - 100); focus(true);
+        assert(recv(s, m, sizeof m - 1, MSG_DONTWAIT) == 5 && !strcmp(m, "quick"));
+        close(s); unlink(NBT_AAD4_PRESS_FILE);
+    }
+    g_run = kRunNone;   // the start above is over
     assert(act(34) && bmw::g_runs == "cp-restart;" && act(36) && bmw::g_runs == "cp-restart;cp-stop;");
     run(".cp-on", false); run("-cp.pid", false); usleep(1600 * 1000); runPosted();
     assert(bmw::g_status == "iPhone connected");                  // still there: not "off", and Stop works again

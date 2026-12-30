@@ -641,6 +641,7 @@ static void* stream_thread(void* arg)
                 const int marker = p[1] & 0x80;
                 const unsigned pt = p[1] & 0x7fu;
                 m -= 16;
+                cp_heard();
                 if (!s->packets++)
                     net_udp_claim(s->data, &from);
                 last_pt = pt;

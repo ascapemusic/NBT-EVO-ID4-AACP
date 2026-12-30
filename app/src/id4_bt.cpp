@@ -730,7 +730,7 @@ const double kLookS = 0.2;
 // car's hands-free and music links to the same iPhone would take the calls and the microphone, so they are closed while such
 // a session runs, again whenever they come back, and asked for again after it. The iAP2 link stays with us all that time:
 // BMW's music program needs it for Bluetooth music only, and the iPhone tells song and route over it.
-const char kRelink[] = NBT_ID4_RAM "/nbt-carplay-relink";   // nbt-carplay over a stick asks for a new link
+const char kRelink[] = NBT_ID4_RAM "/nbt-carplay-relink";   // nbt-carplay asks for a new link
 const char kSoundFlag[] = NBT_ID4_RAM "/nbt-carplay-sound";
 const char kTelFile[] = NBT_ID4_RAM "/nbt-carplay-tel-phone";
 // For nbt-aad, which unticks this iPhone in the car's Bluetooth settings meanwhile, so that the links stay away
@@ -964,7 +964,7 @@ int runCarplay(GcfClient& g) {
             }
         }
         if (session && next < up() + 10) next = up() + 10;   // a phone is in use: nobody is called, and not at once after it
-        if (linked && stick && session != 1 && access(kRelink, F_OK) == 0) {   // the start did not work, or the network went: from the start
+        if (linked && session != 1 && access(kRelink, F_OK) == 0) {   // the start did not work, or the iPhone left the network: from the start
             unlink(kRelink);
             const bool ok = id4BtOk(ask(g, "BSS_USPP_Disconnect", "handle=" + (handle.empty() ? std::string("0") : handle), 10));
             printf("[Id4Cp] [%9.3f] CarPlay starts again: the iPhone's link %s\n", up(), ok ? "closed" : "could NOT be closed");

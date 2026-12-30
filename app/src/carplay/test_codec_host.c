@@ -18,6 +18,8 @@ static int g_val[2 * N];   /* the decoder's samples, x 16384 */
 static NeAACDecConfiguration g_conf;
 static int g_out32[2 * N];
 static short g_out16[2 * N];
+static int g_channels = 2;   /* what the stream itself says it has: up to 64 in FAAD2 */
+static int g_many[64 * N];
 
 NeAACDecHandle NeAACDecOpen(void) { return &g_conf; }
 NeAACDecConfigurationPtr NeAACDecGetCurrentConfiguration(NeAACDecHandle h) { (void)h; return &g_conf; }
@@ -38,6 +40,14 @@ void* NeAACDecDecode(NeAACDecHandle h, NeAACDecFrameInfo* info, unsigned char* i
     (void)h;
     (void)in;
     (void)n;
+    if (g_channels != 2) {
+        info->channels = (unsigned char)g_channels;
+        info->samples = (unsigned long)g_channels * N;
+        info->error = 0;
+        for (i = 0; i < g_channels * N; ++i)
+            g_many[i] = 0x11111111;
+        return g_many;
+    }
     info->channels = 2;
     info->samples = 2 * N;
     info->error = 0;
@@ -103,6 +113,28 @@ int main(void)
              out[2 * (N - 2) + 1], out[2 * (N - 1)], out[2 * (N - 1) + 1]);
     check(clamp_ok, what);
     check(out[0] < -3 && out[1] > 3, "left and right in their places");
+    {   /* a packet that says it has more channels than the caller's buffer (stereo) has room for */
+        static short room[5760 * 2 + 64];
+        static const int many[] = {3, 6, 12, 64};
+        unsigned j;
+        for (j = 0; j < sizeof(many) / sizeof(many[0]); ++j) {
+            int touched = 0;
+            memset(room, 0x5a, sizeof(room));
+            g_channels = many[j];
+            k = decoder_run(d, au, sizeof(au), room, 5760);
+            for (i = 0; i < (int)(sizeof(room) / sizeof(room[0])); ++i)
+                touched += room[i] != 0x5a5a;
+            snprintf(what, sizeof(what), "a packet with %d channels refused (%d), nothing written (%d), still stereo (%d)",
+                     many[j], k, touched, decoder_channels(d));
+            check(k == -1 && !touched && decoder_channels(d) == 2, what);
+        }
+        g_channels = 1;
+        k = decoder_run(d, au, sizeof(au), room, 5760);
+        check(k == N && decoder_channels(d) == 1, "a packet with one channel still played");
+        g_channels = 2;
+        k = decoder_run(d, au, sizeof(au), room, 5760);
+        check(k == N && decoder_channels(d) == 2, "and the next one with two");
+    }
     decoder_close(d);
     printf("%d of %d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed ? 1 : 0;

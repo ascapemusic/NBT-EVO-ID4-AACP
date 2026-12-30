@@ -263,13 +263,21 @@ set_env() {
 }
 
 # One change at a time. Gone after a restart of the unit (RAM); one left by a killed aa.sh is taken away.
+# Found empty or gone, it has just been given back or is being taken: nothing is removed then, or the next one loses its lock.
 lock() {
-    n=0; gone=0
+    n=0; gone=0; free=0
     while [ $n -lt 150 ]; do
         ( set -C; echo $$ > $LOCK ) 2>/dev/null && { trap 'rm -f $LOCK' 0; return 0; }
         n=$((n+1)); sleep 1
         o=`cat $LOCK 2>/dev/null`
-        [ -n "$o" ] && case "`pidin -p $o ar 2>/dev/null`" in *aa.sh*) continue ;; esac
+        if [ -z "$o" ]; then
+            free=$((free+1))
+            [ $free -lt 5 ] && continue     # 5 s in a row: an empty one left behind, or none can be made here
+        else
+            free=0
+            case "`pidin -p $o ar 2>/dev/null`" in *aa.sh*) gone=0; continue ;; esac
+            [ "`cat $LOCK 2>/dev/null`" = "$o" ] || continue     # its owner ended meanwhile and the next one has it
+        fi
         rm -f $LOCK; gone=$((gone+1))
         [ $gone -ge 3 ] && { echo "no lock possible: going on without"; return 0; }
     done
