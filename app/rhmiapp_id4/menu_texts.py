@@ -71,6 +71,10 @@ ROWS = [
      [ON, OFF]),
     (T("MENU double press", "MENU doppelt drücken", "Doble pulsación de MENU", "Double appui sur MENU", "Doppia pressione di MENU", "Toque duplo em MENU", "Двойное нажатие MENU", "Podwójne naciśnięcie MENU", "MENU dupla nyomása", "MENU çift basma"),
      [ON, OFF]),
+    (T("Car position and speed", "Autoposition und Tempo", "Posición y velocidad del coche", "Position et vitesse de la voiture", "Posizione e velocità dell'auto", "Posição e velocidade do carro", "Место и скорость машины", "Pozycja i prędkość auta", "Az autó helye és sebessége", "Aracın konumu ve hızı"),
+     [ON, OFF]),
+    (T("Waze street names", "Straßennamen von Waze", "Nombres de calles de Waze", "Noms de rues de Waze", "Nomi delle vie di Waze", "Nomes de ruas do Waze", "Названия улиц Waze", "Nazwy ulic z Waze", "Waze utcanevek", "Waze sokak adları"),
+     [ON, OFF]),
 ]
 # the status line
 STATUS = [

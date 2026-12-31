@@ -62,9 +62,10 @@ public:
     enum Outcome {
         kEstablished,   // a frame from the phone was decrypted
         kNoAnswer,      // nothing decrypted, and no encrypted frame either: silent, or the handshake never finished
-        kStale          // only encrypted frames we can't decrypt: the phone is still in an earlier session
+        kStale          // the phone is still in an earlier session: only encrypted frames we can't decrypt, or a session by cable
+                        // that we ended ourselves because nothing came any more, and that the phone knows nothing of
     };
-    Outcome outcome() const { return decrypted_any_ ? kEstablished : undecrypted_ ? kStale : kNoAnswer; }
+    Outcome outcome() const { return silent_end_ ? kStale : decrypted_any_ ? kEstablished : undecrypted_ ? kStale : kNoAnswer; }
     // The daemon is stopping: asks the phone to end the session (ByeByeRequest, sent by the session thread) and waits
     // up to wait_ms for its answer, which ends the session. true: the session has ended. Thread-safe. Call it while
     // the connection is still up. Before the TLS handshake has finished nothing can be sent, and it just waits.
@@ -187,6 +188,13 @@ private:
     void drainPeriodic();                          // session thread: everything that is due on time, whatever woke it
     uint32_t periodicTickMs();                     // session thread: how long select may sleep before something is due
     uint32_t last_rx_ms_;                          // session thread: when the last byte from the phone arrived
+    bool silenceEnds();                            // session thread: nothing came for rxTimeoutMs(). false: by cable that may be so
+    void askSilentPhone();                         // session thread: by cable, a ping of our own when nothing comes
+    uint32_t ping_ms_;                             // session thread: when the last ping of our own went out
+    bool ping_answered_;                           // session thread: the phone has answered one in this session
+    bool screen_away_;                             // session thread: the phone was told that iDrive has the screen
+    bool quiet_told_;                              // session thread: the log has it
+    bool silent_end_;                              // session thread: see outcome()
     VideoFocusCallback focus_cb_;
     void* focus_user_data_;
     NavStatusCallback nav_cb_;

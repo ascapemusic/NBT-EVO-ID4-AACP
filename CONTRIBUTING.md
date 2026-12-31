@@ -21,7 +21,7 @@ If something is broken, use the form **Bug report**.
 |---|---|
 | Other iDrive 4 software versions | The ones that work are in the [README](README.md#is-it-for-my-car). A report about any other one helps |
 | MEDIA, TEL, NAV and MENU as buttons for the phone | They need places in iDrive's program that differ from version to version. Still missing: `NBTevo_D15182I`, `NBTevo_E15351B`, `NBTevo_E15413A` and `NBTevo_E15501A`. "Save logs" from such a car shows what is needed; it goes into `app/rhmiapp_id4/idrive_key_hold.hpp` |
-| What is new in 1.8.1 beta and 1.8 beta | 1.8.1 has only been tested on a PC so far. 1.8 runs in a car, and its roundabouts and smaller speed limit sign have been seen there, and RADIO works again in another one; its other new functions have no report yet. The steps are in [TESTING.md](TESTING.md), J1 to J12 and L1 to L9 |
+| What is new in 1.8.1 beta and 1.8 beta | 1.8.1 runs in six cars, and in one of them the song now shows in the cluster; its other points have no report yet. 1.8 runs in cars, and its roundabouts and smaller speed limit sign have been seen there, and RADIO works again in another one; its other new functions have no report yet. The steps are in [TESTING.md](TESTING.md), J1 to J12 and L1 to L9 |
 | 6WB instrument cluster | Nobody has reported from one yet |
 | The song in a 6WA cluster | It is missing in some cars, and the cause is not known yet. Play a song in CarPlay for a minute, then "Save logs" |
 | Google Assistant with the car's microphone, and iPhone calls in the cluster | Nobody has reported on them yet |

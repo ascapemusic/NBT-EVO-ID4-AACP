@@ -29,7 +29,7 @@ fi
 echo "start \$w carplay=\$NBT_CARPLAY" >> $t/order
 echo "\$NBT_AA_SWITCH" > $t/switch-\$w
 echo "\$NBT_KEY_MAP" > $t/keys-\$w
-echo "\$NBT_DRIVER_SIDE \$NBT_VEHICLE \$NBT_VID_DPI" > $t/looks-\$w; echo "\$NBT_MINI" > $t/mini-\$w
+echo "\$NBT_DRIVER_SIDE \$NBT_VEHICLE \$NBT_VID_DPI" > $t/looks-\$w; echo "\$NBT_MINI" > $t/mini-\$w; echo "\$NBT_CAR_GPS \$NBT_CAR_SPEED" > $t/car-\$w
 echo "\$NBT_STEP_FILE" > $t/step-\$w
 echo "\$NBT_WIRELESS \$NBT_USB \$NBT_AA_STICK \$NBT_AP_IP \$NBT_AA_PORT \${NBT_AP_CFG##*/} \$NBT_ID4_HOTSPOT \$NBT_ID4_CP_STICK" > $t/way-\$w
 trap 'echo "stop \$w" >> $t/order; [ \$w = main ] && [ -e $t/ram/nbt-aad-id4.announced ] && touch $t/early; exit 0' TERM
@@ -48,7 +48,7 @@ X
 cat > "$t/plug/nbt-carplay" <<X
 #!/bin/bash
 echo "start nbt-carplay \$*" >> $t/order
-echo "\$NBT_DRIVER_SIDE \$PWD" > $t/looks-cp; echo "\$NBT_CALLS" > $t/calls-cp; echo "\$NBT_MINI" > $t/mini-cp
+echo "\$NBT_DRIVER_SIDE \$PWD" > $t/looks-cp; echo "\$NBT_CALLS" > $t/calls-cp; echo "\$NBT_MINI" > $t/mini-cp; echo "\$NBT_CAR_GPS \$NBT_CAR_SPEED" > $t/car-cp
 [ "\$1" = --address-off ] && exit 0
 [ -f $t/crash ] && exit 1
 trap 'echo "stop nbt-carplay" >> $t/order; exit 0' TERM
@@ -100,18 +100,19 @@ sleep 1.5; rm -f "$t/early"
 aa stop; check "the service is gone before the phone is let go" '[ ! -e "$t/early" ] && [ "$(cat "$t/switch-main")" = "$t/ram/nbt-aad-id4.aa-on" ]'
 check "off with its phone connected: nbt-aad started afresh, hotspot and CarPlay stay" '[ $rc = 0 ] && [ $(n "stop main") = 1 ] && up "$MAIN" && [ $(n "stop run") = 0 ] && up "$CP" && ! announced'
 phone idle -; rm -f "$t/ram/nbt-aad-id4.announced"
-echo right > "$t/plug/driver.right"; echo mini > "$t/plug/car.brand"; echo large > "$t/plug/picture.size"; echo on > "$t/plug/mini-screen.on"
+echo right > "$t/plug/driver.right"; echo mini > "$t/plug/car.brand"; echo large > "$t/plug/picture.size"; echo on > "$t/plug/mini-screen.on"; echo off > "$t/plug/car-position.off"
 aa restart; check "Android Auto's Restart leaves CarPlay" '[ $rc = 0 ] && up "$CP" && announced && [ $(n "stop nbt-carplay") = 0 ] && [ $(n "stop run") = 0 ]'
-check "the Settings page's choices, after Restart" '[ "$(cat "$t/looks-main")" = "right mini 150" ] && [ "$(cat "$t/mini-main")" = 1 ]'
+check "the Settings page's choices, after Restart" '[ "$(cat "$t/looks-main")" = "right mini 150" ] && [ "$(cat "$t/mini-main")" = 1 ] && [ "$(cat "$t/car-main")" = "0 0" ]'
 echo rr > "$t/plug/car.brand"; echo NBT_VID_DPI=145 > "$t/plug/settings"
 check "the calls in the car are off by default" '[ "$(cat "$t/calls-cp")" = 0 ]'; touch "$t/plug/carplay-calls.on"
 aa cp-restart; check "the calls in the car, after CarPlay's Restart" '[ "$(cat "$t/calls-cp")" = 1 ]'; rm "$t/plug/carplay-calls.on"
 check "the MINI's screen, for CarPlay too" '[ "$(cat "$t/mini-cp")" = 1 ]'; rm "$t/plug/mini-screen.on"
+check "no position and speed of the car, for CarPlay too" '[ "$(cat "$t/car-cp")" = "0 0" ]'; rm "$t/plug/car-position.off"
 check "CarPlay's Restart leaves Android Auto" '[ $rc = 0 ] && up "$CP" && announced && [ $(n "stop nbt-carplay") = 1 ] && [ $(n "stop main") = 2 ]'
 check "CarPlay: the driver's side, and the folder with car.brand" '[ "$(cat "$t/looks-cp")" = "right $t/plug" ]'
 rm "$t/plug/driver.right" "$t/plug/car.brand" "$t/plug/settings"
 for x in "smallest 110" "small 120" "medium 130"; do
-    echo ${x% *} > "$t/plug/picture.size"; aa restart; check "picture size ${x% *}" '[ $rc = 0 ] && [ "$(cat "$t/looks-main")" = "left bmw ${x#* }" ]'
+    echo ${x% *} > "$t/plug/picture.size"; aa restart; check "picture size ${x% *}" '[ $rc = 0 ] && [ "$(cat "$t/car-main")" = " " ] && [ "$(cat "$t/looks-main")" = "left bmw ${x#* }" ]'
 done
 check "the status line's file" '[ "$(cat "$t/step-main")" = "$t/ram/nbt-aad-step" ]'
 rm "$t/plug/picture.size"

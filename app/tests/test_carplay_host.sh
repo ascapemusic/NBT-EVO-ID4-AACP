@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Host tests of nbt-carplay. CPDEPS: folder with mbedtls/, monocypher/ and lwip/ (tools/nosdk/build-carplay.sh). Their
 # objects are kept in CPOBJ (default /tmp/nbt-cp-obj). Needs gcc, g++, Python 3.8+ with "cryptography"; the cable part also
-# unshare, ip and /dev/net/tun (no root), the sound part ffmpeg. Without PART: all of them at the same time, each in a network
-# of its own (about 2 min). PART: wireless, slow, sound, units, car, cable, ours, wired, or the USB Wi-Fi stick's: wifi (nbt-wifi's
+# unshare, ip and /dev/net/tun (no root), the sound part ffmpeg. Without PART: all of them at the same time, each with a network
+# and serial lines of its own (about 2 min). PART: wireless, slow, sound, air, units, car, cable, ours, wired, or the USB Wi-Fi stick's: wifi (nbt-wifi's
 # parts), stick (all of it, from the air to nbt-carplay).
 set -e
 me=$(realpath "$0")
@@ -51,8 +51,10 @@ ld -r -o "$O/stick/stick.o" "$O"/stick/*.o
 objcopy -w --keep-global-symbol='stick_*' --keep-global-symbol='wifi_link_*' "$O/stick/stick.o"
 rm -f "$O/lib.a"; ar rcs "$O/lib.a" "$O"/*.o "$O/stick/stick.o"
 l=$(mktemp -d); bad=0
-for p in wireless slow sound units car cable ours wired wifi stick; do unshare -Urn bash -c 'ip link set lo up; exec bash "$@"' - "$me" $p > "$l/$p" 2>&1 & echo $! > "$l/$p.pid"; done
-for p in wireless slow sound units car cable ours wired wifi stick; do
+# Serial lines of its own for each part too: one that is closed gives its number to the next, and another part's car would open that.
+own='ip link set lo up; mount -t devpts -o newinstance,ptmxmode=0666 devpts /dev/pts && mount --bind /dev/pts/ptmx /dev/ptmx || exit 1;'
+for p in wireless slow sound air units car cable ours wired wifi stick; do unshare -Urnm bash -c "$own"' exec bash "$@"' - "$me" $p > "$l/$p" 2>&1 & echo $! > "$l/$p.pid"; done
+for p in wireless slow sound air units car cable ours wired wifi stick; do
     if wait "$(cat "$l/$p.pid")"; then echo "== $p: OK ($(grep -c "^OK" "$l/$p") checks, $(tail -1 "$l/$p"))"; else echo "== $p: FAIL"; tail -${LINES_BAD:-70} "$l/$p"; bad=1; fi
 done
 rm -rf "$l"; [ $bad = 0 ] && echo "test_carplay_host: OK (${SECONDS} s)"; exit $bad
@@ -61,8 +63,8 @@ I+=(-I"$o/include" -I"$f/include")
 # -funsigned-char, and the alignment checks above: as on the unit (ARM); the cable parts come from the x86 NBT
 S="-funsigned-char -fsanitize=address,undefined -fno-sanitize-recover=undefined -DCP_RAM=\"$t/ram-\" -DNIGHT_FILE=\"$t/ram-night\""
 common="src/carplay/cp_airplay.c src/carplay/cp_audio.c src/carplay/cp_bplist.c src/carplay/cp_btaddr.c src/carplay/cp_codec.c src/carplay/cp_crypto.c
-        src/carplay/cp_input.c src/carplay/cp_link.c src/carplay/cp_mic.c src/carplay/cp_net_posix.c src/carplay/cp_net_lwip.c src/carplay/cp_net_two.c src/carplay/cp_screen.c src/carplay/cp_util.c"
-case $1 in wireless|slow|sound|cable|ours|stick)
+        src/carplay/cp_iap2_air.c src/carplay/cp_input.c src/carplay/cp_link.c src/carplay/cp_mic.c src/carplay/cp_net_posix.c src/carplay/cp_net_lwip.c src/carplay/cp_net_two.c src/carplay/cp_screen.c src/carplay/cp_util.c"
+case $1 in wireless|slow|sound|air|cable|ours|stick)
 gcc $F $S -Wall -Wextra "${I[@]}" -o "$t/nbt-carplay" src/carplay/nbt_carplay_id4.c src/carplay/cp_iap2.c \
     src/carplay/cp_wired.c src/carplay/cp_usb.c src/carplay/cp_power.c src/carplay/cp_lockdown.c src/carplay/cp_ncm.c src/carplay/cp_loc_feed.c src/carplay/cp_location.c tests/carplay_fake_acp.c tests/carplay_fake_usb.c \
     $common "$O/lib.a" -lpthread -ldl -lm
@@ -71,6 +73,9 @@ esac
 case $1 in
 wireless) python3 tests/test_carplay_wireless.py "$t/nbt-carplay" "$t/link" ;;
 slow) python3 tests/test_carplay_slow.py "$t/nbt-carplay" "$t/link" ;;   # an iPhone that falls behind, or reads nothing
+air)   # the iPhone's data link inside the session
+mkdir "$t/a2i"; gcc $F -shared -fPIC -Isrc/carplay -o "$t/a2i/liba2i_client.so" tests/fake_a2i.c -lm
+python3 tests/test_carplay_air.py "$t/nbt-carplay" "$t/link" "$t/a2i" "$t/ram-" ;;
 sound)   # --sound: CarPlay's own sound and calls
 mkdir "$t/a2i"; gcc $F -shared -fPIC -Isrc/carplay -o "$t/a2i/liba2i_client.so" tests/fake_a2i.c -lm
 gcc -Dmain=car_main $F $S "${I[@]}" -c -o "$t/car_main.o" src/carplay/nbt_carplay_id4.c   # next / previous: cp_audio.c is part of the test

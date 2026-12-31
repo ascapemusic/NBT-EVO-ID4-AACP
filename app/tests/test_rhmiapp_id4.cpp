@@ -75,7 +75,7 @@ int g_autostartModel = -1;      // raBoolModel 45
 std::map<unsigned, Delegate<bool, const Parcel&, void, void, void> > g_focusOf;
 std::string g_runs;             // aa.sh calls, ';'-separated
 Delegate<bool, const BasicString<unsigned short>&, void, void, void> g_gearCds;   // driving.gear
-std::map<std::string, Delegate<bool, const BasicString<unsigned short>&, void, void, void> > g_lightCds;   // controls.*
+std::map<std::string, Delegate<bool, const BasicString<unsigned short>&, void, void, void> > g_lightCds;   // controls.*, navigation.guidanceStatus
 Delegate<bool, const Parcel&, void, void, void> g_focus;
 unsigned g_focusState = 0, g_focusKind = 0, g_event = 0, g_events = 0, g_postMs = 0;
 void* g_posted = 0;
@@ -136,7 +136,7 @@ public:
     void cdsAddPropertyChangedEventHandler(BasicString<char>& prop, unsigned,
                                            const Delegate<bool, const BasicString<unsigned short>&, void, void, void>& d) {
         if (!strcmp(prop.m_data, "driving.gear")) { g_gearCds = d; return; }
-        if (!strncmp(prop.m_data, "controls.", 9)) { g_lightCds[prop.m_data] = d; return; }
+        if (!strncmp(prop.m_data, "controls.", 9) || !strcmp(prop.m_data, "navigation.guidanceStatus")) { g_lightCds[prop.m_data] = d; return; }
         g_cdsProp = prop.m_data;
         g_cds = d;
     }
@@ -163,6 +163,7 @@ static unsigned g_synced = 0;   // guard files that were put on the disk at once
 #define NBT_AAD4_NAV_FILE "/tmp/test_rhmiapp_id4.nav"
 #define NBT_AAD4_NIGHT_FILE "/tmp/test_rhmiapp_id4.night"
 #define NBT_AAD4_GEAR_FILE "/tmp/test_rhmiapp_id4.gear"
+#define NBT_AAD4_ROUTE_FILE "/tmp/test_rhmiapp_id4.route"
 #define NBT_AAD4_PRESS_FILE "/tmp/test_rhmiapp_id4.press"
 #define NBT_AAD4_OPEN_FILE "/tmp/test_rhmiapp_id4.open"
 #define NBT_AAD4_STEP_FILE "/tmp/test_rhmiapp_id4.step"
@@ -271,7 +272,7 @@ int main() {
     // iDrive calls onInit through the vtable
     bmw::PluginApp* pa = reinterpret_cast<bmw::PluginApp*>(app);
     const bool inited = pa->onInit();
-    assert(inited && bmw::g_baseInit == 1 && bmw::g_handlers.size() == 23 && bmw::g_lightCds.size() == 2 && !has("loading") && !has("crashed"));
+    assert(inited && bmw::g_baseInit == 1 && bmw::g_handlers.size() == 25 && bmw::g_lightCds.size() == 3 && !has("loading") && !has("crashed"));
     // park assist: sensors.PDCStatus watched; a change goes to nbt-aad and into the file nbt-aad reads at its start
     assert(bmw::g_cdsProp == "sensors.PDCStatus");
     {
@@ -301,6 +302,18 @@ int main() {
         G::is("{\"gear\":0}"); assert(G::quiet(u) && getText(NBT_AAD4_GEAR_FILE) == "gear 2  \n");
         G::is("{\"gear\":10}"); assert(G::told(u, "gear 10 \n"));
         G::is("{\"gear\":3}"); assert(G::told(u, "gear 3  \n"));
+    }
+    // iDrive's own route: only 1 is a route; what is not known is none. With iDrive's pid, always the same length
+    {
+        struct R { static bool is(const char* t, int want) {
+                       bmw::BasicString<unsigned short> v(t);
+                       assert(bmw::g_lightCds["navigation.guidanceStatus"].stub(bmw::g_lightCds["navigation.guidanceStatus"].object, v));
+                       char w[40]; snprintf(w, sizeof w, "route %d %-10d\n", want, (int)getpid());
+                       return getText(NBT_AAD4_ROUTE_FILE) == w; } };
+        unlink(NBT_AAD4_ROUTE_FILE);
+        assert(R::is("{\"guidanceStatus\":0}", 0) && R::is("{\"guidanceStatus\":1}", 1) && R::is("{\"guidanceStatus\":1}", 1) && R::is("{\"guidanceStatus\":2}", 0) &&
+               R::is("{\"guidanceStatus\": 1 }", 1) && R::is("{\"guidanceStatus\":-1}", 0) && R::is("{\"guidanceStatus\":12}", 0) && R::is("", 0));
+        unlink(NBT_AAD4_ROUTE_FILE);
     }
     assert(bmw::g_focusOf.size() == 3 && bmw::g_focusOf.count(17) && bmw::g_focusOf.count(10) && bmw::g_focusKind == 1 && bmw::g_posted && bmw::g_postMs == 2000);
     // the page opens (iDrive does that itself): status line and checkbox up to date
@@ -408,6 +421,8 @@ int main() {
     { const unsigned seen = keyhold::g_count; keyhold::g_count = 1; keysTick(true); assert(keyhold::g_menuTwice && keyhold::g_toPhone);   // and the key hold at once
       assert(bmw::g_texts[143] == "MENU double press: On" && act(142) && has("menu-twice.off") && bmw::g_texts[143] == "MENU double press: Off" && !keyhold::g_menuTwice && keyhold::g_toPhone);
       assert(act(142) && !has("menu-twice.off") && bmw::g_texts[143] == "MENU double press: On" && keyhold::g_menuTwice); keyhold::g_count = seen; keysTick(true); }
+    assert(bmw::g_texts[146] == "Car position and speed: On" && act(145) && has("car-position.off") && bmw::g_texts[146] == "Car position and speed: Off" && act(145) && !has("car-position.off") && bmw::g_texts[146] == "Car position and speed: On");
+    assert(bmw::g_texts[149] == "Waze street names: On" && act(148) && has("waze-names.off") && bmw::g_texts[149] == "Waze street names: Off" && act(148) && !has("waze-names.off") && bmw::g_texts[149] == "Waze street names: On");
     // Day / night: by the car's lights once they have said something, else the phone's own; both choices at once
     {
         struct H { static void light(const char* prop, const char* t) { bmw::BasicString<unsigned short> v(t); bmw::g_lightCds[prop].stub(bmw::g_lightCds[prop].object, v); }
@@ -424,7 +439,7 @@ int main() {
         act(106); assert(!has("day.night") && bmw::g_texts[116] == "Day / night: Automatic" && H::told(u, "daynight 1\n"));
         putText(NBT_AAD4_NIGHT_FILE, "daynight 2\n"); g_lights = g_lightsTaken = 1; nightTick(); assert(H::quiet(u));   // the other entry said it
     }
-    state("connected 12 1 0 0 0 aa\n"); act(106); act(107); act(108); act(109); act(142); assert(!has("menu-twice.off") && !has("cluster.noeta") && !has("day.night") && !has("phone.front") && !has("voice-button.car"));
+    state("connected 12 1 0 0 0 aa\n"); act(106); act(107); act(108); act(109); act(142); act(145); act(148); assert(!has("car-position.off") && !has("waze-names.off") && !has("menu-twice.off") && !has("cluster.noeta") && !has("day.night") && !has("phone.front") && !has("voice-button.car"));
     state("connected 12 1 0 0 0 aa\n"); act(101); act(102); act(103); act(104); act(105);   // pushes meant for the phone
     assert(!g_settingsAsked && !has("speed-limit.off") && !has("driver.right") && !has("car.brand") && !has("picture.size"));
     // only CarPlay is on (its nbt-aad runs): Android Auto's entry says off, and Open starts it
@@ -719,7 +734,7 @@ int main() {
     bmw::IPluginApp* app = pluginAppInfo.create(disp, "NbtCarPlay4", b, b);
     assert(app);
     bmw::PluginApp* pa = reinterpret_cast<bmw::PluginApp*>(app);
-    assert(pa->onInit() && bmw::g_handlers.size() == 23 && bmw::g_lightCds.size() == 2 && !bmw::g_handlers.count(105));   // the same rows as Android Auto's; no picture size
+    assert(pa->onInit() && bmw::g_handlers.size() == 25 && bmw::g_lightCds.size() == 3 && !bmw::g_handlers.count(105));   // the same rows as Android Auto's; no picture size
     focus(true);
     assert(bmw::g_status == "Not installed in this folder");
     touch("../NbtAad4/aa.sh"); touch("../NbtAad4/nbt-aad-id4"); runPosted();

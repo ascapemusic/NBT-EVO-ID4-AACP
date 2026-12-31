@@ -62,6 +62,7 @@ SRC_test_session_fragments := src/aa_session.cpp src/crash_handler.cpp src/sdr_b
 SRC_test_session_lifecycle := src/aa_cryptor.cpp src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_bye       := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_focus     := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
+SRC_test_session_cable_quiet := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_owner     :=
 SRC_test_spp_rereg         :=
 SRC_test_bt_pairing        := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
@@ -137,13 +138,13 @@ SESSION_DEPS := $(ROOT)/src/aa_session.cpp $(ROOT)/src/aa_session.hpp $(ROOT)/sr
 $(OUT)/test_quick_keys: $(addprefix $(ROOT)/src/,quick_open.hpp car/quick_keys.hpp car/cameras.hpp most/client.hpp)
 $(OUT)/test_session_sensors: $(SESSION_DEPS) stub_cryptor.hpp
 $(OUT)/test_session_rx_timeout: $(SESSION_DEPS) stub_cryptor.hpp
-$(OUT)/test_session_bye $(OUT)/test_session_focus: $(SESSION_DEPS) stub_cryptor.hpp
+$(OUT)/test_session_bye $(OUT)/test_session_focus $(OUT)/test_session_cable_quiet: $(SESSION_DEPS) stub_cryptor.hpp
 $(OUT)/test_aa_certificate: $(ROOT)/src/aa_cryptor.cpp $(ROOT)/src/aa_cryptor.hpp
 $(OUT)/test_session_phone $(OUT)/test_session_control $(OUT)/test_session_fragments $(OUT)/test_session_lifecycle: $(SESSION_DEPS)
 $(OUT)/test_session_lifecycle.tsan: $(SESSION_DEPS)
 
 # Frames are not really encrypted in this one, so it can script the phone without a TLS handshake.
-$(OUT)/test_session_bye $(OUT)/test_session_focus: CXXFLAGS += -include stub_cryptor.hpp
+$(OUT)/test_session_bye $(OUT)/test_session_focus $(OUT)/test_session_cable_quiet: CXXFLAGS += -include stub_cryptor.hpp
 $(OUT)/test_bt_pairing: CXXFLAGS += -include stub_cryptor.hpp
 $(OUT)/test_session_fragments: CXXFLAGS += -include stub_cryptor.hpp
 $(OUT)/test_session_fragments $(OUT)/test_bt_pairing: stub_cryptor.hpp

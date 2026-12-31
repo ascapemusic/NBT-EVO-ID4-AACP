@@ -67,6 +67,13 @@ void net_listen_only(int s, const struct net_addr* who)
         posix_net_listen_only(s, who);
 }
 
+void posix_net_listen_kind(int s, int kind, net_mine_fn mine, const unsigned char key[32]);
+void net_listen_kind(int s, int kind, net_mine_fn mine, const unsigned char key[32])
+{
+    if (!g_cable && !g_stick)
+        posix_net_listen_kind(s, kind, mine, key);
+}
+
 void posix_net_set_send_timeout(int s, int ms);
 void lwip_net_set_send_timeout(int s, int ms);
 void stick_net_set_send_timeout(int s, int ms);

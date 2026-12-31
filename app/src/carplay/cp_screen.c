@@ -310,6 +310,7 @@ static int open_locked(const unsigned char key[32], const struct net_addr* who, 
         return -1;
     }
     net_listen_only(g_listen, who);
+    net_listen_kind(g_listen, NET_SPEAKS, 0, 0);
     if (g_opt.dump && !g_dump) {
         g_dump = fopen(g_opt.dump, "wb");
         if (!g_dump)

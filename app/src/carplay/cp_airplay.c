@@ -243,6 +243,7 @@ struct session {
     long long claimed;         /* g_m: when it became THE session */
     volatile int clock_seen;   /* the iPhone has answered our clock requests, one a second */
     int screen, audio[3], mic_pending;
+    int iap_air;         /* iAP2 may come into this session (cp_iap2_air.c) */
     struct net_addr mic_to;
     unsigned char mic_key[32];
     int mic_codec, mic_rate, mic_channels, mic_frames, mic_call;
@@ -1117,6 +1118,16 @@ static int event_send(struct bp* command)
     return r;
 }
 
+/* cp_iap2_air.c: iAP2 bytes for the iPhone */
+int airplay_iap_send(const unsigned char* b, unsigned n)
+{
+    struct bp *c = bp_dict(), *p = bp_dict();
+    bp_set(p, "data", bp_data(b, n));
+    bp_set(c, "type", bp_str("iAPSendMessage"));
+    bp_set(c, "params", p);
+    return event_send(c);
+}
+
 static void handle_command(struct session* s, const struct bp* body);
 static int is_current(const struct session* s);
 
@@ -1530,6 +1541,7 @@ static int session_claim(struct session* s)
         mic_stop();
         screen_close();
         audio_stream_close(-1);
+        air_close();
     }
     pthread_mutex_unlock(&g_use);
     pthread_mutex_lock(&g_home_m);   /* a new session starts with the screen at the car: not the BMW icon */
@@ -1584,13 +1596,19 @@ static void setup_session(struct session* s, const struct bp* d, struct response
     }
     features = bp_set(answer, "enabledFeatures", bp_array());
     if (asked && asked->type == BP_ARRAY)
-        for (i = 0; i < asked->n; ++i)
+        for (i = 0; i < asked->n; ++i) {
             if (asked->items[i]->type == BP_STR && !strcmp(asked->items[i]->s, "viewAreas"))
                 bp_add(features, bp_str("viewAreas"));
+            else if (asked->items[i]->type == BP_STR && !strcmp(asked->items[i]->s, "iAPChannel") && air_wanted()) {
+                bp_add(features, bp_str("iAPChannel"));
+                s->iap_air = 1;
+            }
+        }
     log_plist("SETUP answer", answer);
     plist_answer(a, answer);
 }
 
+#define IAP_CLIENT "E9459FD0"   /* how the clientTypeUUID of a stream with iAP2 begins; type 130 is used for other things too */
 enum { STREAMS_MAX = 8 };   /* in one SETUP; the iPhone asks for one or two */
 static void setup_streams(struct session* s, const struct bp* list, struct response* a)   /* g_use is held */
 {
@@ -1647,6 +1665,21 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
                 s->mic_frames = (int)bp_num_or(st, "framesPerPacket", 0);
                 s->mic_pending = 1;
             }
+        } else if (type == 130 && s->iap_air && bp_text(st, "clientTypeUUID") && !strncasecmp(bp_text(st, "clientTypeUUID"), IAP_CLIENT, 8)) {
+            unsigned char to[32];
+            unsigned short port = 0;
+            idv = bp_get(st, "seed");   /* here the keys come from that */
+            stream_key(s, idv && idv->type == BP_INT ? idv->u : 0, "DataStream-Output-Encryption-Key", key);
+            stream_key(s, idv && idv->type == BP_INT ? idv->u : 0, "DataStream-Input-Encryption-Key", to);
+            if (air_open(key, to, &s->peer, &port))
+                continue;
+            {
+                struct bp* e = bp_add(streams, bp_dict());
+                bp_set(e, "type", bp_int(130));
+                bp_set(e, "streamID", bp_int(1));
+                bp_set(e, "dataPort", bp_int(port));
+            }
+            say("airplay: song, calls and directions come over the Wi-Fi from now on, port %u", port);
         } else
             say("airplay: stream type %lld not offered", type);
     }
@@ -1665,6 +1698,7 @@ static void teardown(struct session* s, const struct bp* d)
         screen_close();
         audio_stream_close(-1);
         mic_stop();
+        air_close();
         s->screen = 0;
         memset(s->audio, 0, sizeof(s->audio));
         return;
@@ -1680,7 +1714,8 @@ static void teardown(struct session* s, const struct bp* d)
                 mic_stop();
             audio_stream_close((int)type);
             s->audio[type - 100] = 0;
-        }
+        } else if (type == 130)
+            air_close();
     }
 }
 
@@ -1962,6 +1997,7 @@ static void session_end(struct session* s)
         mic_stop();
         screen_close();
         audio_stream_close(-1);
+        air_close();
         audio_session(0);
         g_in_speech = 0;
         flag_clear(CP_RAM "voice");

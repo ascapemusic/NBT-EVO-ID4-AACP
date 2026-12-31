@@ -183,6 +183,10 @@ int main() {
     assert(has(nav, "\nroad=\n", 8000) && text(nav).find("\nstatus=1\n") != std::string::npos);
     g_blur = false; scene(true, "292", false, 50);
     assert(has(nav, "\nroad=LONGWY\n", 14000));
+    put(dir + "/waze-names.off", "off\n"); usleep(1200000); scene(true, "294", false, 50);   // the menu's row: the arrow stays, the name goes
+    assert(has(nav, "\nroad=\n", 8000) && text(nav).find("\nstatus=1\n") != std::string::npos);
+    unlink((dir + "/waze-names.off").c_str()); usleep(1200000); scene(true, "292", false, 50);
+    assert(has(nav, "\nroad=LONGWY\n", 14000));
     g_street = "";
     scene(true, "290", false, 70);                                     // counted down, a new limit
     assert(has(nav, "\ndist_m=290\n", 4000) && has(sign, "limit=70\n", 4000));

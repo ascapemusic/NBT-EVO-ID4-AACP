@@ -70,6 +70,14 @@ int main() {
     // the row off: gone; the phone away: gone
     unlink((g_dir + "/song-info.on").c_str()); sleep(2); assert(lastText(taken(), 0x1A) == "");
     put("song-info.on", "on\n"); sleep(2); assert(lastText(taken(), 0x1A) == "On the iPhone");
+    // iDrive's own route starts: 3 s for iDrive to draw over it, then the song goes; it is back when the route is over
+    {
+        char r[40]; snprintf(r, sizeof r, "route 1 %-10d\n", (int)getpid());
+        taken(); put("nbt-aad-bmwroute", r); sleep(2); assert(lastText(taken(), 0x1A) == "?"); sleep(3); assert(lastText(taken(), 0x1A) == "");
+        sleep(2); assert(taken().empty());
+        r[6] = '0'; put("nbt-aad-bmwroute", r); sleep(2); assert(lastText(taken(), 0x1A) == "On the iPhone");
+        unlink((g_dir + "/nbt-aad-bmwroute").c_str());
+    }
     put("nbt-aad-state", "idle 1 0 0 0 0\n"); sleep(5); assert(lastText(taken(), 0x1A) == "");
     put("nbt-aad-state", s);
     // a 6WA with the old fields: the frame, the name and the bar, without distance and unit

@@ -1106,7 +1106,8 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
     case 0x1d02:
         say("iap2: identification accepted");
         g_l.identified = 1;
-        cp_step(STEP_CHECK, "CarPlay: the iPhone checks the car");
+        if (!g_l.cp->air)
+            cp_step(STEP_CHECK, "CarPlay: the iPhone checks the car");
         break;
     case 0x1d03: {
         unsigned a = 0;
@@ -1183,7 +1184,7 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
     case 0x4e0e:   /* the iPhone's wireless CarPlay state: the hotspot without being asked, twice at most */
         if (log_verbose())   /* the iPhone's address and device number are in it, and in 4300 */
             hexdump("iap2: wireless CarPlay", p, n < 64 ? n : 64);
-        if (g_l.cp->wireless && g_l.wifi_sent < 2)
+        if (g_l.cp->wireless && !g_l.cp->air && g_l.wifi_sent < 2)
             send_wifi();
         break;
     case 0x5702:
@@ -1191,6 +1192,10 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
             send_wifi();
         break;
     case 0x4300:
+        if (g_l.cp->air) {   /* it runs: started once more, the iPhone would begin from the start */
+            say("iap2: CarPlay available: it runs already");
+            break;
+        }
         if (g_l.cp->wireless) {
             unsigned l2 = 0;
             const unsigned char* a = (v = prm_find(p, n, 1, &len)) != 0 ? prm_find(v, len, 0, &l2) : 0;
@@ -1334,7 +1339,7 @@ static void link_in(void)
                 if (control & 0x40)
                     g_l.acked = g_l.in[6];
                 g_l.last_rx = seq;
-                if (!g_l.synced)
+                if (!g_l.synced && !g_l.cp->air)   /* there CarPlay runs already */
                     cp_step(STEP_LINK, "CarPlay: connecting to the iPhone");
                 g_l.synced = 1;
                 link_packet(0x40, g_l.sent_seq, 0, 0, 0);
@@ -1440,8 +1445,8 @@ int iap2_run(struct stream* s, const struct iap2_carplay* cp)
             link_packet(0x80, g_l.sent_seq, 0, syn, sizeof(syn));
             say("iap2: SYN again");
         }
-        if (!g_l.identified && ms_now() - t0 > 60000) {
-            say("iap2: no identification within 60 s%s", !cp->wireless || g_l.marker_seen ? "" : " (the iPhone said nothing)");
+        if (!g_l.identified && ms_now() - t0 > (cp->air ? 20000 : 60000)) {
+            say("iap2: no identification within %d s%s", cp->air ? 20 : 60, !cp->wireless || g_l.marker_seen ? "" : " (the iPhone said nothing)");
             break;
         }
     }

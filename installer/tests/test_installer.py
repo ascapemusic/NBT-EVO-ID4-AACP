@@ -455,7 +455,7 @@ class Install(Base):
         self.assert_installed(self.package)
 
     def test_tried_software(self):
-        for version in ('NBTevo_C14484J', 'NBTevo_D15182I', 'NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E15501A', 'NBTevo_E16202A', 'NBTevo_E16382A',
+        for version in ('NBTevo_C14484J', 'NBTevo_D15182I', 'NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E15501A', 'NBTevo_E16072A', 'NBTevo_E16202A', 'NBTevo_E16382A',
                         'NBTevo_E17235A'):
             self.car.path(headunit.SOFTWARE).write_text('version %s\n' % version)
             self.install(accept_software=lambda found: self.fail('asked about ' + found))

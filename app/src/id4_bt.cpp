@@ -802,8 +802,8 @@ const double kLookS = 0.2;
 
 // CarPlay with its own sound and calls (nbt-carplay --sound; its flag file is there from the session's start to its end). The
 // car's hands-free and music links to the same iPhone would take the calls and the microphone, so they are closed while such
-// a session runs, again whenever they come back, and asked for again after it. The iAP2 link stays with us all that time:
-// BMW's music program needs it for Bluetooth music only, and the iPhone tells song and route over it.
+// a session runs, again whenever they come back, and asked for again after it. The iPhone ends its iAP2 link too
+// as soon as both are closed; nbt-carplay goes on with it inside the session (carplay/cp_iap2_air.c).
 const char kRelink[] = NBT_ID4_RAM "/nbt-carplay-relink";   // nbt-carplay asks for a new link
 const char kSoundFlag[] = NBT_ID4_RAM "/nbt-carplay-sound";
 const char kTelFile[] = NBT_ID4_RAM "/nbt-carplay-tel-phone";

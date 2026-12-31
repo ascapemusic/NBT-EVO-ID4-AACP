@@ -150,6 +150,12 @@ int net_bind_to(const char* ipv4);
 void net_share_port(int on);
 int net_tcp_listen(unsigned short port, unsigned short* bound);
 int net_accept(int s, struct net_addr* peer, int timeout_ms);       /* socket, -2 timeout, -1 error */
+/* With one port for all: what tells this listener's connection from the others'. NET_QUIET (as it is without this): we speak
+ * first there; NET_SPEAKS: the iPhone does; NET_SEALED: it is the one whose first bytes mine() knows by the key (1 yes, 0 no, -1 not
+ * enough yet). A connection that says nothing while one of each of the last two is waited for is kept until it is clear */
+enum { NET_QUIET, NET_SPEAKS, NET_SEALED };
+typedef int (*net_mine_fn)(const unsigned char key[32], const unsigned char* b, unsigned n);
+void net_listen_kind(int s, int kind, net_mine_fn mine, const unsigned char key[32]);
 int net_same_ip(const struct net_addr* a, const struct net_addr* b);
 /* This listener is for that device alone (its address, any port). net_listen_only: with one port for all, others do not get
  * its place; net_accept_from: net_accept, and a connection from another address is closed (-2) */
@@ -204,6 +210,7 @@ struct iap2_carplay {
     unsigned channel;
     unsigned char bssid[6];
     const struct iap2_stick* stick;   /* 0: the car's hotspot */
+    int air;                          /* the link is inside the CarPlay session, which runs already (cp_iap2_air.c) */
 };
 
 struct stream;
@@ -213,6 +220,17 @@ int iap2_route(void);   /* -1 no route guidance, else whether the iPhone says it
 int usb_gone(void);                                              /* cp_usb.c: the iPhone was unplugged */
 
 /* ---- cp_airplay.c ---- */
+
+/* cp_iap2_air.c: iAP2 inside the CarPlay session. A link has a number, never 0 */
+int air_wanted(void);
+int air_open(const unsigned char from_key[32], const unsigned char to_key[32], const struct net_addr* who, unsigned short* port);
+void air_close(void);
+unsigned air_waiting(void);             /* one that nobody has taken yet */
+void air_take(unsigned number);
+void air_drop(unsigned number);         /* no more of it */
+int air_read(unsigned number, unsigned char* b, unsigned n, unsigned ms);   /* as stream_read_some: bytes, 0 = nothing, -1 = over */
+int air_write(unsigned number, const unsigned char* b, unsigned n);         /* 0, -1 */
+int airplay_iap_send(const unsigned char* b, unsigned n);                   /* cp_airplay.c: to the iPhone */
 
 #define AIRPLAY_PORT 7000
 #define SOURCE_VERSION "950.7.1"

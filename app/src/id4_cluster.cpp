@@ -60,6 +60,7 @@
 #include "cluster/sign_fade.hpp"
 #include "log_privacy.hpp"
 #include "ram_log.hpp"
+#include "nbt_env.hpp"
 #include <errno.h>
 #include <ctype.h>
 #include <math.h>
@@ -701,6 +702,16 @@ std::string sessionRecord() {
     char who[80] = "";
     if (FILE* f = fopen(inRam("nbt-aad-state").c_str(), "r")) { if (!fgets(who, sizeof who, f)) who[0] = 0; fclose(f); }
     return who;
+}
+// iDrive's own route runs, as iDrive itself says ("route <1|0> <iDrive's pid>", rhmiapp_id4/nbt_aad4_app.cpp). A file left by
+// an iDrive that is gone does not count.
+bool bmwRoute() {
+    int on = 0, pid = 0;
+    if (FILE* f = fopen(inRam("nbt-aad-bmwroute").c_str(), "r")) {
+        if (fscanf(f, "route %d %d", &on, &pid) != 2) on = 0;
+        fclose(f);
+    }
+    return on == 1 && pid > 0 && (kill((pid_t)pid, 0) == 0 || errno == EPERM);
 }
 // Each phone's directions are a file of their own: an iPhone that is only connected may guide too while Android Auto is on the
 // screen, and the arrow belongs to the phone the driver sees. nbt-aad's file is Android Auto's, or in a CarPlay session Waze's card off the
@@ -1425,6 +1436,10 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
     long long nextRefresh = 0, nextAutoBmw = 0; int asks6wa = 0; unsigned autoBmw = 0;
     long long nextKombi = 0; int asksKombi = 0;
     int asksLate = 0; bool bmwSince = false;         // the third kind of 6WA is asked on (kLateAsks); iDrive's route drew since
+    // iDrive's route goes first, also while it draws nothing (settings: NBT_BMW_ROUTE_FIRST=0). At its start iDrive has 3 s to
+    // draw over what is ours; if it does not, ours is cleared.
+    const bool routeFirst = nbt::envFlag("NBT_BMW_ROUTE_FIRST") != 0;
+    bool route = false; long long routeAt = 0;
     bool ours = false, oursEta = false;              // on the display since iDrive's navigation last had it
     long long nextBack = 0; int saidBack = 0;
     // The song while no navigation uses the area: 6WB, HUD and 6WA. On the 6WA's old fields a trial since 1.7.3: PR 96 found no
@@ -1460,7 +1475,13 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
         // comes as a status of its own and the session removes the file when it ends, so 2 minutes while a session runs.
         const long navAge = haveNav ? (long)time(0) - n.mtime : 0;
         const bool fresh = haveNav && (navAge < 15 || (n.status == 1 && navAge < 120 && aaRunning()));
-        const bool bmw = t < g_bmwUntil;
+        const bool draws = t < g_bmwUntil, runs = !demo && routeFirst && bmwRoute();
+        if (runs != route) {
+            route = runs; routeAt = t;
+            printf("[cluster] iDrive's own route %s\n", runs ? "runs: the display is iDrive's" : "is over");
+        }
+        const bool bmw = draws || route;
+        const bool clearOurs = !bmw || (!draws && t - routeAt >= 3000), handOver = draws;   // neither: iDrive's 3 s
         // automatic and nothing known yet: iDrive's route makes the fields, so a 6WA can say now that it is one
         if (bmw && !layoutOk && clusterType == "auto" && autoBmw != g_bmwResults && t >= nextAutoBmw) {
             bool hud = false;
@@ -1704,8 +1725,8 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
                 if (lastBar != 255) { bar(255); lastBar = 255; }
             } else if (barShown) { visible(kBar, false); barShown = false; lastBar = -1; }
         }
-        if (!want && shown) {
-            if (!bmw) {
+        if (!want && shown && (clearOurs || handOver)) {
+            if (clearOurs) {
                 printf("[cluster] hide\n");
                 hideGuidance();
             } else printf("[cluster] handing the cluster to the iDrive navigation\n");
@@ -1744,7 +1765,10 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
             songPlays = playing;
             if (!songOn && !bmw) song.hide();            // switched off while a song shows
         }
-        if (bmw) song.forget();                          // iDrive's own navigation took over: its street text is already there
+        if (bmw) {                                       // iDrive's own navigation took over: its street text is already there
+            if (handOver) song.forget();
+            else if (clearOurs) song.hide();
+        }
         else if (songFits && !demo && !shown)
             song.step(songPlays, songTitle, songArtist, layoutOk ? songbar::value(songClock.played(t), songLength) : -1, t);
         ours = ours || shown || song.on;

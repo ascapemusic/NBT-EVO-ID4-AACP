@@ -57,7 +57,7 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   only if they are the phone's (menu row). OPTION always goes through.
 - It is put in only if the code at all known places is byte for byte the known one. **Every HMI version needs its own addresses**
   (`kLayouts` in `rhmiapp_id4/idrive_key_hold.hpp`). Known: `3D1507-490-1508J` (`NBTevo_D15252I`) and `3D1511-501-1533C`, which is the same
-  file in `NBTevo_E16382A` and `NBTevo_E17235A`; "Save logs" of an `NBTevo_E16202A` shows the same version and the same places. Since 1.8 also `3D1503-490-1440H` (`NBTevo_C14484J`), from "Save logs" alone and not in a car yet. Without them iDrive's menu moves behind the phone's picture.
+  file in `NBTevo_E16382A` and `NBTevo_E17235A`; "Save logs" of an `NBTevo_E16202A` shows the same version and the same places. Since 1.8 also `3D1503-490-1440H` (`NBTevo_C14484J`), from "Save logs" alone; it works in an F22. Without them iDrive's menu moves behind the phone's picture.
 - `nbt-aad` has to renew it: after 1.5 s without a sign of it, iDrive has the controller back. If iDrive goes down twice within 20 s, the file
   `keyhold-crashed` turns it off for good. The file `no-key-hold` does that by hand.
 - Another iDrive version has these places elsewhere. `nbt-aad-id4 --idrive-places` (`aa.sh idrive-places`, asked for by "Save logs") looks for them in iDrive's program file
@@ -77,6 +77,9 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 - **The reversing camera needs the same video pipeline.** Decoder and window exist only while a phone may be on the screen. Reverse gear, parking
   view, a camera, or a lost connection to the car close them. If the decoder stops answering, the program ends itself so that the camera gets the pipeline.
 - iDrive changes its layer order on its own, for example for a call. The picture is put back.
+- Android Auto by cable: while iDrive has the screen, a phone without music and without a route sends nothing at all, not even a ping (seen in an F36's log). `nbt-aad` then sends pings of its own
+  (`askSilentPhone` in `src/aa_session.cpp`). A phone that has never answered one is not taken for gone while iDrive has the screen; a pulled cable ends the session by itself. Whether real phones answer is not known yet.
+  Otherwise 15 s of silence end the session, and the USB connection is reset.
 - `src/video/frame_pace.h` holds early pictures back for up to 60 ms, so that uneven ones over Wi-Fi are shown evenly.
 - Day / night, Automatic: `controls.headlights` says 0 for lights off and 1 for on, seen in cars. On is night, off is day. `controls.lights` is only written to the menu entry's log.
 
@@ -135,13 +138,24 @@ order are the same in iDrive 4's program. **Not seen in a car yet (open).**
 
 - MOST function block 54, instance 00: C13 sets the ticks (01 telephone, 02 audio, 04 data, 10 additional telephone), C12 disconnects, C11 connects (1 telephone, 3 audio).
 - `id4_bt.cpp` says which iPhone in `/dev/shmem/nbt-carplay-bt-phone`, and how far: `tel` while our iAP2 link over Bluetooth is alive, which needs Audio and carries song,
-  calls and directions; `both` when it has ended, and by cable. In every log from a MINI F54 it ended 1 to 12 s after CarPlay had started, in an F36 (`NBTevo_E16202A`) about 1 s after, both times it
-  was seen. From then on no song, call or directions come over it, so "Song in cluster" stays empty without a cable. In the F36 our own
-  request to take Telephone off went out in the same second; whether that ends it is not known: compare with `NBT_PHONE_TICKS=0`. How that is in other cars is not known **(open)**.
+  calls and directions; `both` when it has ended, and by cable. In the logs of four cars (MINI F54, F36, F22, F32) it ended 0.05 to 0.5 s after the car's last sound link to the iPhone had been closed,
+  nearly every time. See the next section.
 - Given back 4 s after CarPlay, and when `nbt-aad` ends. `phone-ticks.off` in the folder `NbtAad4` is there from before the first request until the car has answered the last
   one, so after a power cut the next start does it. `phone-ticks.user` has the driver's own choice, if he made one in iDrive while `nbt-aad` ran; else both go on. Both files have the
   phone's Bluetooth address in them and are not part of "Save logs".
 - `NBT_PHONE_TICKS=0` in the file `settings` leaves the ticks alone. The closing of the links goes on either way.
+
+## Song, calls and directions without Bluetooth
+
+While CarPlay has its own sound, the iPhone's iAP2 link over Bluetooth ends right after the start (the section above), and with it song, calls and the directions of Apple and Google Maps.
+The iPhone means that link to go on inside the CarPlay session. `src/carplay/cp_iap2_air.c` does that. **Tested with a pretend iPhone on a PC only (open).**
+
+- The iPhone names `iAPChannel` in its first SETUP (iOS 26.6 to 27.2.1 in our logs). We take it, only with CarPlay's own sound and without a cable. Then it asks for a stream of type 130 and
+  connects to the port in our answer. Our bytes go to it as the command `iAPSendMessage`.
+- `cp_iap2.c` begins on it from the start, with identification and the chip, but without a CarPlay start. The Bluetooth link is let go for it. If nothing comes within 20 s, Bluetooth is tried again.
+- With the car's hotspot there is one port for all connections. This one is known by its key, so it can't be taken for the picture's. One that says nothing is kept until it is clear.
+- `NBT_CP_IAP_WIFI` in the file `settings`: `0` = off, as up to 1.8.1; `2` = the iPhone's messages are not answered, in case an iPhone does not like that.
+- In the log `nbt-aad-id4-cp.log`: "the iPhone's data link goes on over the Wi-Fi", then "identification accepted" and "authentication succeeded" once more.
 
 ## MINI screen
 
@@ -220,7 +234,10 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
 ## Instrument cluster
 
 - 6WA or 6WB is told from the cluster's answers. Only the 6WA was seen in a car **(6WB open)**. There are three kinds of 6WA: with the newer fields, with only the older ones, and one that answers 0 x 0 for field 15 and about
-  176 x 126 for the picture in field 5. The third is believed only after 5 such answers, at least 15 s apart, so the song needs about 2 min there; then it is kept. The song on it is not seen in a car yet **(open)**.
+  176 x 126 for the picture in field 5. The third is believed only after 5 such answers, at least 15 s apart, so the song needs about 2 min there; then it is kept. The song was seen on it in a 420d F33 with 1.8.1.
+- iDrive's own route goes first. The cluster program sees iDrive draw (its answers from the cluster) and gives way for 20 s, but between two turns iDrive draws nothing for minutes. So the menu entry also watches
+  iDrive's property `navigation.guidanceStatus` and writes it to `/dev/shmem/nbt-aad-bmwroute` with iDrive's process number; a file from an iDrive that is gone does not count. While it says 1, nothing of ours is
+  sent. At the route's start iDrive has 3 s to draw over what is ours, then it is cleared. That 1 means a running route is not seen in a car yet **(open)**; each value is in the menu entry's log.
 - Waze on CarPlay gives the car no directions. Its turn card, street name and speed limit are read off the picture (`src/cluster/screen_nav.cpp`), at low
   priority and only while the Cluster row is on. A street name is shown only if every letter is clear, and is never written to a log.
 - Each phone's directions have a file of their own in `/dev/shmem`: `nbt-aad-nav.state` (Android Auto, or Waze's card in a CarPlay session) and `nbt-carplay-nav.state` (the iPhone). The cluster shows those of
@@ -235,7 +252,8 @@ One `NBT_NAME=value` per line in the file `settings` in the folder `NbtAad4` on 
 |---|---|
 | `NBT_VIDEO_SMOOTH=0` | Show pictures as they come |
 | `NBT_WAZE=0` | Read nothing off the picture |
-| `NBT_WAZE_NAMES=0` | No street names from Waze |
+| `NBT_WAZE_NAMES=0` | No street names from Waze; `1`: always, whatever the Settings page says |
+| `NBT_BMW_ROUTE_FIRST=0` | iDrive's own route has the cluster only while it draws, and 20 s after |
 | `NBT_SPEED_LIMIT=0` | No speed limit sign |
 | `NBT_CAR_GPS=0` | The phones use their own position only |
 | `NBT_CAR_SPEED=0` | No speed, gear and handbrake for the phones |

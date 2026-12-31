@@ -171,6 +171,9 @@ extern char** environ;
 #ifndef NBT_AAD4_GEAR_FILE
 #define NBT_AAD4_GEAR_FILE "/dev/shmem/nbt-aad-gear"     // "gear <n>": the same
 #endif
+#ifndef NBT_AAD4_ROUTE_FILE
+#define NBT_AAD4_ROUTE_FILE "/dev/shmem/nbt-aad-bmwroute"   // "route <1|0> <iDrive's pid>": iDrive's own route runs; id4_cluster.cpp reads it
+#endif
 #ifndef NBT_AAD4_NIGHT_FILE
 #define NBT_AAD4_NIGHT_FILE "/dev/shmem/nbt-aad-daynight"   // "daynight <n>": 2 night, 1 day, 0 the phone's own; nbt-aad and nbt-carplay read it
 #endif
@@ -255,8 +258,8 @@ const unsigned kSettingsState = 17; // <hmiState id="17" parentId="10">
 const unsigned kActSettings = 101, kActLimit = 102, kActSide = 103, kActBrand = 104, kActSize = 105;   // its row on the page, its own rows
 const unsigned kLimitModel = 112, kSideModel = 113, kBrandModel = 114, kSizeModel = 115;    // their texts; 105 / 115 in Android Auto's page only
 // Settings, since 1.5 (one choice for both entries, taken at once)
-const unsigned kActNight = 106, kActFront = 107, kActVoice = 108, kActEta = 109, kActSong = 130, kActCalls = 133, kActMini = 136, kActBar = 139, kActTwice = 142;       // Arrival time and song: since 1.7
-const unsigned kNightModel = 116, kFrontModel = 117, kVoiceModel = 118, kEtaModel = 119, kSongModel = 131, kCallsModel = 134, kMiniModel = 137, kBarModel = 140, kTwiceModel = 143;
+const unsigned kActNight = 106, kActFront = 107, kActVoice = 108, kActEta = 109, kActSong = 130, kActCalls = 133, kActMini = 136, kActBar = 139, kActTwice = 142, kActCarPos = 145, kActWaze = 148;       // Arrival time and song: since 1.7
+const unsigned kNightModel = 116, kFrontModel = 117, kVoiceModel = 118, kEtaModel = 119, kSongModel = 131, kCallsModel = 134, kMiniModel = 137, kBarModel = 140, kTwiceModel = 143, kCarPosModel = 146, kWazeModel = 149;
 const unsigned kStatusModel = 44;   // <textIdModel id="44">: the status line
 const unsigned kAutostartModel = 45;   // <raBoolModel id="45">: "Start with the car"
 const char kRunLog[] = "/dev/shmem/" NBT_ID4_RAM_NAME "-run.log";   // aa.sh's own output
@@ -723,6 +726,25 @@ bool onLights(void*, const bmw::BasicString<unsigned short>& value) {
     if (strcmp(text, last)) { alog("CDS controls.lights = '%s' (only logged)", text); snprintf(last, sizeof last, "%s", text); }
     return true;
 }
+// iDrive's own route: 1 = its guidance runs. Between two turns it draws nothing in the cluster for minutes, so the cluster
+// program cannot see the route there and took the display for the phone's (discussion 53). Other values are logged only.
+bool onGuidance(void*, const bmw::BasicString<unsigned short>& value) {
+    char text[160];
+    static char last[160] = "";
+    cdsText(value, text, sizeof text);
+    if (!strcmp(text, last)) return true;
+    snprintf(last, sizeof last, "%s", text);
+    const char* c = strchr(text, ':');   // {"guidanceStatus":<n>}
+    c = c ? c + 1 : text;
+    while (*c == ' ' || *c == '"') ++c;
+    const int v = *c >= '0' && *c <= '9' ? atoi(c) : -1;
+    alog("CDS navigation.guidanceStatus = '%s' -> %s", text, v == 1 ? "iDrive's route runs" : v == 0 ? "no route" : "not known, taken as no route");
+    char msg[40];                        // the same length each time, as both entries write it: written over, never empty
+    const int n = snprintf(msg, sizeof msg, "route %d %-10d\n", v == 1 ? 1 : 0, (int)getpid());
+    const int fd = open(NBT_AAD4_ROUTE_FILE, O_WRONLY | O_CREAT, 0644);
+    if (fd >= 0) { (void)!write(fd, msg, (size_t)n); close(fd); }
+    return true;
+}
 void progWord(const char* name, char* w, size_t n);
 int nightWanted() {   // 2 night, 1 day, 0 the phone's own
     char w[16];
@@ -1056,7 +1078,8 @@ bool onKeys(void*, const bmw::Parcel&) {
 // voice-button.car (a held voice button is not sent to the phone; main.cpp). Since 1.7 cluster.noeta, as the NBT's: no arrival
 // time and distance in the on-board computer (id4_cluster.cpp looks every 2 s). volume-bar.off: our bar is not drawn over the
 // phone's picture; nbt-aad (main.cpp) looks at each turn of the volume knob. menu-twice.off (1.8): MENU opens iDrive's menu at
-// once; nbt-aad looks at each press, the key hold each second.
+// once; nbt-aad looks at each press, the key hold each second. waze-names.off: no street name off Waze's card (screen_nav.cpp
+// looks each second). car-position.off: the phone gets no position and speed from the car (aa.sh, at each phone's own Restart).
 bool progHas(const char* name) { char p[200]; progPath(p, sizeof p, name); return access(p, F_OK) == 0; }
 void progWord(const char* name, char* w, size_t n) {
     char p[200];
@@ -1094,6 +1117,8 @@ void showSettings() {
     setText(kMiniModel, progHas("mini-screen.on") ? "MINI screen: On" : "MINI screen: Off");
     setText(kBarModel, progHas("volume-bar.off") ? "Volume bar: Off" : "Volume bar: On");
     setText(kTwiceModel, menuTwice() ? "MENU double press: On" : "MENU double press: Off");
+    setText(kCarPosModel, progHas("car-position.off") ? "Car position and speed: Off" : "Car position and speed: On");
+    setText(kWazeModel, progHas("waze-names.off") ? "Waze street names: Off" : "Waze street names: On");
 }
 bool onSettings(void*, const bmw::Parcel&) {
     if (!underAndroidAuto("settings")) g_settingsAsked = true;
@@ -1141,6 +1166,8 @@ bool onSong(void*, const bmw::Parcel&) { return underAndroidAuto("song in cluste
 bool onCalls(void*, const bmw::Parcel&) { return underAndroidAuto("carplay calls") || setTo("carplay-calls.on", progHas("carplay-calls.on") ? "" : "on"); }
 bool onMini(void*, const bmw::Parcel&) { return underAndroidAuto("MINI screen") || setTo("mini-screen.on", progHas("mini-screen.on") ? "" : "on"); }
 bool onBar(void*, const bmw::Parcel&) { return underAndroidAuto("volume bar") || setTo("volume-bar.off", progHas("volume-bar.off") ? "" : "off"); }
+bool onCarPos(void*, const bmw::Parcel&) { return underAndroidAuto("car position") || setTo("car-position.off", progHas("car-position.off") ? "" : "off"); }
+bool onWaze(void*, const bmw::Parcel&) { return underAndroidAuto("Waze names") || setTo("waze-names.off", progHas("waze-names.off") ? "" : "off"); }
 bool onTwice(void*, const bmw::Parcel&) {
     if (underAndroidAuto("MENU double press")) return true;
     setTo("menu-twice.off", menuTwice() ? "off" : "");
@@ -1310,6 +1337,8 @@ bool appOnInit(void* self) {
     addAction(self, kActMini, &onMini);
     addAction(self, kActBar, &onBar);
     addAction(self, kActTwice, &onTwice);
+    addAction(self, kActCarPos, &onCarPos);
+    addAction(self, kActWaze, &onWaze);
     g_child = exists("hold-child");
     g_onPage = g_onChild = false;
     addFocus(self, kPageState, &onPageFocus);
@@ -1330,6 +1359,7 @@ bool appOnInit(void* self) {
     }
     watchCds(static_cast<bmw::PluginApp*>(self), "controls.headlights", 2, &onHeadlights);
     watchCds(static_cast<bmw::PluginApp*>(self), "controls.lights", 3, &onLights);
+    watchCds(static_cast<bmw::PluginApp*>(self), "navigation.guidanceStatus", 4, &onGuidance);
     alog("onInit: handlers registered (park: %s), polling %s, watching %s, base onInit -> %d",
          g_child ? "empty sub-page 15, hold-child is there" : "page 10", NBT_AAD4_STATE_FILE, kPdcProperty, ok ? 1 : 0);
     refreshStatus(true);

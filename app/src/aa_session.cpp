@@ -100,6 +100,11 @@ AASession::AASession()
     mic_open_ = false;
     mic_sent_ = 0;
     last_rx_ms_ = 0;
+    ping_ms_ = 0;
+    ping_answered_ = false;
+    screen_away_ = false;
+    quiet_told_ = false;
+    silent_end_ = false;
     pending_bye_ = false;
     pending_bye_reason_ = AA_BYE_REASON_QUIT;
     focus_cb_ = NULL;
@@ -445,6 +450,11 @@ bool AASession::start(int client_fd) {
     rx_seq_known_ = false;
     rx_records_ = 0;
     decrypted_any_ = false;
+    ping_ms_ = 0;
+    ping_answered_ = false;
+    screen_away_ = false;
+    quiet_told_ = false;
+    silent_end_ = false;
     secure_ = false;
     undecrypted_ = 0;
     rx_note_count_ = 0;
@@ -567,7 +577,8 @@ uint32_t AASession::rxTimeoutMs() const {
         // frame stayed on screen. It is checked each time select returns, at least once a second, so the real cut-off
         // is 5-6 s.
         // By cable 15 s, as the NBT's 2.3: a pulled cable ends the session at once by itself, so silence there is only a
-        // slow phone, and 5 s ended sessions that would have gone on.
+        // slow phone, and 5 s ended sessions that would have gone on. Over the cable a phone need not ping (a car's
+        // log, 2026-12-31): askSilentPhone() and silenceEnds() see to that.
         // NBT_RX_TIMEOUT_S=0 disables.
         cached[cable_] = (e && *e) ? (uint32_t)atoi(e) * 1000u : cable_ ? 15000u : 5000u;
     }
@@ -578,6 +589,35 @@ uint32_t AASession::rxTimeoutMs() const {
 #define NBT_HANDSHAKE_S 30   // a host test has less time
 #endif
 enum { kHandshakeS = NBT_HANDSHAKE_S };
+
+// By cable, while iDrive has the screen, a phone without music and without a route sends nothing at all: no picture, no media
+// state, no directions, and no ping (log of an F36, 2026-12-31: three healthy sessions ended after 15 s with reverse or the
+// parking view on the screen, and the phone, still in the old session, took no new one). So we ask: PingRequest {timestamp=1},
+// plain like the phone's own, and its answer counts like any other byte.
+void AASession::askSilentPhone() {
+    enum { MSG_PING_REQUEST = 0x000B, F_TIMESTAMP = 1, kAskAfterMs = 4000, kAskEveryMs = 3000 };
+    if (!cable_ || !cryptor_.isHandshakeComplete()) return;
+    const uint32_t now = monoMs();
+    if (now - last_rx_ms_ < kAskAfterMs || (ping_ms_ && now - ping_ms_ < kAskEveryMs)) return;
+    ping_ms_ = now | 1u;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    proto::ProtoWriter ping(MSG_PING_REQUEST);
+    ping.unsignedInteger(F_TIMESTAMP, (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)(ts.tv_nsec / 1000));
+    sendFrame(0x00, 0x03, &ping.bytes()[0], ping.bytes().size());
+}
+
+// Whether a phone that has not answered our pings either is gone is only known when it has answered one before. Until then its
+// silence behind iDrive's screen says nothing; a pulled cable ends the session by itself.
+bool AASession::silenceEnds() {
+    if (cable_ && screen_away_ && !ping_answered_ && cryptor_.isHandshakeComplete()) {
+        if (!quiet_told_) printf("[AASession] No data from phone while iDrive has the screen: by cable the session stays.\n");
+        quiet_told_ = true;
+        return false;
+    }
+    silent_end_ = cable_ && decrypted_any_;
+    return true;
+}
 
 bool AASession::readExact(uint8_t* buffer, size_t length) {
     size_t total = 0;
@@ -611,12 +651,13 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
             // rate. Only with nothing waiting: after a stall on this thread, the phone's bytes may be queued unread.
             if (!readable && limit_ms) {
                 const uint32_t silent_ms = monoMs() - last_rx_ms_;
-                if (silent_ms >= limit_ms) {
+                if (silent_ms >= limit_ms && silenceEnds()) {
                     printf("[AASession] No data from phone for %u s: treating session as dead.\n",
                            (unsigned)(silent_ms / 1000));
                     dumpRxNotes();
                     return false;
                 }
+                askSilentPhone();
             }
             // A phone is through with TLS in a second or two. Whoever only keeps the connection busy does not hold the car.
             if (!cryptor_.isHandshakeComplete() && monoS() - rx_start_s_ > kHandshakeS) {
@@ -747,6 +788,8 @@ void AASession::drainQueue() {
     if (parking_brake && !sendSensorEvent(7)) printf("[AASession] PARKING_BRAKE event: SEND FAILED\n");
     if (focus) {
         bool ok = sendVideoFocusIndication(6, focus == 1, true);
+        if (screen_away_ && focus == 1) last_rx_ms_ = monoMs();   // its pictures are due from now on: the silence before does not count
+        screen_away_ = focus != 1;
         printf("[AASession] video focus -> phone: %s (unrequested) %s\n", focus == 1 ? "FOCUSED/projected" : "UNFOCUSED/native", ok ? "sent" : "SEND FAILED");
     }
     for (size_t i = 0; i < keys.size(); ++i) {
@@ -1432,6 +1475,7 @@ void AASession::sessionLoop() {
                     pending_focus_ = 0;
                     pthread_mutex_unlock(&queue_mutex_);
                     sendVideoFocusIndication(channel, !native, native);
+                    screen_away_ = native;
                 }
             } else if (msg_id == 0x8001) { // AV START_INDICATION
                 uint32_t sess = pbFirstVarint(frame_data, 2, 1);
@@ -1443,14 +1487,15 @@ void AASession::sessionLoop() {
             } else if (msg_id == 0x8002 && (channel == 3 || channel == 5 || channel == 7)) {
                 // Input BindingRequest: the keys and the knob go out on channel 7, and the phone waits for this.
                 printf("[AASession] >>> Input BindingRequest on Channel %u: accepting.\n", channel);
-                sendBindingResponse(channel);
                 if (channel == 7) {   // channel 7 = the main screen's input in our service discovery
+                    // Before the answer: a key pressed right after it would be dropped else. This thread sends both, the answer first.
                     pthread_mutex_lock(&queue_mutex_);
                     input_ready_ = true;
                     key_queue_.clear();
                     pthread_mutex_unlock(&queue_mutex_);
                     printf("[AASession] keys and knob go to the phone.\n");
                 }
+                sendBindingResponse(channel);
             } else if (channel == 6 && msg_id == 0x8007) { // VIDEO_FOCUS_REQUEST {disp_index=1, focus_mode=2, focus_reason=3}
                 // The phone's "exit to car" icon asks for UNFOCUSED (native UI); answer with the same mode and let
                 // the owner hide the overlay. A request for FOCUSED (projection) is granted the same way.
@@ -1460,6 +1505,7 @@ void AASession::sessionLoop() {
                 printf("[AASession] >>> VideoFocusRequest on Channel %u: mode=%u (%s) reason=%u\n", channel, mode,
                        projected ? "projected" : "native / exit to car", reason);
                 sendVideoFocusIndication(channel, projected, false);
+                screen_away_ = !projected;
                 if (focus_cb_) focus_cb_(projected, reason, focus_user_data_);
             } else if (channel == 6 && msg_id == 0x8008) { // VIDEO_FOCUS_INDICATION
                 printf("[AASession] >>> Received VideoFocusIndication on Channel %u.\n", channel);
@@ -1625,6 +1671,9 @@ void AASession::sessionLoop() {
                 } else if (msg_id == 0x0010) { // ByeByeResponse: the phone has ended the session we asked it to
                     printf("[AASession] >>> ByeByeResponse from the phone: ending the session\n");
                     break;
+                } else if (msg_id == 12) { // PingResponse to askSilentPhone()
+                    if (!ping_answered_) printf("[AASession] the phone answers our ping.\n");
+                    ping_answered_ = true;
                 } else if (msg_id == 11) { // PingRequest
                     if (nbt::logVerbose()) printf("[AASession] >>> Received PingRequest. Replying with PingResponse...\n");
                     enum { MSG_PING_RESPONSE = 0x000C, F_TIMESTAMP = 1 };

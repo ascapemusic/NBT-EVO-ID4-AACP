@@ -77,3 +77,7 @@
 {351, "Volume bar: Off"},
 {360, "MENU double press: On"},
 {361, "MENU double press: Off"},
+{370, "Car position and speed: On"},
+{371, "Car position and speed: Off"},
+{380, "Waze street names: On"},
+{381, "Waze street names: Off"},

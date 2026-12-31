@@ -39,6 +39,8 @@
       <raAction id="136"/>
       <raAction id="139"/>
       <raAction id="142"/>
+      <raAction id="145"/>
+      <raAction id="148"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -97,6 +99,8 @@
       <textIdModel id="137" textId="341"><synonyms/></textIdModel>
       <textIdModel id="140" textId="350"><synonyms/></textIdModel>
       <textIdModel id="143" textId="360"><synonyms/></textIdModel>
+      <textIdModel id="146" textId="370"><synonyms/></textIdModel>
+      <textIdModel id="149" textId="380"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="10"/>
@@ -283,6 +287,7 @@
           <button action="102" id="122" model="112" text="Speed limit sign"/>
           <button action="109" id="129" model="119" text="Arrival time"/>
           <button action="130" id="132" model="131" text="Song in cluster"/>
+          <button action="148" id="150" model="149" text="Waze street names"/>
           <button action="133" id="135" model="134" text="CarPlay calls in car"/>
           <button action="103" id="123" model="113" text="Driver's side"/>
           <button action="104" id="124" model="114" text="Car brand"/>
@@ -293,6 +298,7 @@
           <button action="107" id="127" model="117" text="Phone to front"/>
           <button action="108" id="128" model="118" text="Voice button held"/>
           <button action="142" id="144" model="143" text="MENU double press"/>
+          <button action="145" id="147" model="146" text="Car position and speed"/>
         </components>
       </hmiState>
     </hmiStates>

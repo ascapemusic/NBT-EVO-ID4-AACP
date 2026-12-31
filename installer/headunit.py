@@ -36,7 +36,7 @@ HARD_DISK = '/mnt/quota/mm'
 TRIPS_COPY = HARD_DISK + '/nbt-backup-nav'  # if it is there already: with a number behind it
 HARD_DISK_SPARE = 200 * 1024                # KB that stay free there
 KNOWN_SOFTWARE = ('NBTevo_C14484J', 'NBTevo_D15182I', 'NBTevo_D15252I', 'NBTevo_E15351B', 'NBTevo_E15413A', 'NBTevo_E15501A',
-                  'NBTevo_E16202A', 'NBTevo_E16382A', 'NBTevo_E17235A')      # head unit software this project ran on
+                  'NBTevo_E16072A', 'NBTevo_E16202A', 'NBTevo_E16382A', 'NBTevo_E17235A')      # head unit software this project ran on
 
 ENTRY = ('lib%s.so', '%s.xml', '%s_ALL_Texts.zip', '%s_ALL_Images.zip', '%s.manifest')
 # in the order in which they are switched over: iDrive looks for .manifest, so those two come last

@@ -217,6 +217,24 @@ int main() {
     assert(taken().empty());
     g_bmwUntil = 0; dist(190); sleep(2);
     v = taken(); assert(count(v, 0x21D, 0x1F));         // shown again after it
+    // the same by iDrive's own word: it draws nothing for minutes and has the display all the time (discussion 53)
+    {
+        char r[40]; snprintf(r, sizeof r, "route 1 %-10d\n", (int)getpid());
+        put("nbt-aad-bmwroute", r); sleep(1); taken(); dist(180); sleep(1);
+        assert(taken().empty());                                          // iDrive's 3 s to draw over what is ours
+        sleep(2); v = taken(); assert(count(v, 0x220, 0x1F) && count(v, 0x204, 0x17) && lastText(v, 0x1A) == "");   // it drew nothing: ours goes
+        g_bmwUntil = 0; dist(170); sleep(3); assert(taken().empty());
+        r[6] = '0'; put("nbt-aad-bmwroute", r); dist(160); sleep(1);
+        v = taken(); assert(count(v, 0x21D, 0x1F) && lastText(v, 0x1A) == "Main St");   // its route is over: the phone's is back
+        // it starts and iDrive draws at once: nothing of ours is sent any more, not even the clearing
+        r[6] = '1'; put("nbt-aad-bmwroute", r);
+        for (int i = 0; i < 6; ++i) { std::vector<uint8_t> d; d.push_back(0); d.push_back(0x25); answer(0, 0xC06, 0xD, d); }
+        sleep(1); taken(); dist(150); sleep(4); assert(taken().empty());
+        // what an iDrive that is gone left behind does not count, nor does nonsense
+        g_bmwUntil = 0; put("nbt-aad-bmwroute", "route 1 2147480000\n"); dist(140); sleep(1); v = taken(); assert(count(v, 0x21D, 0x1F));
+        put("nbt-aad-bmwroute", "route\n"); dist(40); sleep(1); assert(!taken().empty());
+        unlink((g_dir + "/nbt-aad-bmwroute").c_str()); dist(190); sleep(1); taken();
+    }
     // the end of the route: cleared and hidden
     status(2); sleep(1);
     v = taken(); assert(count(v, 0x220, 0x1F) && count(v, 0x204, 0x17) && lastText(v, 0x1A) == "");

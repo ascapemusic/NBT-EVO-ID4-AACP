@@ -1,10 +1,11 @@
 # Changelog
 
-Every version up to 1.8 has run in cars. Where no owner has reported on a single point yet, its entry says so.
+Every version up to 1.8.1 has run in cars. Where no owner has reported on a single point yet, its entry says so.
 
 | Version | State |
 |---|---|
-| 1.8.1 beta | Tested on a PC, not in a car yet |
+| 1.8.2 beta | Not released yet. Tested on a PC, not in a car yet |
+| 1.8.1 beta | Tested in a car |
 | 1.8 beta | Tested in a car |
 | 1.7.6 beta | Tested in a car |
 | 1.7.5 beta | Tested in a car |
@@ -16,9 +17,25 @@ Every version up to 1.8 has run in cars. Where no owner has reported on a single
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
 
+## 1.8.2 beta
+
+Not released yet. Tested on a PC, not in a car yet.
+
+- Android Auto by cable: the connection was lost when iDrive had the screen for more than 15 seconds (reversing camera, parking view, iDrive's menu) and neither music nor a route was running on the phone. The phone
+  sends nothing then, and our program took it for gone. Now it asks the phone, and while iDrive has the screen it does not end the connection because of silence ([discussion 53](../../discussions/53))
+- If a connection by cable does end because the phone went silent, the USB connection is reset, so that the phone can come back without being unplugged
+- CarPlay without a cable, with CarPlay's own sound: the song, the iPhone's calls in the cluster and the directions of Apple Maps and Google Maps could be missing in the cluster and head-up display. The iPhone ends its
+  Bluetooth link for them soon after CarPlay has started. Now they come over the Wi-Fi ([discussion 18](../../discussions/18), [discussion 46](../../discussions/46)). To switch it off: `NBT_CP_IAP_WIFI=0` in the file `settings`
+- Android Auto: a button pressed in the very moment when the phone got ready for the buttons could be lost
+- A route in BMW's own navigation now goes first in the cluster and head-up display for as long as it runs. Before, the phone's route took the display back on long stretches without a turn, because BMW's navigation
+  draws nothing there. When BMW's route ends, the phone's directions and the song come back ([discussion 53](../../discussions/53)). To have it as before: `NBT_BMW_ROUTE_FIRST=0` in the file `settings`
+- Settings: "Waze street names: On / Off" in both menus. Off: the cluster shows Waze's arrow and distance on CarPlay without the street name. It counts at once
+- Settings: "Car position and speed: On / Off" in both menus. Off: the phone gets no position, speed, gear and handbrake from the car and uses its own position only. It counts from the next Restart of each entry
+- The installer knows the software `NBTevo_E16072A`
+
 ## 1.8.1 beta
 
-This version closes security gaps and corrects faults from three new checks of the whole code. We know of nobody who has used one of the gaps. All of it is tested on a PC only.
+This version closes security gaps and corrects faults from three new checks of the whole code. We know of nobody who has used one of the gaps. It runs in four cars ([discussion 53](../../discussions/53), [discussion 56](../../discussions/56), [discussion 43](../../discussions/43), [discussion 17](../../discussions/17)). In the last one, a 420d F33, the song now shows in the cluster. The other points below have no report yet.
 
 **The song in more 6WA clusters** ([discussion 17](../../discussions/17), [discussion 46](../../discussions/46))
 
@@ -69,7 +86,7 @@ This version closes security gaps and corrects faults from three new checks of t
 One owner has run it in a BMW 420d F32 with CarPlay without a cable: the connection works as before ([report](../../discussions/45)), and the cluster shows the number of the exit at a roundabout and the smaller speed limit sign ([photo](../../discussions/46)). In a 420d F33, RADIO opens iDrive's radio again ([report](../../discussions/17)). The other points have no report yet.
 
 - The controller, MENU, MEDIA, TEL and NAV work the phone in cars with `NBTevo_C14484J` too, and iDrive's menu should no longer move behind the phone's picture. This is a third HMI version,
-  `3D1503-490-1440H Build 32`. The places come from an owner's "Save logs" ([report](../../discussions/41)). Tested on a PC only, not in a car yet
+  `3D1503-490-1440H Build 32`. The places come from an owner's "Save logs" ([report](../../discussions/41)). It works in that owner's F22; TEL was not pressed
 - **Private details in the logs:** CarPlay's log named the iPhone's address, its device number and its owner's name for it, and "Save logs" left them in. The log no longer has them, and "Save logs" also takes them out of
   logs of older versions that are still on the head unit. If you have posted logs with CarPlay in them, you may want to delete the file from your post
 - CarPlay refuses a session to a device that has not paired. Before, only its picture and sound were refused, but the session still opened ports and started threads ([issue 42](../../issues/42), found by vodaaak). Tested on a PC only

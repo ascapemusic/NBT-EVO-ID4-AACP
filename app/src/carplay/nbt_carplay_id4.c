@@ -81,20 +81,23 @@ static void stopped(int s)
     g_stop = 1;
 }
 
-/* ---- cp_iap2.c's stream: the Bluetooth link here, the cable's in cp_lockdown.c ---- */
+/* ---- cp_iap2.c's stream: the Bluetooth link here, the cable's in cp_lockdown.c, the session's in cp_iap2_air.c ---- */
 
 static int g_cable, g_stick;
 
 struct stream {
     int fd;
+    unsigned air;   /* cp_iap2_air.c's number; 0 = fd */
 };
-static struct stream g_bt = {-1};
+static struct stream g_bt = {-1, 0};
 
 int stream_write(struct stream* s, const unsigned char* b, unsigned n)
 {
     const long long end = ms_now() + 5000;
     if (g_cable)
         return carkit_write(s, b, n);
+    if (s->air)
+        return air_write(s->air, b, n);
     while (n) {
         const ssize_t w = write(s->fd, b, n);
         if (w > 0) {
@@ -118,8 +121,13 @@ int stream_read_some(struct stream* s, unsigned char* b, unsigned n, unsigned ms
     const long long end = ms_now() + ms;
     if (g_cable)
         return carkit_read_some(s, b, n, ms);
+    if (s->air)
+        return air_read(s->air, b, n, ms);
     for (;;) {
-        const ssize_t r = read(s->fd, b, n);
+        ssize_t r;
+        if (air_waiting())   /* the iPhone goes on inside the session, and ends this link in a moment */
+            return -1;
+        r = read(s->fd, b, n);
         if (r > 0)
             return (int)r;
         if (r < 0 && errno != EAGAIN && errno != EINTR)
@@ -361,6 +369,25 @@ static int stick_start(unsigned wifi_port, unsigned short port)
     return airplay_start(port);
 }
 
+/* iAP2 inside the session, until that or the link ends. The iPhone's Bluetooth link, if one is left, is for the next session */
+static void air_run(unsigned number, const struct iap2_carplay* bluetooth)
+{
+    struct stream s = {-1, 0};
+    struct iap2_carplay cp = *bluetooth;
+    int n;
+    s.air = number;
+    cp.air = 1;
+    cp.stick = 0;
+    air_take(number);
+    say("nbt-carplay: the iPhone's data link goes on over the Wi-Fi");
+    n = iap2_run(&s, &cp);
+    air_drop(number);
+    audio_reports_over();
+    say("nbt-carplay: the data link over the Wi-Fi is over (%s)", n ? "failed" : "ok");
+    if (!airplay_connected() && !access(g_opt.input, F_OK))
+        ram_write(CP_RAM "relink", "1\n", 2);   /* id4_bt.cpp: an old Bluetooth link is of no use to it */
+}
+
 static int usage(void)
 {
     fprintf(stderr, "usage: nbt-carplay --cfg FILE --state DIR [--dev PATH] [--if NAME] [--port N] [--link-port N] "
@@ -571,6 +598,11 @@ int main(int argc, char** argv)
     say("nbt-carplay: ready, waiting for an iPhone (%s)", g_opt.input);
     while (!g_stop) {
         int goes_on;
+        const unsigned air = air_waiting();
+        if (air) {
+            air_run(air, &cp);
+            continue;
+        }
         if (g_stick && stick_wait(&cp))
             break;
         g_bt.fd = link_open(g_opt.input);
@@ -587,10 +619,11 @@ int main(int argc, char** argv)
         goes_on = airplay_connected() && (!g_stick || wifi_link_is_up());   /* without the stick's network it is just ending */
         if (g_stick && !goes_on)
             ram_write(CP_RAM "relink", "1\n", 2);   /* id4_bt.cpp: the iPhone is called again, for a new link */
-        audio_reports_over();   /* nobody tells any more when music plays again */
+        if (!air_waiting())
+            audio_reports_over();   /* nobody tells any more when music plays again */
         say("nbt-carplay: Bluetooth part over (%s)%s", n ? "failed" : "ok",
             goes_on ? ", CarPlay goes on over the Wi-Fi" : "");
-        for (k = 0; k < (n ? 25u : 5u) && !g_stop; ++k)
+        for (k = 0; k < (n ? 25u : 5u) && !g_stop && !air_waiting(); ++k)
             sleep_ms(200);
     }
     if (g_stick) {   /* else the iPhone goes on with a session that is not there any more */

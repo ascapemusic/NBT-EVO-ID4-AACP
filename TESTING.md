@@ -5,6 +5,18 @@ Side View. A Wi-Fi adapter (W2 to W5, without details) works in a BMW 428i. The 
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
 
+**New in 1.8.2 (not released yet)**
+
+| | Do this | Should happen |
+|---|---|---|
+| Q1 | Android Auto by cable, no music app open and no route: select R (foot on the brake) or open iDrive's menu, and stay there for a minute. Then go back to the phone | The phone's picture is back at once, without unplugging. If not: Save logs |
+| Q2 | CarPlay without a cable, "Sound and calls" on CarPlay, **Cluster** on Automatic or 6WA, Settings > **Song in cluster** On. Play a song for 3 minutes | The song shows, and stays. CarPlay, its sound and Siri work as before. Save logs in any case, please |
+| Q3 | The same, with a route in Apple Maps, then in Google Maps | Arrow, distance and arrival time in the cluster or head-up display |
+| Q4 | The same, with a call from outside. Then switch the iPhone's Wi-Fi off and on again, and wait for CarPlay | The call shows and works as before. After the return the song and the directions are there again |
+| Q5 | **Cluster** on. Start a route in BMW's own navigation and one on the phone. Drive a stretch of some kilometres without a turn, then end BMW's route | The cluster and head-up display show BMW's route only, also on the long stretch. After its end the phone's directions come within half a minute. Save logs in any case, please |
+| Q6 | Waze on CarPlay with a route, Settings > **Waze street names**: Off, then On again | Off: arrow and distance stay, the street name goes. On: it is back at the next turn |
+| Q7 | Settings > **Car position and speed**: Off, then Restart. Drive with a route on the phone. Then On and Restart again | The phone finds its way with its own position. With On it is as before |
+
 **New in 1.8.1**
 
 | | Do this | Should happen |
@@ -71,7 +83,7 @@ Park the car, gear in P, for everything that does not need a drive. On a drive t
 | | Do this | Should happen |
 |---|---|---|
 | N1 | Android Auto without a cable, three cold starts: note the time from the start of the car to the phone's picture. If one takes longer than a minute: Save logs before you switch the car off | The picture comes by itself. If the first try fails, the second follows soon |
-| N2 | `NBTevo_E16202A`, `NBTevo_E16382A`, `NBTevo_E17235A`, or since 1.8 `NBTevo_C14484J` (new, not in a car yet), a phone's picture on the screen: turn, push and tilt the controller, press BACK, then open iDrive's menu with MENU twice | The controller works only the phone. iDrive's menu is where you left it |
+| N2 | `NBTevo_E16202A`, `NBTevo_E16382A`, `NBTevo_E17235A`, or since 1.8 `NBTevo_C14484J`, a phone's picture on the screen: turn, push and tilt the controller, press BACK, then open iDrive's menu with MENU twice | The controller works only the phone. iDrive's menu is where you left it |
 | N3 | The same cars, "MENU, MEDIA, TEL, NAV" on Phone: press each of them once, with each phone | MENU: the phone's start screen. MEDIA: what is playing. TEL: the phone app. NAV: the navigation app. If one still opens iDrive's menu: Save logs |
 | N4 | The same cars: drive for half an hour as usual, also with the reversing camera | iDrive does not restart by itself. If it does, please tell us at once and send the logs |
 | N5 | Only if the installer says that the disk is full and offers to move the recorded trips: say yes, wait for the restart, open SSH again if needed, press Install once more | It installs. The navigation works as before |

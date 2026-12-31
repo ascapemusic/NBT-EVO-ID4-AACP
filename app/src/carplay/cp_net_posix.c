@@ -4,7 +4,8 @@
  * One port for everything (net_share_port): iDrive 4's firewall lets the hotspot in on TCP 80, 8082 and 8100 only, and it
  * stays as it is. net_tcp_listen(0) then gives a place in a waiting list and the main port's number; the main listener
  * sorts what comes: a connection that starts with a request line is a control connection, any other one belongs to the
- * oldest place nobody has come to yet (the iPhone opens the event connection, then the screen's).
+ * oldest place nobody has come to yet (the iPhone opens the event connection, then the screen's). A place that knows its
+ * connection by a key (net_listen_kind) gets that one and no other, whichever comes first.
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu
  */
@@ -50,13 +51,16 @@ int net_bind_to(const char* ipv4)
 
 /* PLACES: one for the event connection of each open connection (cp_airplay.c, SESSIONS_MAX), kept until it has ended, and
  * the picture's */
-enum { PLACE = 1 << 20, PLACES = 9, QUIET_MS = 400, UPLACE = 1 << 21, UPLACES = 8, UQUEUE = 64, UPACKET = 2048 };
+enum { PLACE = 1 << 20, PLACES = 9, QUIET_MS = 400, LATER = 4, LATER_MS = 30000, UPLACE = 1 << 21, UPLACES = 8, UQUEUE = 64, UPACKET = 2048 };
 static pthread_mutex_t g_pm = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_pc;   /* net_init */
 static struct {
     unsigned order;   /* 0 = free */
     int fd;           /* the connection that came, -1 = none yet, -2 = handed over, -3 = waits no more */
     struct net_addr peer, only;   /* only: net_listen_only; port 0 = anybody (its port itself does not count) */
+    int kind;         /* net_listen_kind */
+    net_mine_fn mine;
+    unsigned char key[32];
 } g_place[PLACES];
 static unsigned g_order;
 static int g_share, g_main = -1;
@@ -76,6 +80,7 @@ static int place_open(unsigned short* bound)
             g_place[i].order = ++g_order;
             g_place[i].fd = -1;
             g_place[i].only.port = 0;
+            g_place[i].kind = NET_QUIET;
             r = PLACE + i;
         }
     pthread_mutex_unlock(&g_pm);
@@ -144,45 +149,149 @@ void net_listen_only(int s, const struct net_addr* who)
     pthread_mutex_unlock(&g_pm);
 }
 
-static int place_waiting(const struct net_addr* from)
+/* cp.h */
+void net_listen_kind(int s, int kind, net_mine_fn mine, const unsigned char key[32])
+{
+    if (s < PLACE || s >= PLACE + PLACES)
+        return;
+    pthread_mutex_lock(&g_pm);
+    g_place[s - PLACE].kind = kind;
+    g_place[s - PLACE].mine = mine;
+    if (key)
+        memcpy(g_place[s - PLACE].key, key, 32);
+    pthread_mutex_unlock(&g_pm);
+}
+
+static int place_waiting(const struct net_addr* from, int sealed)
 {
     int i, best = -1;
     for (i = 0; i < PLACES; ++i)
-        if (g_place[i].order && g_place[i].fd == -1 && (!g_place[i].only.port || !memcmp(g_place[i].only.ip, from->ip, 4)) && (best < 0 || g_place[i].order < g_place[best].order))
+        if (g_place[i].order && g_place[i].fd == -1 && (g_place[i].kind == NET_SEALED) == sealed && (!g_place[i].only.port || !memcmp(g_place[i].only.ip, from->ip, 4)) && (best < 0 || g_place[i].order < g_place[best].order))
             best = i;
     return best;
 }
 
-/* a connection on the main port: 1 = it went to a place, 0 = a control connection */
-static int place_take(int c, const struct net_addr* from)
+/* ---- whose a connection on the main port is (the listening thread only) ---- */
+
+enum { CONTROL_ONE = -1, NOT_CLEAR = -2 };
+static struct {
+    int on, fd;
+    struct net_addr from;
+    long long since;
+} g_later[LATER];   /* not clear yet */
+
+/* a place, or one of the two above. What it has sent is looked at, not taken */
+static int place_of(int c, const struct net_addr* from)
 {
     static const char* const starts[] = {"GET ", "POST", "SETU", "RECO", "TEAR", "OPTI", "FLUS", "SET_", "GET_", "PUT "};
-    char b[4];
+    static unsigned char b[0x4000 + 18];
+    unsigned char key[32];
+    net_mine_fn mine = 0;
+    int plain, sealed, kind = 0, n;
     unsigned k;
-    int i, n;
-    struct pollfd f;
     pthread_mutex_lock(&g_pm);
-    i = place_waiting(from);
-    pthread_mutex_unlock(&g_pm);
-    if (i < 0)
-        return 0;
-    f.fd = c;
-    f.events = POLLIN;
-    if (poll(&f, 1, QUIET_MS) > 0) {   /* quiet: the event connection, where we speak first */
-        n = (int)recv(c, b, 4, MSG_PEEK);
-        for (k = 0; n == 4 && k < sizeof(starts) / sizeof(starts[0]); ++k)
-            if (!memcmp(b, starts[k], 4))
-                return 0;
+    plain = place_waiting(from, 0);
+    sealed = place_waiting(from, 1);
+    if (plain >= 0)
+        kind = g_place[plain].kind;
+    if (sealed >= 0) {
+        mine = g_place[sealed].mine;
+        memcpy(key, g_place[sealed].key, 32);
     }
+    pthread_mutex_unlock(&g_pm);
+    if (plain < 0 && sealed < 0)
+        return CONTROL_ONE;
+    n = (int)recv(c, b, sizeof(b), MSG_PEEK | MSG_DONTWAIT);
+    for (k = 0; n >= 4 && k < sizeof(starts) / sizeof(starts[0]); ++k)
+        if (!memcmp(b, starts[k], 4))
+            return CONTROL_ONE;
+    if (n > 0 && sealed >= 0) {
+        const int r = mine(key, b, (unsigned)n);
+        if (r)
+            return r > 0 ? sealed : NOT_CLEAR;
+    }
+    if (n >= 0)
+        return plain >= 0 ? plain : CONTROL_ONE;
+    if (plain >= 0 && sealed >= 0 && kind != NET_QUIET)   /* silent: either of them */
+        return NOT_CLEAR;
+    return plain >= 0 ? plain : sealed;   /* silent: the event connection, where we speak first */
+}
+
+static int place_give(int i, int c, const struct net_addr* from)
+{
+    int r = 0;
     pthread_mutex_lock(&g_pm);
-    i = place_waiting(from);   /* it may have been closed meanwhile */
-    if (i >= 0) {
+    if (g_place[i].order && g_place[i].fd == -1) {   /* it may have been closed meanwhile */
         g_place[i].fd = c;
         g_place[i].peer = *from;
         pthread_cond_broadcast(&g_pc);
+        r = 1;
     }
     pthread_mutex_unlock(&g_pm);
-    return i >= 0;
+    return r;
+}
+
+/* a connection on the main port: 1 = it went to a place, or waits for that; 0 = a control connection */
+static int place_take(int c, const struct net_addr* from)
+{
+    struct pollfd f;
+    int i, waited;
+    pthread_mutex_lock(&g_pm);
+    waited = place_waiting(from, 0) >= 0 || place_waiting(from, 1) >= 0;
+    pthread_mutex_unlock(&g_pm);
+    if (!waited)
+        return 0;
+    f.fd = c;
+    f.events = POLLIN;
+    poll(&f, 1, QUIET_MS);
+    i = place_of(c, from);
+    if (i >= 0)
+        return place_give(i, c, from);
+    if (i == NOT_CLEAR)
+        for (i = 0; i < LATER; ++i)
+            if (!g_later[i].on) {
+                g_later[i].on = 1;
+                g_later[i].fd = c;
+                g_later[i].from = *from;
+                g_later[i].since = ms_now();
+                return 1;
+            }
+    return 0;
+}
+
+/* those that were not clear: a control connection among them, or -1. *left: how many still wait */
+static int later_look(struct net_addr* peer, int* left)
+{
+    int i, r = -1;
+    *left = 0;
+    for (i = 0; i < LATER; ++i) {
+        int p;
+        if (!g_later[i].on)
+            continue;
+        p = place_of(g_later[i].fd, &g_later[i].from);
+        if (p >= 0 && place_give(p, g_later[i].fd, &g_later[i].from)) {
+            g_later[i].on = 0;
+            continue;
+        }
+        if (p == CONTROL_ONE && r < 0) {
+            r = g_later[i].fd;
+            if (peer)
+                *peer = g_later[i].from;
+            g_later[i].on = 0;
+            continue;
+        }
+        if (ms_now() - g_later[i].since > LATER_MS) {   /* the picture rather than nobody */
+            pthread_mutex_lock(&g_pm);
+            p = place_waiting(&g_later[i].from, 0);
+            pthread_mutex_unlock(&g_pm);
+            if (p < 0 || !place_give(p, g_later[i].fd, &g_later[i].from))
+                close(g_later[i].fd);
+            g_later[i].on = 0;
+            continue;
+        }
+        ++*left;
+    }
+    return r;
 }
 
 /* ---- one UDP port for all the sound (cp.h net_share_udp) ---- */
@@ -413,6 +522,14 @@ int net_accept(int s, struct net_addr* peer, int timeout_ms)
     struct net_addr from;
     if (s >= PLACE)
         return place_accept(s, peer, timeout_ms);
+    if (g_share && s == g_main) {
+        int left;
+        c = later_look(peer, &left);
+        if (c >= 0)
+            return c;
+        if (left && timeout_ms > 50)
+            timeout_ms = 50;
+    }
     {   /* not SO_RCVTIMEO: BSD stacks (the car's) do not apply it to accept */
         struct pollfd f;
         f.fd = s;

@@ -66,6 +66,12 @@ bool clusterOn() {
     snprintf(p, sizeof p, "%s/cluster.type", d && *d ? d : "/dev/shmem");
     return readText(p, b, sizeof b) && (!strncmp(b, "auto", 4) || !strncmp(b, "6w", 2));
 }
+bool namesOn() {
+    char p[220];
+    const char* d = getenv("NBT_CLUSTER_DIR");
+    snprintf(p, sizeof p, "%s/waze-names.off", d && *d ? d : "/dev/shmem");
+    return access(p, F_OK) != 0;
+}
 // Apple or Google Maps guide: the iPhone's file says so, is not ours, has a turn in it and is fresh.
 bool otherGuides() {
     char b[1000];
@@ -224,7 +230,7 @@ void ScreenNav::run() {
     sn_dock_right = side && !strcmp(side, "right");
     const char* const mini = getenv("NBT_MINI");
     sn_margin = mini && !strcmp(mini, "1") ? 40 : 0;     // the picture nbt-carplay asks the iPhone for (cp_airplay.c)
-    g_names = envFlag("NBT_WAZE_NAMES") != 0;
+    const int names = envFlag("NBT_WAZE_NAMES");         // the file settings; else the menu's Settings page, each second
     bool on = false, other = false, first = true;
     long long looked = -10000, next = 0, since = nowMs(), copySum = 0, readSum = 0, most = 0;
     unsigned reads = 0;
@@ -232,6 +238,7 @@ void ScreenNav::run() {
         const long long now = nowMs();
         if (now - looked >= 1000) {
             looked = now;
+            g_names = names >= 0 ? names != 0 : namesOn();
             const bool c = clusterOn() && (!sign_only_ || aaRoute()), o = c && !sign_only_ && otherGuides();
             if (c != on) {
                 say(sign_only_ ? (c ? "a route: reads the speed limit sign off the picture" : "no route, or the cluster row is off")

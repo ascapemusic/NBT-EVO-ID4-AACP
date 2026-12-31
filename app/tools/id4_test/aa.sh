@@ -278,6 +278,7 @@ set_env() {
     esac
     NBT_CALLS=0; [ -f $HERE/carplay-calls.on ] && NBT_CALLS=1    # the iPhone's calls for the cluster: nbt-carplay asks for them
     NBT_MINI=0; [ -f $HERE/mini-screen.on ] && NBT_MINI=1        # "MINI screen": 40 px black left and right in both phones' picture
+    [ -f $HERE/car-position.off ] && { NBT_CAR_GPS=0; NBT_CAR_SPEED=0; export NBT_CAR_GPS NBT_CAR_SPEED; }   # "Car position and speed"
     export NBT_DRIVER_SIDE NBT_CALLS NBT_MINI
     [ -f $HERE/settings ] && [ "$BIN" != $D/nbt-aad-id4 ] && set -- `grep '^NBT_[A-Z0-9_]*=[^ ]*$' $HERE/settings | grep -v '^NBT_WIRELESS='` "$@"   # that one is ours
     for a in "$@"; do
