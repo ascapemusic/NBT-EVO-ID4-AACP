@@ -138,8 +138,8 @@ If the sound by cable is the trouble, step I is the way around it.
 | W8 | One entry on the adapter, the other on Wireless | Each phone comes over its own way |
 | W9 | Connection: Wireless again, Restart in both entries, adapter out | As before, over the car's hotspot |
 
-**TP-Link Archer T2UB Nano, or another adapter with Bluetooth in it:** it is tested in a car with `NBTevo_D15252I`. In `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` the head unit's USB program
-should take it too. If you have one of these and such an adapter, please tell us whether it works. With any other software the line "Adapters with Bluetooth in them" in `overview.txt` of
+**TP-Link Archer T2UB Nano, or another adapter with Bluetooth in it:** it works in a car with `NBTevo_D15252I`. If you have other software and such an adapter, please tell us whether it works.
+The line "Adapters with Bluetooth in them" in `overview.txt` of
 **Save logs** helps us, also without an adapter.
 
 Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names the adapter's chip and every step. The adapter may get warm.

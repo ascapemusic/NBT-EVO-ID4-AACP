@@ -141,8 +141,8 @@ For cars whose Wi-Fi antenna is missing or weak: a USB Wi-Fi adapter in the car'
 | Do not work | Everything else, for example RTL8192 and Broadcom | |
 
 - Take one with **5 GHz**. An adapter with 2.4 GHz only shares its band with Bluetooth, and the picture may stutter.
-- **Adapters with Wi-Fi and Bluetooth in one**, such as the TP-Link Archer T2UB Nano: tested in a car with `NBTevo_D15252I`. In `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` BMW's USB
-  program notes something about them in the system log and takes them all the same; nobody has tried it there yet. The adapter's Bluetooth is not used.
+- **Adapters with Wi-Fi and Bluetooth in one**, such as the TP-Link Archer T2UB Nano: they work in a car with `NBTevo_D15252I`. They should work with other software too, but nobody has reported on that yet. The adapter's
+  Bluetooth is not used.
 - Some adapters first show themselves as a CD with a Windows driver. The program ejects it, and the adapter comes back as itself.
 - One phone at a time is on the adapter's network. The network's name is *NBT Wi-Fi* and four characters; the phones get its password over Bluetooth by themselves.
 - If the head unit's data disk has too little room, the installer leaves the adapter's files out (about 5 MB) and says so. The menu row then has only two choices.

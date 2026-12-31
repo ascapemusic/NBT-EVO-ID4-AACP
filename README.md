@@ -110,8 +110,8 @@ Only for wireless, and only if your car has no Wi-Fi antenna or a weak one. **Th
 | TP-Link Archer T3U | RTL8812BU | **Works in an iDrive 4 car** (F36), with Android Auto |
 | TP-Link Archer T2U | RTL8821AU | **Works in three iDrive 4 cars** (428i, F30, M235i), with Android Auto and CarPlay |
 | TP-Link Archer T2U Nano | RTL8821AU | **Works in an iDrive 4 car** (320d), with Android Auto and CarPlay. Small |
-| TP-Link Archer T2UB Nano, Wi-Fi and Bluetooth in one | RTL8821CU | Our own work. **Tested in an iDrive 4 car** with `NBTevo_D15252I`. The USB program of `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` takes it too, as far as the program shows; not tried in a car |
-| TP-Link TL-WN725N | RTL8188EUS | Our own work. Ran on the original NBT, but 2.4 GHz only: the picture may stutter |
+| TP-Link Archer T2UB Nano, Wi-Fi and Bluetooth in one | RTL8821CU | **Works in an iDrive 4 car** with `NBTevo_D15252I`. It should work with other software too, but nobody has reported on that yet. Support for this adapter is our own work |
+| TP-Link TL-WN725N | RTL8188EUS | Works on the original NBT, no report from an iDrive 4 car yet. 2.4 GHz only, so the picture may stutter. Support for this adapter is our own work |
 | Many others with Wi-Fi 4 or 5 | Realtek, MediaTek | [The list of chips](INSTALL.md#usb-wi-fi-adapters) |
 
 > [!TIP]
