@@ -113,9 +113,10 @@ int main() {
     for (unsigned i = 0; i < 6; ++i) assert(!send(keySite, held[i], 1) && !send(keySite, held[i], 1) && !send(keySite, held[i], 0));
     for (unsigned i = 0; i < 7; ++i) assert(send(keySite, free_[i], 1) && send(keySite, free_[i], 0));
     assert(send(keySite, 50, 1));
-    g_toPhone = true;                                         // MEDIA, COM, MAP and NAV for the phone; OPTION stays
-    const unsigned phone[] = { 4, 5, 6, 7, 15 };
-    for (unsigned i = 0; i < 5; ++i) assert(!send(keySite, phone[i], 1) && !send(keySite, phone[i], 0));
+    g_toPhone = true;                                         // MEDIA, MAP (TEL) and NAV for the phone; OPTION and COM (RADIO) stay iDrive's
+    const unsigned phone[] = { 4, 6, 7 }, radio[] = { 5, 15 };
+    for (unsigned i = 0; i < 2; ++i) assert(send(keySite, radio[i], 1) && send(keySite, radio[i], 0));
+    for (unsigned i = 0; i < 3; ++i) assert(!send(keySite, phone[i], 1) && !send(keySite, phone[i], 0));
     assert(send(keySite, 3, 1) && send(keySite, 3, 0));
     // MENU: the first press is the phone's, a quick second one iDrive's, from first press to last release
     assert(!send(keySite, 1, 1) && !send(keySite, 1, 1) && !send(keySite, 1, 0));
@@ -124,6 +125,13 @@ int main() {
     assert(!send(keySite, 2, 1) && !send(keySite, 2, 0) && !send(keySite, 1, 1) && !send(keySite, 1, 0));                   // another key between
     g_now += 5000; holdUntil(false); holdNavUntil(true); assert(!send(keySite, 1, 1) && !send(keySite, 1, 0));             // on iDrive's screens
     g_now += 300; holdNavUntil(false); assert(send(keySite, 1, 1) && send(keySite, 1, 0));                                 // no phone any more
+    // "MENU double press" Off: every press is iDrive's, on both screens; MEDIA, TEL and NAV stay the phone's. Changed between press and release too
+    g_now += 5000; holdUntil(true); g_menuTwice = false;
+    for (int i = 0; i < 3; ++i) { assert(send(keySite, 1, 1) && send(keySite, 1, 0)); g_now += 200; holdUntil(true); }
+    for (unsigned i = 0; i < 3; ++i) assert(!send(keySite, phone[i], 1) && !send(keySite, phone[i], 0));
+    holdUntil(false); holdNavUntil(true); assert(send(keySite, 1, 1) && send(keySite, 1, 0)); holdNavUntil(false); holdUntil(true);
+    g_menuTwice = true; assert(!send(keySite, 1, 1)); g_menuTwice = false; assert(!send(keySite, 1, 0));
+    g_menuTwice = true; g_now += 5000;
     holdUntil(true); g_toPhone = false; assert(send(keySite, 1, 1) && send(keySite, 1, 0));
 
     // NAV alone, on iDrive's own screens; let go under the phone, and ending by itself

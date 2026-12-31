@@ -232,6 +232,7 @@ struct session {
     /* streams */
     volatile int drop;   /* airplay_drop, session_claim, session_enter: this connection is to end */
     long long since;     /* ms_now() when it was opened */
+    long long claimed;         /* g_m: when it became THE session */
     volatile int clock_seen;   /* the iPhone has answered our clock requests, one a second */
     int screen, audio[3], mic_pending;
     struct net_addr mic_to;
@@ -366,7 +367,7 @@ static unsigned char* build_response(const struct request* q, const struct respo
 {
     char head[512];
     int k = snprintf(head, sizeof(head), "%s %d %s\r\n", q->protocol, a->status,
-                     a->status == 200 ? "OK" : a->status == 400 ? "Bad Request" : a->status == 404 ? "Not Found"
+                     a->status == 200 ? "OK" : a->status == 400 ? "Bad Request" : a->status == 403 ? "Forbidden" : a->status == 404 ? "Not Found"
                                                                                                   : "Internal Server Error");
     unsigned char* out;
     if (a->type)
@@ -861,7 +862,7 @@ static void pair_setup(struct session* s, const struct request* q, struct respon
             return;
         }
         pairing_save(id, ltpk);
-        say("airplay: pair-setup M5: iPhone %s paired", id);
+        say("airplay: pair-setup M5: iPhone ..%s paired", log_end(id));
         hkdf512(s->K, 64, "Pair-Setup-Accessory-Sign-Salt", "Pair-Setup-Accessory-Sign-Info", sign_key, 32);
         memcpy(msg, sign_key, 32);
         memcpy(msg + 32, g_pairing_id, strlen(g_pairing_id));
@@ -941,7 +942,7 @@ static void pair_verify(struct session* s, const struct request* q, struct respo
         id[idn] = 0;
         ltpk = pairing_key(id);
         if (!ltpk) {
-            say("airplay: pair-verify: iPhone %s is not paired with us (it pairs again)", id);
+            say("airplay: pair-verify: iPhone ..%s is not paired with us (it pairs again)", log_end(id));
             tlv_error(a, 4);
             return;
         }
@@ -959,7 +960,7 @@ static void pair_verify(struct session* s, const struct request* q, struct respo
         s->have_shared = 1;
         s->encrypt_next = 1;   /* after this answer */
         tlv_byte(out, &at, T_STATE, 4);
-        say("airplay: pair-verify done: iPhone %s, control connection encrypted from now on", id);
+        say("airplay: pair-verify done: iPhone ..%s, control connection encrypted from now on", log_end(id));
     } else {
         tlv_error(a, st[0] + 1u);
         return;
@@ -1110,6 +1111,41 @@ static int event_send(struct bp* command)
 
 static void handle_command(struct session* s, const struct bp* body);
 
+/* nbt-aad is told that a session is there, and that none is there any more. A session that takes over is told as new; when it
+ * ends before its event connection is there, the one before it is what nbt-aad still shows: so what was told counts here, not
+ * how far the last one came. g_link_m: held over the sending, taken before every other lock. */
+static pthread_mutex_t g_link_m = PTHREAD_MUTEX_INITIALIZER;
+static int g_linked;
+
+static void link_up(struct session* s)
+{
+    int ours;
+    pthread_mutex_lock(&g_link_m);
+    pthread_mutex_lock(&g_m);
+    ours = g_cur == s;
+    pthread_mutex_unlock(&g_m);
+    if (ours) {
+        g_linked = 1;
+        audio_session(1);   /* before nbt-aad's record says "connected": the Bluetooth helper reads both */
+        link_send(LINK_UP, 0, 0);
+    }
+    pthread_mutex_unlock(&g_link_m);
+}
+
+static void link_down(void)
+{
+    int none;
+    pthread_mutex_lock(&g_link_m);
+    pthread_mutex_lock(&g_m);
+    none = !g_cur || g_cur->ev_s < 0;   /* else the next one is up already */
+    pthread_mutex_unlock(&g_m);
+    if (g_linked && none) {
+        g_linked = 0;
+        link_send(LINK_DOWN, 0, 0);
+    }
+    pthread_mutex_unlock(&g_link_m);
+}
+
 static void* event_thread(void* arg)
 {
     struct session* s = (struct session*)arg;
@@ -1135,10 +1171,8 @@ static void* event_thread(void* arg)
     s->ev_s = c;
     pthread_mutex_unlock(&g_m);
     say("airplay: event connection up");
-    if (g_opt.link_port) {
-        audio_session(1);   /* before nbt-aad's record says "connected": the Bluetooth helper reads both */
-        link_send(LINK_UP, 0, 0);
-    }
+    if (g_opt.link_port)
+        link_up(s);
     while (!s->closing && !g_stop) {
         struct request q;
         int used, r;
@@ -1446,8 +1480,12 @@ static void session_claim(struct session* s)
     pthread_mutex_lock(&g_m);
     before = g_cur;
     g_cur = s;
-    if (before && before != s)
+    if (before != s)
+        s->claimed = ms_now();
+    if (before && before != s) {
+        net_listen_stop(before->ev_listen);   /* or it takes our event connection. Here it is not closed yet: session_end takes g_cur away first */
         before->drop = 1;   /* nothing of it is used any more: its connection is closed too, not only its picture (issue 42) */
+    }
     pthread_mutex_unlock(&g_m);
     if (before == s)
         return;
@@ -1470,14 +1508,18 @@ static void setup_session(struct session* s, const struct bp* d, struct response
     unsigned i;
     const char* name = bp_text(d, "name");
     const char* model = bp_text(d, "model");
-    if (s->have_shared)   /* only after pair-verify */
-        session_claim(s);
+    session_claim(s);
     if (name || model)
-        say("airplay: iPhone \"%s\" (%s, %s)", name ? name : "?", model ? model : "?",
-            bp_text(d, "deviceID") ? bp_text(d, "deviceID") : "?");
+        say("airplay: iPhone \"%s\" (%s, ..%s)", !name ? "?" : log_verbose() ? name : "***", model ? model : "?",
+            log_end(bp_text(d, "deviceID") ? bp_text(d, "deviceID") : "?"));
     s->ntp_peer_port = (unsigned short)bp_num_or(d, "timingPort", 0);
     if (s->ev_listen < 0) {
-        s->ev_listen = net_tcp_listen(0, &ev_port);
+        const int l = net_tcp_listen(0, &ev_port);
+        pthread_mutex_lock(&g_m);
+        s->ev_listen = l;
+        if (g_cur != s)   /* the next one has taken over already */
+            net_listen_stop(l);
+        pthread_mutex_unlock(&g_m);
         if (s->ev_listen >= 0 && !pthread_create(&s->ev_thread, 0, event_thread, s))
             s->ev_thread_on = 1;
     }
@@ -1515,10 +1557,6 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
         const struct bp* idv = bp_get(st, "streamConnectionID");
         const unsigned long long connection = idv && idv->type == BP_INT ? idv->u : 0;
         unsigned char key[32];
-        if (!s->have_shared) {
-            say("airplay: SETUP of a stream before pair-verify");
-            break;
-        }
         stream_key(s, connection, "DataStream-Output-Encryption-Key", key);
         if (type == 110) {
             unsigned short port = 0;
@@ -1748,8 +1786,15 @@ static void handle(struct session* s, const struct request* q, struct response* 
 {
     a->status = 200;
     if (!strcmp(q->method, "SETUP")) {
-        struct bp* d = bp_decode(q->body, q->body_n);
-        const struct bp* streams = bp_get(d, "streams");
+        struct bp* d;
+        const struct bp* streams;
+        if (!s->have_shared) {   /* it opens ports, starts threads and takes over: only for a paired iPhone (issue 42) */
+            say("airplay: SETUP before pair-verify: refused");
+            a->status = 403;
+            return;
+        }
+        d = bp_decode(q->body, q->body_n);
+        streams = bp_get(d, "streams");
         if (!d) {
             a->status = 400;
             return;
@@ -1836,19 +1881,19 @@ static int send_answer(struct session* s, const struct request* q, struct respon
 
 static void session_end(struct session* s)
 {
-    int last = 0, current = 0;
+    int current = 0;
     s->closing = 1;
     pthread_mutex_lock(&g_m);
+    net_listen_stop(s->ev_listen);
     if (g_cur == s) {
         g_cur = 0;
         current = 1;
-        last = s->ev_s >= 0 || s->ev_sent;
     }
     if (!g_cur)          /* now: what follows takes seconds, and the next try may write its own steps by then */
         cp_step_over();
     pthread_mutex_unlock(&g_m);
-    if (last && g_opt.link_port)
-        link_send(LINK_DOWN, 0, 0);
+    if (current && g_opt.link_port)
+        link_down();
     if (current) {
         mic_stop();
         screen_close();
@@ -1918,10 +1963,11 @@ static void session_leave(struct session* s)
  * good (MINI F54, 2026-12-30). One that is there answers our clock request every second. So a session in use whose iPhone has
  * done that and then sends nothing at all any more, no picture and no sound either, for NBT_CP_GONE_S seconds (10; 0 = off)
  * is over. Seen in several looks a second apart: after a stall of our own its packets are still waiting to be read. */
+enum { START_MS = 20000 };
 static int iphone_gone(struct session* s, int* looks)
 {
     static int limit = -1;
-    int current;
+    int current, started;
     if (limit < 0) {
         const char* e = getenv("NBT_CP_GONE_S");
         limit = e && *e ? atoi(e) : 10;
@@ -1930,8 +1976,10 @@ static int iphone_gone(struct session* s, int* looks)
     }
     pthread_mutex_lock(&g_m);
     current = g_cur == s;
+    /* one that left before it answered at all, in the middle of the start, would stay for good */
+    started = s->clock_seen || (s->ev_s < 0 && ms_now() - s->claimed > START_MS);
     pthread_mutex_unlock(&g_m);
-    if (!limit || !g_opt.wireless || !current || !s->clock_seen || cp_silent_ms() < (unsigned)limit * 1000u) {
+    if (!limit || !g_opt.wireless || !current || !started || cp_silent_ms() < (unsigned)limit * 1000u) {
         *looks = 0;
         return 0;
     }
@@ -1965,11 +2013,12 @@ static void* session_thread(void* arg)
     unsigned char* raw = s->raw;
     unsigned char* plain = s->plain;
     unsigned rn = 0, pn = 0;
-    int looks = 0;
+    int looks = 0, stuck = 0;
     char peer[80];
     say("airplay: connection from %s", net_text(&s->peer, peer, sizeof(peer)));
     g_ended_at = 0;
-    while (!g_stop && !s->drop) {
+    net_set_send_timeout(s->s, EVENT_SEND_MS);   /* one that reads nothing does not keep its place either */
+    while (!g_stop && !s->drop && !stuck) {
         struct request q;
         int used;
         const int r = net_recv(s->s, s->encrypted ? raw + rn : plain + pn,
@@ -2001,8 +2050,11 @@ static void* session_thread(void* arg)
             if (!strstr(q.path, "/feedback"))
                 say("airplay: <- %s %s (%u bytes)", q.method, q.path, q.body_n);
             handle(s, &q, &a);
-            if (send_answer(s, &q, &a))
+            if (send_answer(s, &q, &a)) {   /* part of it may be out: nothing can follow */
+                say("airplay: the answer could not be sent: the connection ends");
+                stuck = 1;
                 break;
+            }
             if (s->mic_pending) {   /* after the SETUP answer, as xcertplay */
                 s->mic_pending = 0;
                 mic_start(&s->mic_to, s->mic_key, s->mic_codec, s->mic_rate, s->mic_channels, 100, s->mic_frames, s->mic_call);

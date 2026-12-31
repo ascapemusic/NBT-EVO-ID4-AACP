@@ -249,4 +249,34 @@ kill -KILL $p; wait $p 2>/dev/null
 check "the copy survives a kill" '[ -e "$t/nbt-aad-id4-ap.bak" ]'
 rm -f "$t/calls"*; "$t/app" --id4-bt restore > "$t/log" 2>&1; rc=$?
 check "restore" '[ $rc = 0 ] && [ ! -e "$t/nbt-aad-id4-ap.bak" ] && grep -q "setSSID ssid=.Marvell Micro AP" "$t/calls" && grep -q "rf_on=0" "$t/calls"'
+# a copy cut off by a power failure (until 1.7.6): dropped once the hotspot is off for certain, or it would stop every later start
+head -c 20 > "$t/nbt-aad-id4-ap.bak" <<< "$(printf 'ssid=\047Marvell Micro AP\047\nchannel=6\n')"
+FAKE_FAIL=NWS_IEEE80211_setRF "$t/app" --id4-bt restore > "$t/log" 2>&1; rc=$?
+check "damaged copy, the hotspot not off: kept" '[ $rc != 0 ] && [ -e "$t/nbt-aad-id4-ap.bak" ]'
+FAKE_SILENT=NWS_IEEE80211_setRF "$t/app" --id4-bt restore > "$t/log" 2>&1; rc=$?
+check "damaged copy, the car does not answer: kept" '[ $rc != 0 ] && [ -e "$t/nbt-aad-id4-ap.bak" ]'
+rm -f "$t/calls"*; "$t/app" --id4-bt restore > "$t/log" 2>&1; rc=$?
+check "damaged copy: the hotspot off, the copy dropped" '[ $rc = 0 ] && [ ! -e "$t/nbt-aad-id4-ap.bak" ] && grep -q "rf_on=0" "$t/calls" && ! grep -q "setSSID" "$t/calls"'
+
+# the car refuses to take the service anew: the hotspot, which a phone may be using, stays on and it is tried again
+rm -f "$t/calls"* "$t"/nbt-aad-id4-ap.*
+FAKE_DEAF=99 NBT_SPP_REREG_S=2 "$t/app" --id4-bt run > "$t/log" 2>&1 & p=$!
+until_log "Id4Bt. ready"; touch "$t/calls.refuses"; until_log "the car refused the service"; sleep 1
+check "refused anew: the hotspot stays on" 'grep -q "the car refused the service" "$t/log" && kill -0 $p && grep -q "rf_on=1" "$t/calls.state"'
+rm "$t/calls.refuses"; for i in $(seq 150); do grep -q "service=1" "$t/calls.state" && break; sleep 0.1; done
+check "and it is announced again" 'grep -q "service=1" "$t/calls.state" && ! grep -q "rf_on=0" "$t/calls"'
+kill -TERM $p; wait $p; rc=$?; check "ends with the car as before" '[ $rc = 0 ] && same && [ ! -e "$t/nbt-aad-id4-ap.bak.new" ]'
+
+# the car's router ends the connection: no busy loop, a new connection, everything registered again, the hotspot on all the time
+rm -f "$t/calls"*; "$t/app" --id4-bt run > "$t/log" 2>&1 & p=$!
+until_log "): BSS_USPP_OK"; touch "$t/calls.closed" "$t/calls.dies"; sleep 1
+ticks() { awk '{print $14+$15}' /proc/$1/stat; }
+a=$(ticks $p); sleep 3; b=$(ticks $p)
+check "connection lost: hardly any processor time ($((b-a)) ticks in 3 s)" '[ $((b-a)) -lt 30 ] && kill -0 $p'
+n=$(grep -c "^BSS_GAP_RegisterEvents" "$t/calls"); rm "$t/calls.closed"; until_log "connection: connected again"
+for i in $(seq 100); do [ "$(grep -c "): BSS_USPP_OK" "$t/log")" = 2 ] && break; sleep 0.1; done
+check "connected again: registered anew, the phone is taken" '[ "$(grep -c "^BSS_GAP_RegisterEvents" "$t/calls")" -gt $n ] && [ "$(grep -c "): BSS_USPP_OK" "$t/log")" = 2 ]'
+check "the hotspot was on all the time" '! grep -q "rf_on=0" "$t/calls"'
+touch "$t/calls.dies"; sleep 1; kill -TERM $p; wait $p; rc=$?
+check "stopped while the connection is gone: the car as before" '[ $rc = 0 ] && same'
 [ $fails = 0 ] && echo "test_id4_bt_run: OK" || { echo "test_id4_bt_run: $fails FAILED"; tail -20 "$t/log"; exit 1; }

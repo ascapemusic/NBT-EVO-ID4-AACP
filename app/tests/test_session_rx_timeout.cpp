@@ -4,6 +4,7 @@
 // however often other threads wake it, and stays up while the phone sends anything at all. A program of its own because
 // rxTimeoutMs() caches its value and test_session_sensors runs with the timeout off. All values are made up.
 #include "stub_cryptor.hpp"
+#define NBT_HANDSHAKE_S 3
 #include "aa_session.cpp"
 #include <assert.h>
 #include <poll.h>
@@ -145,6 +146,42 @@ static void testCable() {
     endSession(s, sv);
 }
 
+// A phone that goes on asking but takes no answer: the car's side fills up. Its own silence would not end that, as it is not silent.
+static void testTakesNothing() {
+    int sv[2];
+    AASession* s = new AASession();
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    const int small = 4096;
+    setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &small, sizeof(small));
+    assert(s->start(sv[0]));
+    const uint32_t start = testNowMs();
+    while (s->isActive() && testNowMs() - start < 12000) {
+        if (send(sv[1], kStartNight, sizeof(kStartNight), MSG_DONTWAIT) < 0) usleep(20000);
+        else usleep(200);
+    }
+    const uint32_t took = testNowMs() - start;
+    printf("takes nothing: ended after %u ms\n", took);
+    assert(!s->isActive() && took >= kLimitMs - 100);
+    endSession(s, sv);
+}
+
+// Keeps the connection busy without ever getting through TLS.
+static void testNoHandshake() {
+    AACryptor::done() = false;
+    int sv[2];
+    AASession* s = newSession(sv);
+    const uint32_t start = testNowMs();
+    while (s->isActive() && testNowMs() - start < 12000) {
+        if (write(sv[1], kStartNight, sizeof(kStartNight)) < 0) break;
+        discardFor(sv[1], 200);
+    }
+    const uint32_t took = testNowMs() - start;
+    printf("no TLS: ended after %u ms\n", took);
+    assert(!s->isActive() && took >= 2500 && took < 7000);
+    endSession(s, sv);
+    AACryptor::done() = true;
+}
+
 int main() {
     signal(SIGPIPE, SIG_IGN);
     setenv("NBT_RX_TIMEOUT_S", "2", 1);
@@ -153,6 +190,8 @@ int main() {
     testSilentAfterHalfAHeader();
     testTalkingPhoneStays();
     testSlowBytesStay();
+    testTakesNothing();
+    testNoHandshake();
     testCable();
     printf("test_session_rx_timeout OK\n");
     return 0;

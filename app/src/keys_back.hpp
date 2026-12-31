@@ -5,13 +5,22 @@
 // MEDIA is the phone's own. The release of a press that brought the picture back is not the phone's either.
 // MENU (1.7, as the NBT's 2.3): once = the phone's own start screen, from its picture and from iDrive's screens alike; twice
 // within 700 ms = iDrive's main menu. Only while the menu app keeps the keys from iDrive (idrive_key_hold.hpp): it works out
-// with the same MenuTwice which press iDrive gets.
+// with the same MenuTwice which press iDrive gets. With "MENU double press" Off (1.8) every press is iDrive's, in both.
 #ifndef NBT_KEYS_BACK_HPP
 #define NBT_KEYS_BACK_HPP
 #include <stdint.h>
 #include <string.h>
 
 namespace nbt {
+// A press with the phone's picture on the screen: true = iDrive opens what the key says, and the picture goes. keysPhone: MEDIA,
+// TEL and NAV are the phone's (the menu app keeps them from iDrive). OPTIONS: neither phone has anything for it. COM is the RADIO
+// button on iDrive 4's controllers (issue 7: a MINI sends MAP for TEL and COM for RADIO), and iDrive has the radio.
+inline bool keyOpensIdrive(const char* what, bool keysPhone) {
+    if (!what) return false;
+    if (!strcmp(what, "OPTIONS") || !strcmp(what, "COM")) return true;
+    return !keysPhone && (!strcmp(what, "MEDIA") || !strcmp(what, "NAV") || !strcmp(what, "MAP"));
+}
+
 class MenuTwice {
 public:
     enum { kTwiceMs = 700, kHoldTwiceMs = 800 };   // the second one for the key hold: rather one press too many for iDrive than a lost one

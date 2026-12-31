@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "cp.h"
 #include "cp_bplist.h"
 
 static struct bp* make(int type)
@@ -706,7 +707,17 @@ static void pr_add(struct pr* p, const char* s)
     p->o[p->n] = 0;
 }
 
-static void pr(struct pr* p, const struct bp* v, int depth)
+/* Logs are shared: of what tells one phone from all others only the end, of its owner's name nothing (NBT_VERBOSE=1: all) */
+static const char* pr_shared(const char* key, const char* s)
+{
+    if (log_verbose())
+        return s;
+    if (!strcmp(key, "name") || !strcmp(key, "sessionUUID") || !strcmp(key, "sessionCorrelationUUID"))
+        return "***";
+    return !strcmp(key, "deviceID") || !strcmp(key, "macAddress") ? log_end(s) : s;
+}
+
+static void pr(struct pr* p, const char* key, const struct bp* v, int depth)
 {
     char b[64];
     unsigned i;
@@ -728,7 +739,7 @@ static void pr(struct pr* p, const struct bp* v, int depth)
         break;
     case BP_STR:
         pr_add(p, "\"");
-        pr_add(p, v->s);
+        pr_add(p, pr_shared(key, v->s));
         pr_add(p, "\"");
         break;
     case BP_DATA:
@@ -748,7 +759,7 @@ static void pr(struct pr* p, const struct bp* v, int depth)
                 pr_add(p, v->keys[i]);
                 pr_add(p, ": ");
             }
-            pr(p, v->items[i], depth + 1);
+            pr(p, v->type == BP_DICT ? v->keys[i] : "", v->items[i], depth + 1);
         }
         pr_add(p, v->type == BP_DICT ? "}" : "]");
         break;
@@ -763,5 +774,5 @@ void bp_print(const struct bp* v, char* out, unsigned size)
     p.n = 0;
     if (size)
         out[0] = 0;
-    pr(&p, v, 0);
+    pr(&p, "", v, 0);
 }

@@ -1,9 +1,12 @@
 # Changelog
 
+Every version up to 1.7.6 has run in cars. Where no owner has reported on a single point yet, its entry says so.
+
 | Version | State |
 |---|---|
-| 1.7.6 beta | Tested on a PC, not in a car yet |
-| 1.7.5 beta | Runs in a car. What is new in it: tested on a PC, not in a car yet |
+| 1.8 beta | Tested on a PC, not in a car yet |
+| 1.7.6 beta | Tested in a car |
+| 1.7.5 beta | Tested in a car |
 | 1.7.4 beta | Tested in a car |
 | 1.7.3 beta | Tested in a car |
 | 1.7.2 beta | Tested in a car |
@@ -12,47 +15,79 @@
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
 
+## 1.8 beta
+
+- The controller, MENU, MEDIA, TEL and NAV work the phone in cars with `NBTevo_C14484J` too, and iDrive's menu should no longer move behind the phone's picture. This is a third HMI version,
+  `3D1503-490-1440H Build 32`. The places come from an owner's "Save logs" ([report](../../discussions/41)). Tested on a PC only, not in a car yet
+- **Private details in the logs:** CarPlay's log named the iPhone's address, its device number and its owner's name for it, and "Save logs" left them in. The log no longer has them, and "Save logs" also takes them out of
+  logs of older versions that are still on the head unit. If you have posted logs with CarPlay in them, you may want to delete the file from your post
+- CarPlay refuses a session to a device that has not paired. Before, only its picture and sound were refused, but the session still opened ports and started threads ([issue 42](../../issues/42), found by vodaaak). Tested on a PC only
+- **Roundabouts in the cluster** ([discussion 46](../../discussions/46)): when the phone gives only the exit's number, as Waze on CarPlay does with a number in a circle, the cluster now shows the circle with that
+  number. Before, it guessed the direction from the number, which was wrong at many roundabouts and mirrored where they drive on the left. Where the phone gives the direction, the arrow stays. Tested on a PC only
+- **The RADIO button** opens iDrive's radio again while a phone is on the screen. Before, it opened the phone app, as TEL does ([issue 7](../../issues/7), [discussion 17](../../discussions/17)). NAV, or MEDIA pressed
+  twice, brings the phone's picture back. Tested on a PC only
+- Settings: "MENU double press: On / Off" in both menus. On, as before: MENU once is the phone's start screen, twice iDrive's menu. Off: MENU opens iDrive's menu at the first press, and MEDIA, TEL and NAV
+  still work the phone. It counts at once, for both phones. Tested on a PC only
+- **Smaller speed limit sign** beside the arrow on 6WA clusters, about a quarter less wide and high, and a little more room for the arrow ([discussion 46](../../discussions/46)). Tested on a PC only
+- **Faults found when we went through the whole code again.** None of them was reported from a car, and the fixes are tested on a PC only:
+  - Android Auto: after one refused wireless connection every later one was refused too, until Restart
+  - Android Auto without a cable: a phone that left while its microphone was open could keep the session for minutes. A connection that never becomes a phone ends too
+  - The hotspot went off under a phone that was using it when the car refused to announce Android Auto anew. Now it stays on, and we ask again
+  - When the car's own connection service ended, our Bluetooth helper took a whole processor and no phone could connect any more. Now it connects again by itself
+  - A power cut while the car's hotspot settings were being saved could stop every later start, also by cable
+  - CarPlay: when a new session broke off early, the last picture of the one before stayed on the screen
+  - CarPlay without a cable: when a new session took over from an old one, the old one could take a connection that the new one needs, and the new one then failed
+  - CarPlay's own sound came up to 2 seconds late by cable and 4 seconds late without one, after some seconds of silence in the music
+  - CarPlay's own sound could switch itself off for good when it started before the car's sound system was ready
+  - Directions and the song in the cluster are now those of the phone on the screen. With an iPhone and an Android phone both guiding, they could get mixed up
+  - "Reboot head unit" could be allowed while driving, when the car for a moment sent no gear
+  - If the program behind the picture ends by itself or hangs, it is started again, up to three times, and iDrive gets the controller back meanwhile
+  - "Save logs" left the next street and the song that is playing in the zip, and street names in logs of 1.6 and older. It takes them out now
+
 ## 1.7.6 beta
 
 - iDrive's keys 1 to 8 can open Android Auto and Apple CarPlay: highlight the entry in the Multimedia menu and hold a key until iDrive has stored it. With the entry's phone connected, the key should go straight
   to the phone's picture; without a phone it opens the entry's page, where Settings and the other rows are. Choosing the entry with the controller always opens the page. A key does not bring the picture
-  over the reversing camera, the parking view or another camera. Tested on a PC, not in a car yet: no car with iDrive 4 has shown us yet whether it tells our program about these keys. If it does not, a
+  over the reversing camera, the parking view or another camera. No owner has reported on the keys yet, so we do not know whether iDrive tells our program about them. If it does not, a
   key opens the page
 - **Security:** a device that knows the Wi-Fi password could crash CarPlay with a damaged sound packet, or worse. This needed CarPlay's own sound without a cable. Such packets are now refused. Found by TJ of
   Mini Tuna in a security review of the code
 - From the same review: Android Auto takes nothing but the first messages before the connection is encrypted, and unfinished messages can no longer fill the memory. CarPlay keeps at most 8 connections open
-  and closes old ones that are not in use. It also closes a connection that has not paired within 60 seconds, and the old one when a new session takes over ([issue 42](../../issues/42)). With a USB Wi-Fi adapter, a known trick for slipping in foreign packets is refused, and no password is made without real random numbers. Tested on a PC, not in a car yet
+  and closes old ones that are not in use. It also closes a connection that has not paired within 60 seconds, and the old one when a new session takes over ([issue 42](../../issues/42)). With a USB Wi-Fi adapter, a known trick for slipping in foreign packets is refused, and no password is made without real random numbers. CarPlay runs with this in a MINI F54 and a 420d F33; no report for Android Auto and for the adapter yet
 - Android Auto without a cable, or over a USB Wi-Fi adapter, now takes only a phone that shows a certificate signed by Google for Android Auto. Other devices are refused, and the menu says *this phone is not
   accepted*. By cable nothing changes, so wireless Android Auto adapters still work. If a real phone should be refused, `NBT_AA_ANY_PHONE=1` in the file `settings` of `NbtAad4` turns the check off; please send
-  us the logs. Tested on a PC, not in a car yet
+  us the logs. No owner has reported on this yet
 - CarPlay without a cable: when the iPhone's Wi-Fi was switched off, or the iPhone was carried away, its last picture stayed on the screen for good. Now the session ends after about 10 seconds
   without a sign of the iPhone, iDrive has the screen again, and CarPlay waits for the iPhone. `NBT_CP_GONE_S` in the file `settings` changes the time, 0 turns it off ([issue 7](../../issues/7)).
-  Tested on a PC, not in a car yet
+  Works in a MINI, and CarPlay comes back by itself when the Wi-Fi is on again
 - **Restart** pressed several times started as many restarts, one after the other: the head unit got very slow, and the phone was cut off again each time. Now there is one at a time, and the
-  menu says *Starting...* until it is done (issue 7). Tested on a PC, not in a car yet
-- CarPlay's own sound: after some restarts a car refused the address it needs, and sound and calls stayed on Bluetooth. Now another address is tried (issue 7). Tested on a PC, not in a car yet
+  menu says *Starting...* until it is done (issue 7). No owner has reported on this yet
+- CarPlay's own sound: after some restarts a car refused the address it needs, and sound and calls stayed on Bluetooth. Now another address is tried (issue 7). No owner has reported on this yet
 - R, then N: the phone's picture came over the parking view after 5 seconds. Now the parking view stays for as long as park assist is on. With a manual gearbox the picture is back when park assist
-  ends, or with **Open** ([issue 38](../../issues/38)). Tested on a PC, not in a car yet
+  ends, or with **Open** ([issue 38](../../issues/38)). No owner has reported on this yet
 - The installer knows the software `NBTevo_C14484J`
 
 ## 1.7.5 beta
 
 - The reversing camera: with the car in reverse already when our program starts, the phone's picture could cover the camera until the next gear change, unless the parking sensors were on. The car
   tells a gear only when the selector moves. Now the menu entry hands over the gear that iDrive knows from its start on, and the picture stays away in reverse, also after a lost connection to the
-  car's bus. Found by TJ of Mini Tuna in the code ([issue 37](../../issues/37)). If iDrive does not say the gear either, it is as before. Tested on a PC, not in a car yet
+  car's bus. Found by TJ of Mini Tuna in the code ([issue 37](../../issues/37)). If iDrive does not say the gear either, it is as before. In a MINI F54 and an F22 our program gets the gear
+  from iDrive at its start (P and N), and in the MINI the picture goes away in reverse. No owner has reported yet on selecting R
+  right after the engine start, before our program runs
 - The installer can leave out the files for USB Wi-Fi adapters: a switch in its window, or `--no-wifi-adapter` on the command line. That saves about 5 MB on the head unit, and files from an earlier
-  installation are removed. The next update asks whether to leave them out again. If the Connection row in the car says *Wi-Fi adapter (USB)*, the installer stops and changes nothing. Tested on
-  a PC, not in a car yet
+  installation are removed. The next update asks whether to leave them out again. If the Connection row in the car says *Wi-Fi adapter (USB)*, the installer stops and changes nothing. In
+  use in an F22, where CarPlay works without these files
 - "Save logs" takes one more private thing out: the head unit's hardware address in the name it gives itself on the network. And the part "Settings" in `overview.txt` now lists what is
-  chosen in the menu; until now it was always empty. Passwords stay out. Tried on a PC and with logs from cars
+  chosen in the menu; until now it was always empty. Passwords stay out. Seen in the logs of an F22
 
 ## 1.7.4 beta
 
 - The controller, MENU, MEDIA, TEL and NAV work the phone in cars with `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` too, and iDrive's menu no longer moves behind the phone's picture. All three have the same
-  HMI version, `3D1511-501-1533C Build 45`. The places come from two owners' "Save logs" and were checked in the program itself. An owner of an F34 with `NBTevo_E16382A` says that the four buttons work the phone
+  HMI version, `3D1511-501-1533C Build 45`. The places come from two owners' "Save logs" and were checked in the program itself. Owners of an F34 with
+  `NBTevo_E16382A`, an F36 with `NBTevo_E16202A` and a MINI with `NBTevo_E17235A` say that the buttons work the phone
 - Android Auto without a cable: when the phone's first try to join the car's Wi-Fi fails, the next one should come sooner. In the log of an `NBTevo_E16382A` the car then refused the phone for
   31 seconds. Now the old Bluetooth link is closed on our side too, the service is announced anew after the first refusal, and nothing waits 20 seconds for a phone that has said it did not get in.
-  Why the first try fails is not known, and that part can still take about half a minute. The log now has the car's whole answer. Tested on a PC, not in a car yet
+  Why the first try fails is not known, and that part can still take about half a minute. The log now has the car's whole answer. No owner has reported on this yet
 - The installer knows the software `NBTevo_D15182I` and `NBTevo_E15501A`
 - If the head unit's data disk is full, the installer offers to move the navigation's recorded trips (`trails.sqlite`, `trips.sqlite`) to the head unit's hard disk. It copies them, compares the
   copies, removes the originals and restarts the head unit; then you press Install again. Without your yes nothing is touched. It worked in an F36
@@ -67,7 +102,7 @@
 - Because of that, an Android phone no longer takes over by itself from such a CarPlay when the iPhone's Bluetooth is switched off. Press Stop in Apple CarPlay first
 - The installer finds the head unit's IP address by itself, on the ENET cable only. It asks for no password for that and sends none. An address that you typed stays
 - Song in cluster: tried now also on a 6WA cluster that has only the older fields, such as in an F36, while no route is running. A trial: it may not show there. The setting is
-  Off at first, as before
+  Off at first, as before. It shows in the head-up display of that F36 by cable; three other cars with a 6WA report no song
 - "Save logs" looks in iDrive's program file for the places that MEDIA, NAV, TEL and MENU need to work the phone. It only reads, and writes addresses and checksums into
   `overview.txt`. The buttons themselves still work the phone only with the software `NBTevo_D15252I`
 - The TP-Link Archer T2UB Nano, Wi-Fi and Bluetooth in one, is tested in a car with `NBTevo_D15252I`, and owners report that a T2U and a T2U Nano work
@@ -93,7 +128,7 @@ New:
 - Settings: "MINI screen: Off / On" in both menus, for a MINI's round frame. On: the phone's picture is 1200 wide, with 40 px black on the left and right. Off at
   first. Restart Android Auto or CarPlay after a change
 - "Save logs" says whether the head unit's USB program refuses adapters with Wi-Fi and Bluetooth in one, such as the TP-Link Archer T2UB Nano. It only
-  reads, and nothing of BMW's file goes into the logs
+  reads, and nothing of BMW's file goes into the logs. (Its answer "refuses" was wrong, see 1.7.4)
 - USB Wi-Fi adapters: the firmware for all of them is one file on the head unit, not ten. An update deletes the ten old ones. Firmware for Wi-Fi 6 and 7 that you
   added yourself stays
 - The installer knows the software `NBTevo_E15413A`
@@ -131,6 +166,7 @@ New:
 - The logs of the last starts are kept on the head unit after a restart, and "Save logs" takes them along
 - For testing only: a switch that takes the microphone for CarPlay calls after the car's own processing, see [How it works](app/docs/how-it-works.md)
 - The Windows installer looks at the free space first. If the head unit's data disk is full, it says so and changes nothing
+- The installer knows the software `NBTevo_E16202A`
 
 Fixed:
 
@@ -144,7 +180,7 @@ Fixed:
 ## 1.6 pre-release
 
 The same functions as 1.5 beta. It was made as a test build and has been tested in cars since, also with the head unit software
-`NBTevo_E15413A`, `NBTevo_E16202A` and `NBTevo_E16382A`.
+`NBTevo_E15413A`, `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`.
 
 - The Android Auto program is smaller and does the same as before
 

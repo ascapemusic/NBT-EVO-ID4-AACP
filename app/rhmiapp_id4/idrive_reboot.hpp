@@ -39,7 +39,7 @@ enum Result {
 
 struct Press {
     bool armed;       // the first press already happened
-    long armedAtS;    // its wall-clock second (0 = never)
+    long armedAtS;    // its second, from a clock that nobody sets (0 = never)
     long nowS;
     int gear;
     bool updateActive;

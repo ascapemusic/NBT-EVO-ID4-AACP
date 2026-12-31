@@ -71,6 +71,7 @@ static void letters(const char* s, int x, int base, bool blur) {
     }
 }
 static const char* g_street = "";
+static int g_ring;                                                  // the turn is a roundabout with this exit number (100: not to be read; 200: none, but the way out to the right)
 static bool g_blur, g_dockRight, g_mini;
 static void toLeft(uint8_t* p, int w, int h, int by) {              // the dock from the left edge to the right one
     std::vector<uint8_t> t(w);
@@ -90,9 +91,26 @@ static void scene(bool card, const char* metres, bool left, int limit) {
     if (card) {
         box(110, 20, 560, 270, 24);                                    // Waze's card
         const int x = 150, y = 60;                                     // the arrow: up, then to one side
-        box(x + 30, y + 24, x + 40, y + 70, 235);
-        if (left) box(x + 8, y + 18, x + 40, y + 28, 235); else box(x + 30, y + 18, x + 62, y + 28, 235);
-        for (int i = 0; i < 16; ++i)
+        if (g_ring == 200) {                                           // the ring dim, the way from below round to the right white
+            for (int j = -26; j <= 26; ++j)
+                for (int i = -26; i <= 26; ++i) {
+                    const int r = i * i + j * j;
+                    if (r <= 26 * 26 && r >= 18 * 18) dot(x + 36 + i, y + 36 + j, i >= -3 && j >= -3 ? 235 : 56);
+                }
+            box(x + 32, y + 58, x + 40, y + 76, 235); box(x + 58, y + 32, x + 72, y + 40, 235);
+            for (int i = 0; i < 12; ++i) for (int j = -i; j <= i; ++j) dot(x + 84 - i, y + 36 + j, 235);
+        } else if (g_ring) {                                           // a thick ring from white to dim grey, the number in it
+            for (int j = -36; j <= 36; ++j)
+                for (int i = -36; i <= 36; ++i) {
+                    const int r = i * i + j * j;
+                    if (r <= 36 * 36 && r >= 27 * 27) dot(x + 36 + i, y + 36 + j, 60 + (j + 36) * 175 / 72);
+                }
+            if (g_ring == 100) { box(x + 28, y + 24, x + 44, y + 48, 235); box(x + 33, y + 30, x + 39, y + 42, 24); }
+            else if (g_ring > 9) { digit(g_ring / 10, x + 18, y + 25, 1.8f, 24, 235); digit(g_ring % 10, x + 37, y + 25, 1.8f, 24, 235); }
+            else digit(g_ring, x + 26, y + 22, 2.3f, 24, 235);
+        } else box(x + 30, y + 24, x + 40, y + 70, 235);
+        if (g_ring) ; else if (left) box(x + 8, y + 18, x + 40, y + 28, 235); else box(x + 30, y + 18, x + 62, y + 28, 235);
+        for (int i = 0; !g_ring && i < 16; ++i)
             for (int j = -i; j <= i; ++j) dot(left ? x - 6 + i : x + 76 - i, y + 23 + j, 235);
         int dx = 260;
         for (const char* p = metres; *p; ++p, dx += 27) digit(*p - '0', dx, 82, 2.7f, 24, 235);   // 32 high, as on a real card
@@ -171,6 +189,17 @@ int main() {
     scene(true, "80", true, 70);                                       // the next turn, to the other side
     assert(has(nav, "\ndist_m=80\n", 4000));
     assert(text(nav).find(right) == std::string::npos);
+    const int rings[] = { 1, 2, 3, 4, 5, 6, 7, 12, 100 };              // roundabouts: the number and no direction (discussion 46); not clear: no arrow
+    for (size_t i = 0; i < sizeof rings / sizeof rings[0]; ++i) {
+        g_ring = rings[i]; scene(true, "80", false, 70);
+        char want[80]; snprintf(want, sizeof want, "\nexit=%d\n", g_ring == 100 ? 0 : g_ring);
+        if (!has(nav, g_ring == 100 ? "\ntype=-1\n" : want, 5000)) { printf("ring %d:\n%s\n", g_ring, text(nav).c_str()); return 1; }
+        assert(has(nav, want, 100) && has(nav, "\nhas_angle=0\n", 100) && has(nav, "\ndist_m=80\n", 100) && (g_ring == 100 || has(nav, "\ntype=34\n", 100)));
+    }
+    g_ring = 200; scene(true, "80", false, 70);                        // no number, a direction: the arrow stays
+    if (!has(nav, "\nhas_angle=1\n", 5000) || abs(atoi(strstr(text(nav).c_str(), "\nangle=") + 7) - 90) > 20) { printf("ring:\n%s\n", text(nav).c_str()); return 1; }
+    assert(has(nav, "\nexit=0\n", 100) && has(nav, "\ntype=34\n", 100));
+    g_ring = 0;
     scene(false, "", false, 0);                                        // the route is over
     assert(has(nav, "\nstatus=0\n", 7000));
     for (int i = 0; i < 240 && !access(sign.c_str(), F_OK); ++i) usleep(50000);
@@ -184,7 +213,16 @@ int main() {
     pthread_mutex_lock(&g_m); g_there = true; pthread_mutex_unlock(&g_m);
     assert(has(nav, "\ndist_m=500\n", 5000));
 
-    // Apple Maps guides: its file is left alone and nothing is read
+    // Apple Maps guides: in nbt-carplay's file. Our card goes, nothing is read, that file is left alone
+    const std::string cp = dir + "/nbt-carplay-nav.state";
+    setenv("NBT_CP_NAV_STATE", cp.c_str(), 1);
+    put(cp, "seq=9\nstatus=1\ntype=3\nangle=0\nhas_angle=0\ndist_m=700\ndist_text=700\nunit=1\n");
+    assert(has(nav, "\nstatus=0\n", 4000));
+    { const int before = gets(); usleep(1500000); assert(gets() == before && text(cp).find("\ndist_m=700\n") != std::string::npos); }
+    unlink(cp.c_str());
+    assert(has(nav, "\ndist_m=500\n", 5000));
+    unsetenv("NBT_CP_NAV_STATE");
+    // the same with one file for both, as until 1.7.6
     put(nav, "seq=9\nstatus=1\ntype=3\nangle=0\nhas_angle=0\ndist_m=700\ndist_text=700\nunit=1\n");
     usleep(2500000);
     const int n = gets();

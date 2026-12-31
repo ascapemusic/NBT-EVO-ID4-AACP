@@ -57,14 +57,15 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   only if they are the phone's (menu row). OPTION always goes through.
 - It is put in only if the code at all known places is byte for byte the known one. **Every HMI version needs its own addresses**
   (`kLayouts` in `rhmiapp_id4/idrive_key_hold.hpp`). Known: `3D1507-490-1508J` (`NBTevo_D15252I`) and `3D1511-501-1533C`, which is the same
-  file in `NBTevo_E16382A` and `NBTevo_E17235A`; "Save logs" of an `NBTevo_E16202A` shows the same version and the same places. Without them iDrive's menu moves behind the phone's picture.
+  file in `NBTevo_E16382A` and `NBTevo_E17235A`; "Save logs" of an `NBTevo_E16202A` shows the same version and the same places. Since 1.8 also `3D1503-490-1440H` (`NBTevo_C14484J`), from "Save logs" alone and not in a car yet. Without them iDrive's menu moves behind the phone's picture.
 - `nbt-aad` has to renew it: after 1.5 s without a sign of it, iDrive has the controller back. If iDrive goes down twice within 20 s, the file
   `keyhold-crashed` turns it off for good. The file `no-key-hold` does that by hand.
 - Another iDrive version has these places elsewhere. `nbt-aad-id4 --idrive-places` (`aa.sh idrive-places`, asked for by "Save logs") looks for them in iDrive's program file
   (`src/idrive_places.hpp`): it compares checksums of the instructions without their addresses. It only reads the file and prints addresses and checksums.
 - MENU once is the phone's start screen, twice within 700 ms iDrive's menu. `nbt-aad` and the hold work that out each for themselves, with the
-  same class (`MenuTwice` in `src/keys_back.hpp`).
-- MEDIA, TEL and NAV work the phone while it is on the screen. The TEL button comes as key bit 6, which the decoder calls MAP **(open)**.
+  same class (`MenuTwice` in `src/keys_back.hpp`). Settings, "MENU double press: Off" (file `menu-twice.off`): every press is iDrive's. `nbt-aad` looks at each press, the hold each second.
+- MEDIA, TEL and NAV work the phone while it is on the screen. The TEL button comes as key bit 6, which the decoder calls MAP. The RADIO
+  button comes as bit 3, which it calls COM: a MINI's log has both, and owners say that RADIO did what TEL does (up to 1.7.6). iDrive gets RADIO always.
 - The steering wheel's phone button is MOST message 15/02 function 400, the roller C30 / C31.
 
 ## Picture
@@ -79,8 +80,16 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 - `src/video/frame_pace.h` holds early pictures back for up to 60 ms, so that uneven ones over Wi-Fi are shown evenly.
 - Day / night, Automatic: the values of `controls.headlights` and `controls.lights` are **not known yet**. They are in the menu entry's log.
 
+## When the program ends or hangs
+
+- `nbt-aad` writes a number that goes on once a second into `/dev/shmem/nbt-aad-state` (the fourth word). When it stands still for 8 s, the menu entry gives the controller back to iDrive. When it stands
+  still for 25 s, `aa.sh` (`watch_daemon`) ends the program.
+- A program that ended without Stop is started again by `aa.sh`, up to 3 times until the next start by hand. What happened is in `nbt-aad-id4-watch.log`.
+
 ## Bluetooth and hotspot
 
+- The router for the car's services (`/dev/scp_pss`) can end our connection. `src/gcf_client.cpp` then opens a new one, and `src/id4_bt.cpp` registers everything again. The hotspot stays as it is meanwhile.
+  Why a car would do that is not known, and it is not seen in a car **(open)**.
 - The Bluetooth service takes only one service that phones can call (type DevB). Android Auto has it. CarPlay's are only published (DevA), and the
   car calls the iPhone.
 - Withdraw a service **before** disconnecting its phone. The other way round the phone is back at once.
@@ -211,6 +220,8 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
 - 6WA or 6WB is told from the cluster's answers. Only the 6WA was seen in a car **(6WB open)**.
 - Waze on CarPlay gives the car no directions. Its turn card, street name and speed limit are read off the picture (`src/cluster/screen_nav.cpp`), at low
   priority and only while the Cluster row is on. A street name is shown only if every letter is clear, and is never written to a log.
+- Each phone's directions have a file of their own in `/dev/shmem`: `nbt-aad-nav.state` (Android Auto, or Waze's card in a CarPlay session) and `nbt-carplay-nav.state` (the iPhone). The cluster shows those of
+  the phone whose session is on.
 
 ## Switches for testing
 

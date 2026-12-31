@@ -457,7 +457,21 @@ PRIVATE = [
     (re.compile(rb'(?i)(MAC)[0-9a-f]{10}([0-9a-f]{2})(?![0-9a-f])'), rb'\1**********\2'),    # the same in the name the head unit gives itself on the network
     (re.compile(rb'(BMW|MINI|Rolls-Royce)( ?)(?=[A-Z]*[0-9])[A-Z0-9]{5}(?![A-Za-z0-9])'), rb'\1\2*****'),      # the end of the VIN in the car's and the hotspot's name
     (re.compile(rb'\b(?:WB|WM|SC|NM|4U|5U|5Y|3M)[A-HJ-NPR-Z0-9]{15}\b'), rb'***VIN***'),
+    (re.compile(rb"(\[cluster\] (?:street|big arrow: [^'\r\n]*) ?')(?!'(?:, distance '|\r?$))[^\r\n]+?('(?:, distance '|\r?$))", re.M), rb'\1***\2'),         # street names (until 1.6)
+    # what versions up to 1.7.6 wrote about an iPhone: its device number and addresses in three dumps, its pairing name, its owner's name
+    (re.compile(rb'((?:iap2: wireless CarPlay|iap2: CarPlay availability|iap2: route guidance 5201|iap2: manoeuvre 5202|iap2: lanes|ncm: transfer in) \(\d+ bytes\):)(?:\r?\n {8}[0-9a-f ]+)+'), rb'\1 (left out)'),
+    (re.compile(rb'\A(?:[0-9a-f ]{2,}\r?\n)+'), b'(left out)\n'),                  # the rest of such a dump where a kept log begins
+    (re.compile(rb'(?i)(iPhone )[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{10}([0-9a-f]{2})\b'), rb'\1..\2'),
+    (re.compile(rb'(airplay: iPhone ")[^\r\n]*(" \()'), rb'\1***\2'),
+    (re.compile(rb'(\bname: ")[^\r\n]*?("[,}])'), rb'\1***\2'),
+    (re.compile(rb'(\bsession(?:Correlation)?UUID: ")[^"\r\n]*'), rb'\1***'),
+    (re.compile(rb'(?i)\bfe80::(?:[0-9a-f]{0,4}:)*[0-9a-f]{0,2}?([0-9a-f]{1,2})(?![0-9a-f:])'), rb'fe80::..\1'),     # by cable made from the iPhone's address
+    (re.compile(rb'(NCM MAC address )[0-9A-Fa-f]{10}(?=[0-9A-Fa-f]{2}\b)'), rb'\1..'),
 ]
+
+
+# In RAM our programs hand each other the next turn and the song: of the street names, song titles and the like only that there is one.
+STATE_TEXT = re.compile(rb'(?m)^((?:road2?|title|artist|album|source|name|number)=)[^\r\n]+')
 
 
 def without_private(data):
@@ -557,7 +571,7 @@ def save_logs(unit, report, target):
         for name in names:
             data = unit.read(RAM + '/' + name)
             if data is not None:
-                archive.writestr(name, without_private(data))
+                archive.writestr(name, without_private(STATE_TEXT.sub(rb'\1***', data) if name.endswith('.state') else data))
                 saved += 1
         for name in kept:
             data = unit.read(KEPT + '/' + name)

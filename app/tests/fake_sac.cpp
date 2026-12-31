@@ -10,6 +10,8 @@
 // FAKE_STUCK=1: after a link that ended the phone is refused until the service has been taken back and announced again
 // after such a refusal.
 // FAKE_SILENT=<method>: no reply to it at all.
+// Files beside FAKE_LOG: <log>.dies: the router ends the connection, once; <log>.closed: there is no new one; <log>.refuses: the
+// service is not taken.
 // FAKE_IPHONE=<way>: an iPhone is connected; calling its iAP2 service works only that way (a: by the phone's number, d: by
 // ours, both after a DevA registration, g: BSS_GAP_ServiceConnect, n: never, p: the phone calls us). The link's node is
 // FAKE_NODE. As on the unit, only one DevB service fits, and that is Android Auto's unless FAKE_IPHONE=p.
@@ -84,7 +86,9 @@ static void* phone(void* arg) {
     }
 }
 
-extern "C" void* sss_open(const char*, int) { return &q; }
+static bool file(const char* what) { return access((std::string(getenv("FAKE_LOG")) + what).c_str(), F_OK) == 0; }
+extern "C" void* sss_open(const char*, int) { return file(".closed") ? NULL : &q; }
+extern "C" int sss_close(void*) { return 0; }
 extern "C" int sss_write(void*, const char* b, unsigned n) {
     std::string m(b, n), v;
     pthread_mutex_lock(&mx);
@@ -160,6 +164,7 @@ extern "C" int sss_write(void*, const char* b, unsigned n) {
             if (yes) nodeThere();
             out = yes ? "handle=7 error=BSS_USPP_OK" : "error=BSS_USPP_ERROR_DEFAULT";
         }
+        else if (meth == "BSS_GAP_SppUuidRegister" && file(".refuses")) out = "error=BSS_GAP_ERROR_DEFAULT";
         else if (meth == "BSS_GAP_SppUuidRegister") { out = reg ? "error=BSS_GAP_ERROR_DEFAULT" : e; reg = true;
             server = par.find("type=DevB") != std::string::npos && par.find("uuidCon=''") != std::string::npos; }
         else if (meth == "BSS_USPP_Connect" || meth == "BSS_GAP_ServiceConnect") {
@@ -193,7 +198,18 @@ extern "C" int sss_write(void*, const char* b, unsigned n) {
 }
 extern "C" int sss_read(void*, char* b, unsigned n, unsigned* len) {
     pthread_mutex_lock(&mx);
-    while (q.empty()) pthread_cond_wait(&cv, &mx);
+    while (q.empty()) {
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += 100000000L;
+        if (until.tv_nsec >= 1000000000L) { until.tv_nsec -= 1000000000L; ++until.tv_sec; }
+        pthread_cond_timedwait(&cv, &mx, &until);
+        if (q.empty() && file(".dies")) {
+            unlink((std::string(getenv("FAKE_LOG")) + ".dies").c_str());
+            pthread_mutex_unlock(&mx);
+            return 0;
+        }
+    }
     std::string m = q.front();
     q.pop_front();
     pthread_mutex_unlock(&mx);

@@ -53,7 +53,7 @@ static pthread_mutex_t g_pm = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_pc;   /* net_init */
 static struct {
     unsigned order;   /* 0 = free */
-    int fd;           /* the connection that came, -1 = none yet, -2 = handed over */
+    int fd;           /* the connection that came, -1 = none yet, -2 = handed over, -3 = waits no more */
     struct net_addr peer;
 } g_place[PLACES];
 static unsigned g_order;
@@ -92,6 +92,8 @@ static int place_accept(int p, struct net_addr* peer, int timeout_ms)
         deadline_mono(&t, 100);
         pthread_cond_timedwait(&g_pc, &g_pm, &t);
     }
+    if (g_place[i].fd == -3)
+        r = -1;
     if (g_place[i].fd >= 0) {
         r = g_place[i].fd;
         if (peer)
@@ -109,6 +111,18 @@ static void place_close(int p)
     if (g_place[i].fd >= 0)
         close(g_place[i].fd);
     g_place[i].order = 0;
+    pthread_mutex_unlock(&g_pm);
+}
+
+/* cp.h */
+void net_listen_stop(int s)
+{
+    if (s < PLACE || s >= PLACE + PLACES)
+        return;
+    pthread_mutex_lock(&g_pm);
+    if (g_place[s - PLACE].fd == -1)
+        g_place[s - PLACE].fd = -3;
+    pthread_cond_broadcast(&g_pc);
     pthread_mutex_unlock(&g_pm);
 }
 

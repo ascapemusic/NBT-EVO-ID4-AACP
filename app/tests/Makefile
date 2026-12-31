@@ -66,6 +66,7 @@ SRC_test_spp_rereg         :=
 SRC_test_bt_pairing        := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_sensors   := src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_rx_timeout := src/crash_handler.cpp src/sdr_builder.cpp
+SRC_test_tcp_server        := src/tcp_server.cpp src/wireless_setup.cpp
 SRC_test_usb_accessory     := src/tcp_server.cpp src/usb_accessory.cpp src/usb_direct.cpp src/wireless_setup.cpp
 SRC_test_volume_input      := src/car/volume_input.cpp src/car/ccs_input.cpp src/most/client.cpp tests/fake_dsi_client.cpp
 SRC_test_volume_level      :=

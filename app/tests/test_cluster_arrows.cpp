@@ -130,7 +130,7 @@ int main() {
         snprintf(what, sizeof(what), "type %d without an angle: the straight arrow", type);
         check(what, carrow::shapes(type, false, 0, "", styles[0]).size() == 1);
     }
-    // the exit's number without an angle: in the box on every display, an arrow out of the ring up to the fourth exit
+    // the exit's number without an angle: in the box on every display, the ring with its number and no arrow, the same on both sides of the road
     for (int si = 0; si < 4; ++si)
         for (int type = 32; type <= 46; ++type) {
             if (type >= 36 && type <= 42) continue;
@@ -142,12 +142,18 @@ int main() {
                 check(what, (v.size() > carrow::maneuver(type, false, 0, "", styles[si]).size()) == (e >= 1 && e <= 19));
                 for (size_t k = 0; styles[si].fillOnly && k < v.size(); ++k) check("HUD: filled only", v[k].type == 3);
             }
-            const bool cw = type == 32 || type == 33 || type == 43 || type == 44;
-            const carrow::Shapes one = carrow::shapes(type, false, 0, "", styles[si], 1);
-            bool side = false;                                              // the first exit is on the way round
-            for (size_t k = 0; k < one.size(); ++k) for (size_t j = 0; j < one[k].p.size(); ++j) side |= cw ? one[k].p[j].x < -40 : one[k].p[j].x > 40;
-            snprintf(what, sizeof(what), "%s type %d exit 1: %s", names[si], type, cw ? "left" : "right");
-            check(what, side);
+            for (int e = 1; e <= 19; ++e) {                                 // no direction is guessed: nothing leaves the ring but the way in
+                const carrow::Shapes one = carrow::shapes(type, false, 0, "", styles[si], e);
+                bool alone = true, number = false;
+                for (size_t k = 0; k < one.size(); ++k) {
+                    number |= one[k].thin;
+                    for (size_t j = 0; j < one[k].p.size(); ++j) alone &= fabs(one[k].p[j].x) < 32 + styles[si].shaft && one[k].p[j].y > -(20 + 64) - styles[si].shaft;
+                    for (size_t j = 0; one[k].thin && j < one[k].p.size(); ++j)   // the number is clear of the ring
+                        alone &= hypot(one[k].p[j].x, one[k].p[j].y + 52) < 32 - (styles[si].filled ? styles[si].shaft * 0.4 : 0) - 1;
+                }
+                snprintf(what, sizeof(what), "%s type %d exit %d: the number in the ring, no arrow", names[si], type, e);
+                check(what, alone && number);
+            }
         }
     printf("%d/%d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;

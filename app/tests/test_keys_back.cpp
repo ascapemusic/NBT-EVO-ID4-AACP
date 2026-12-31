@@ -67,6 +67,11 @@ int main() {
         h.ask(3000); assert(!h.due(3100, true) && !h.due(3300, false) && !h.due(3500, true) && h.due(3801, true));   // it went again
         h.ask(5000); h.drop(); assert(!h.due(5100, true) && !h.due(5500, true));
         h.ask(6000); assert(!h.due(11000, false) && !h.due(12100, true) && !h.due(12500, true)); }                  // too late
+    // which keys leave the phone's picture: RADIO (COM) and OPTIONS always, the others only while they are iDrive's
+    for (int phone = 0; phone < 2; ++phone) {
+        assert(nbt::keyOpensIdrive("COM", phone != 0) && nbt::keyOpensIdrive("OPTIONS", phone != 0));
+        assert(nbt::keyOpensIdrive("MEDIA", phone != 0) == !phone && nbt::keyOpensIdrive("NAV", phone != 0) == !phone && nbt::keyOpensIdrive("MAP", phone != 0) == !phone);
+        assert(!nbt::keyOpensIdrive("BACK", phone != 0) && !nbt::keyOpensIdrive("PUSH", phone != 0) && !nbt::keyOpensIdrive(NULL, phone != 0)); }
     printf("test_keys_back OK\n");
     return 0;
 }

@@ -38,6 +38,7 @@
       <raAction id="133"/>
       <raAction id="136"/>
       <raAction id="139"/>
+      <raAction id="142"/>
     </actions>
     <models>
       <textIdModel id="3" textId="1">
@@ -95,6 +96,7 @@
       <textIdModel id="134" textId="331"><synonyms/></textIdModel>
       <textIdModel id="137" textId="341"><synonyms/></textIdModel>
       <textIdModel id="140" textId="350"><synonyms/></textIdModel>
+      <textIdModel id="143" textId="360"><synonyms/></textIdModel>
     </models>
     <events>
       <focusEvent id="54" target="10"/>
@@ -290,6 +292,7 @@
           <button action="106" id="126" model="116" text="Day / night"/>
           <button action="107" id="127" model="117" text="Phone to front"/>
           <button action="108" id="128" model="118" text="Voice button held"/>
+          <button action="142" id="144" model="143" text="MENU double press"/>
         </components>
       </hmiState>
     </hmiStates>

@@ -391,6 +391,14 @@ bool AASession::start(int client_fd) {
     releaseSocket();   // normally already done by the session thread; harmless if not
     if (live && disconnect_cb_) disconnect_cb_(disconnect_user_data_);
 
+    // A phone that is gone takes nothing any more: with the microphone open the buffer is soon full, and this thread, which
+    // also looks at the silence, would wait in send() for minutes.
+    if (const uint32_t limit = rxTimeoutMs()) {
+        struct timeval tv;
+        tv.tv_sec = limit / 1000u;
+        tv.tv_usec = (limit % 1000u) * 1000u;
+        setsockopt(client_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    }
     pthread_mutex_lock(&fd_mutex_);
     client_fd_ = client_fd;
     pthread_mutex_unlock(&fd_mutex_);
@@ -560,6 +568,11 @@ uint32_t AASession::rxTimeoutMs() const {
     return cached[cable_];
 }
 
+#ifndef NBT_HANDSHAKE_S
+#define NBT_HANDSHAKE_S 30   // a host test has less time
+#endif
+enum { kHandshakeS = NBT_HANDSHAKE_S };
+
 bool AASession::readExact(uint8_t* buffer, size_t length) {
     size_t total = 0;
     const uint32_t limit_ms = rxTimeoutMs();
@@ -598,6 +611,11 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
                     dumpRxNotes();
                     return false;
                 }
+            }
+            // A phone is through with TLS in a second or two. Whoever only keeps the connection busy does not hold the car.
+            if (!cryptor_.isHandshakeComplete() && monoS() - rx_start_s_ > kHandshakeS) {
+                printf("[AASession] No TLS handshake in %d s: this is no Android Auto phone, the connection ends.\n", kHandshakeS);
+                return false;
             }
             if (woke) {
                 char junk[64];
@@ -748,11 +766,13 @@ bool AASession::sendAll(const uint8_t* data, size_t length) {
         int fd = client_fd_;
         if (fd < 0) return false;
         ssize_t n = send(fd, data + total, length - total, 0);
-        if (n < 0) {
-            if (errno == EINTR) continue;
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+                printf("[AASession] The phone has taken nothing for %u s: treating session as dead.\n", (unsigned)(rxTimeoutMs() / 1000));
+            shutdown(fd, SHUT_RDWR);   // part of a frame may be out: nothing can follow it, and the reader ends the session
             return false;
         }
-        if (n == 0) return false;
         total += static_cast<size_t>(n);
     }
     return total == length;

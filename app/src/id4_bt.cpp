@@ -236,14 +236,21 @@ double up() {
     return t.tv_sec + t.tv_nsec / 1e9;
 }
 
-// New file, readable by root only from the start.
-bool writePrivate(const char* path, const std::string& text) {
-    unlink(path);
-    int fd = ::open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+// New file, readable by root only from the start. lasting: on the disk for certain, whole or not at all, when this returns.
+bool writePrivate(const char* path, const std::string& text, bool lasting = false) {
+    const std::string to = lasting ? std::string(path) + ".new" : std::string(path);
+    unlink(to.c_str());
+    int fd = ::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (fd < 0) return false;
-    const bool ok = write(fd, text.data(), text.size()) == (ssize_t)text.size();
+    bool ok = write(fd, text.data(), text.size()) == (ssize_t)text.size();
+    if (lasting && ok) fsync(fd);
     close(fd);
-    if (!ok) unlink(path);
+    if (lasting && ok && rename(to.c_str(), path) != 0) {   // /dev/shmem has no rename(), and nothing to lose either
+        unlink(to.c_str());
+        return writePrivate(path, text);
+    }
+    if (lasting && ok) sync();   // the new name too
+    if (!ok) unlink(to.c_str());
     return ok;
 }
 
@@ -292,8 +299,15 @@ bool restoreHotspot(GcfClient& g) {
     std::string text;
     if (!readWholeFile(kBackup, text)) { printf("[Id4Bt] no copy of the car's hotspot settings: nothing to put back\n"); return true; }
     Id4Ap was;
-    bool ok = set(g, "IEEE80211_setRF", "rf_on=0", 20);
-    if (!id4ApFromText(text, was)) { printf("[Id4Bt] the copy of the car's hotspot settings is damaged\n"); return false; }
+    const std::string off = nws(g, "IEEE80211_setRF", "rf_on=0", 20);
+    if (off.empty()) { printf("[Id4Bt] the car does not answer: its hotspot settings are not back\n"); return false; }
+    bool ok = gcfResult(off) == 0;
+    if (!id4ApFromText(text, was)) {
+        // Cut off in the middle of writing it (until 1.7.6), so before the first change. Kept, it would stop every later start.
+        printf("[Id4Bt] the copy of the car's hotspot settings is damaged: %s\n", ok ? "the hotspot is off, the copy is dropped" : "and the hotspot could NOT be switched off");
+        if (ok) unlink(kBackup);
+        return ok;
+    }
     ok = set(g, "DHCP_setMode", "mode=" + num(was.dhcp)) && ok;
     ok = set(g, "IEEE80211_setEncryptionMode", "encryption=" + num(was.encryption)) && ok;
     if (was.encryption != 0) ok = set(g, "IEEE80211_setKeylist", "keyindex=0 keylist=" + was.keylist) && ok;
@@ -356,7 +370,7 @@ bool startHotspot(GcfClient& g, int channel) {
         ssid = b;
     }
 
-    if (!writePrivate(kBackup, id4ApText(was))) {
+    if (!writePrivate(kBackup, id4ApText(was), true)) {
         printf("[Id4Bt] cannot keep a copy of the car's settings: nothing changed\n");
         return false;
     }
@@ -410,11 +424,10 @@ bool registerService(GcfClient& g) {
     static const char* const kEvents[] = { "BSS_GAP_SERVICE_REQUEST", "BSS_GAP_SERVICE_REQUEST_COMPLETE",
                                            "BSS_GAP_SERVICE_REQUEST_ERROR" };
     // One call per name: a name the car does not know must not cost us the others.
-    for (size_t i = 0; i < sizeof(kEvents) / sizeof(kEvents[0]); ++i) {
-        const bool ok = id4BtOk(ask(g, "BSS_GAP_RegisterEvents", std::string("event_list={ '") + kEvents[i] + "' }", 10));
-        if (!ok && i == 0) return false;   // without the request there is nothing to accept
-    }
-    return true;
+    bool request = false;   // without the request there is nothing to accept
+    for (size_t i = 0; i < sizeof(kEvents) / sizeof(kEvents[0]); ++i)
+        if (id4BtOk(ask(g, "BSS_GAP_RegisterEvents", std::string("event_list={ '") + kEvents[i] + "' }", 10)) && i == 0) request = true;
+    return request;
 }
 
 // Android Auto and CarPlay are switched on and off separately (aa.sh), the hotspot is for both: Android Auto is only
@@ -426,6 +439,19 @@ bool aaWanted() {
     if (!f || !*f) return true;
     if (access(f, F_OK) != 0) return false;
     return !readWholeFile(f, s) || s.compare(0, 5, "stick") != 0 || stickUp();
+}
+
+// The car's router has ended our connection: made anew, after 5 s each at first, later once a minute. True: it is there again,
+// and what was registered has to be registered again. The hotspot and a phone's session on it do not need it meanwhile.
+bool connectionBack(GcfClient& g) {
+    static double next = 0;
+    static int tries = 0;
+    if (up() < next) return false;
+    next = up() + (++tries < 6 ? 5 : 60);
+    std::string why;
+    const bool ok = g.reopen(why);
+    printf("[Id4Bt] [%9.3f] the car's connection service had closed the connection: %s\n", up(), ok ? "connected again" : why.c_str());
+    return ok;
 }
 
 bool withdraw(GcfClient& g) { return id4BtOk(ask(g, "BSS_GAP_SppUuidDeregister", std::string("name='") + kService + "'", 20)); }
@@ -512,6 +538,15 @@ void dropLink(GcfClient& g, std::string& linked, std::string& handle) {
     handle.clear();
 }
 
+// The service taken back and announced again. A car that refuses is asked again in 10 s: the hotspot stays on, a phone may be using it.
+void anew(GcfClient& g, bool& registered, double& retry) {
+    if (!withdraw(g)) return;
+    registered = announce(g);
+    if (registered) return;
+    retry = up() + 10;
+    printf("[Id4Bt] [%9.3f] the car refused the service: again in 10 s\n", up());
+}
+
 int run(GcfClient& g, int channel) {
     const std::string devBefore = devNames();
     bool nodeSeen = false;
@@ -537,16 +572,22 @@ int run(GcfClient& g, int channel) {
     const int base = sppReregBaseSec(), hold = sppReregHoldSec();
     int round = 0;
     double next = up() + base, grace = 0;   // grace: the link's node needs a moment to appear
-    double retry = 0;                       // the next try to announce it after it was switched on
+    double retry = 0;                       // the next try to announce it after it was switched on or refused
     // After a link that ended, a car (NBTevo_E16382A, 2026-12-30) refused the same phone five times, for 31 s. Why is not
     // known. So the ended link is closed on our side too, and the first refusal after it makes the service new, once:
     // more often would only take it away under a phone that asks every 5 s.
     bool afterLink = false;                 // no refusal since the last link ended
     double renew = 0;                       // when to do that, 0: not
+    bool events = true;                     // the car tells us of a phone that asks (false: after a lost connection, not yet)
     while (ok && !g_stop) {
         ramlog::startAgain();
         std::string m;
         const bool got = g.event(m, 0.5);
+        if (g.dead()) {
+            if (connectionBack(g)) { registered = events = false; retry = 0; }
+            continue;
+        }
+        if (!events && up() >= retry && !(events = registerService(g))) { retry = up() + 10; continue; }
         if (registered && !aaWanted()) {
             dropLink(g, linked, handle);
             registered = !withdraw(g);
@@ -587,7 +628,7 @@ int run(GcfClient& g, int channel) {
             renew = 0;
             if (registered && base > 0 && linked.empty()) {
                 printf("[Id4Bt] [%9.3f] refused after a link that ended: the service is announced anew\n", up());
-                if (withdraw(g)) ok = registered = announce(g);
+                anew(g, registered, retry);
                 next = up() + sppReregIntervalSec(++round, base);
             }
         }
@@ -595,7 +636,7 @@ int run(GcfClient& g, int channel) {
             if (!linked.empty()) continue;
             if (registered && base > 0 && up() >= next) {
                 // refused while a phone is on it: then it is still announced, and stays so
-                if (withdraw(g)) ok = registered = announce(g);
+                anew(g, registered, retry);
                 next = up() + sppReregIntervalSec(++round, base);
             }
             continue;
@@ -641,6 +682,7 @@ int run(GcfClient& g, int channel) {
         if (linked.empty()) printf("[Id4Bt] the car's whole answer: %s\n", answerText(r, ev.address).c_str());
         if (stale) printf("[Id4Bt] %d older request(s) from the phone left unanswered: refused by the car by now\n", stale);
     }
+    if (g.dead()) { std::string why; g.reopen(why); }   // the car's settings have to go back
     if (registered) {
         dropLink(g, linked, handle);
         if (!withdraw(g)) ok = false;
@@ -905,10 +947,7 @@ int runCarplay(GcfClient& g) {
         printf("[Id4Cp] cannot write %s (channel %d)\n", kCpCfg, channel);
         return 1;
     }
-    static const char* const kEvents[] = { "BSS_GAP_SERVICE_REQUEST", "BSS_GAP_SERVICE_REQUEST_COMPLETE",
-                                           "BSS_GAP_SERVICE_REQUEST_ERROR" };
-    for (size_t i = 0; i < sizeof(kEvents) / sizeof(kEvents[0]); ++i)
-        ask(g, "BSS_GAP_RegisterEvents", std::string("event_list={ '") + kEvents[i] + "' }", 10);
+    registerService(g);
     bool served = registerCarplay(g);
     double again = up() + 10;
 
@@ -924,6 +963,10 @@ int runCarplay(GcfClient& g) {
         ramlog::startAgain();
         std::string m;
         const bool got = g.event(m, looks ? kLookS : 0.5);
+        if (g.dead()) {
+            if (connectionBack(g)) { registerService(g); served = registerCarplay(g); again = up() + 10; }
+            continue;
+        }
         const int session = sessionUp();
         const bool own = session == 1 && access(kSoundFlag, F_OK) == 0;   // CarPlay's own sound
         if (own && phone.empty()) {   // we were started in the middle of a session
@@ -1053,6 +1096,7 @@ int runSound(GcfClient& g) {
     while (!g_stop) {
         ramlog::startAgain();
         usleep(looks ? (useconds_t)(kLookS * 1e6) : 500000);
+        if (g.dead() && !connectionBack(g)) continue;
         const bool session = sessionUp() == 1, own = session && access(kSoundFlag, F_OK) == 0;
         if (!session) { phone.clear(); next = 0; }
         else if (own && phone.empty() && up() >= next) {   // it may connect to the car's Bluetooth later

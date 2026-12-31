@@ -107,22 +107,22 @@ python ../../firmware/make_pack.py ../../../out/wifi/firmware
 | Connection | Wireless, Wired (USB) or [Wi-Fi adapter (USB)](#usb-wi-fi-adapters). Counts from the next Restart of this entry |
 | Sound and calls | Apple CarPlay only: over CarPlay itself, or over the car's Bluetooth. Counts from the next Restart, with and without a cable |
 | Cluster | Directions in the instrument cluster: Off, Automatic, 6WA or 6WB |
-| MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu. **Phone counts only with the HMI version in `NBTevo_D15252I`**, and since 1.7.4 also in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` (each of the three has been seen working in a car); on others the buttons stay iDrive's |
+| MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu; or iDrive's menu at the first press, see Settings. RADIO always opens iDrive's radio (since 1.8). **Phone counts only with the HMI version in `NBTevo_D15252I`**, and since 1.7.4 also in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` (each of the three has been seen working in a car). 1.8 adds `NBTevo_C14484J`, not in a car yet; on others the buttons stay iDrive's |
 | Settings | One page for both entries, see below |
 | Reboot head unit | Press twice. Refused while a gear is engaged |
 
-**Keys 1 to 8** (since 1.7.6, not tried in a car yet): highlight Android Auto or Apple CarPlay in the Multimedia menu and hold a key until iDrive has stored it. With the phone connected the key should go
+**Keys 1 to 8** (since 1.7.6, no report from a car yet): highlight Android Auto or Apple CarPlay in the Multimedia menu and hold a key until iDrive has stored it. With the phone connected the key should go
 straight to its picture, otherwise it opens this menu.
 
 **Settings:** day or night look, whether a phone that connects takes the screen, who gets the held voice button, speed limit sign, arrival time and song in the
-cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen), MINI screen (a narrower picture for a MINI's round frame), the volume bar over the phone's picture and the picture size of Android Auto. Some count only after Restart.
+cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen), MINI screen (a narrower picture for a MINI's round frame), the volume bar over the phone's picture, the picture size of Android Auto and, since 1.8, the double press of MENU (Off: MENU opens iDrive's menu at the first press). Some count only after Restart.
 The song shows in a 6WB cluster and in a 6WA with the newer fields. In a 6WA with only the older ones it is tried since 1.7.3: in an F36 the head-up display shows it by cable. Without a cable it may be missing there.
 
 While it runs, the car's hotspot has settings of its own. Stop gives the car its settings back.
 
 ## USB Wi-Fi adapters
 
-For cars whose Wi-Fi antenna is missing or weak: a USB Wi-Fi adapter in the car's USB socket takes the place of the car's hotspot. **New. The first report from an iDrive 4 car is good: a TP-Link T2U in a BMW 428i.**
+For cars whose Wi-Fi antenna is missing or weak: a USB Wi-Fi adapter in the car's USB socket takes the place of the car's hotspot. **It works in six iDrive 4 cars so far.**
 
 1. Pair the phone with the car over Bluetooth, as usual. The Bluetooth stays the car's own.
 2. Plug the adapter into the car's USB socket. Every USB socket of the head unit is looked at, also behind a hub (a hub was not tried; it has to give enough power).
@@ -133,9 +133,9 @@ For cars whose Wi-Fi antenna is missing or weak: a USB Wi-Fi adapter in the car'
 
 | | Chips | Examples |
 |---|---|---|
-| Work in iDrive 4 cars | RTL8821AU | TP-Link Archer T2U, T2U Nano |
+| Work in iDrive 4 cars | RTL8821AU, RTL8812BU | TP-Link Archer T2U, T2U Nano; T3U |
 | Tested in a car with `NBTevo_D15252I` | RTL8821CU with Bluetooth | TP-Link Archer T2UB Nano |
-| Ran on the original NBT with the same drivers | RTL8812BU, RTL8188EUS | TP-Link Archer T3U; TL-WN725N (2.4 GHz only) |
+| Ran on the original NBT with the same drivers | RTL8188EUS | TP-Link TL-WN725N (2.4 GHz only) |
 | Known to the program, not tried | RTL8811AU, RTL8811CU / 8821CU, RTL8812AU, RTL8814AU, RTL8812CU / 8822CU, MT7610U, MT7612U | many others with Wi-Fi 4 or 5 |
 | Need firmware files that are not included | Wi-Fi 6 and 7: RTL8851BU, RTL8832 / 8852 AU, BU and CU, MT7921U, MT7925U | [how to add them](app/firmware/README.md) |
 | Do not work | Everything else, for example RTL8192 and Broadcom | |
@@ -213,7 +213,7 @@ Best **before you restart the head unit**. **SSH has to be open.** Some programs
 save the logs after that. The logs of `nbt-aad`, `nbt-carplay` and their helpers are also kept in the folder `NbtAad4/logs`: `now`, and `1` and `2` for
 the two starts before. They are plain copies: the programs write no passwords, positions or street names into them, but there can be Bluetooth addresses. A file `logs.off` in `NbtAad4` switches that off.
 
-**With the installer:** press **Save logs**. It takes out passwords, addresses and the VIN as far as it knows them, and lists what is chosen in the menu. It also looks in iDrive's program file for the places that
+**With the installer:** press **Save logs**. It takes out passwords, addresses and the VIN as far as it knows them, since 1.8 also the iPhone's name and numbers, street names and song titles, and lists what is chosen in the menu. It also looks in iDrive's program file for the places that
 MEDIA, NAV, TEL and MENU need. That only reads, takes a few seconds, and writes addresses and checksums into `overview.txt`, nothing of BMW's program.
 
 **By hand:**

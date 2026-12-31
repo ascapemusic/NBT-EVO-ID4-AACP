@@ -552,7 +552,7 @@ static void carplay_start(void)
     at = prm_str(b, at, 3, cp->mac);
     at = prm_str(b, at, 4, cp->public_key);
     at = prm_str(b, at, 5, cp->source_version);
-    say("iap2: CarPlayStartSession: [%s]:%u, %s", cp->address, cp->port, cp->mac);
+    say("iap2: CarPlayStartSession: [%s]:%u, ..%s", log_ip(cp->address), cp->port, log_end(cp->mac));
     csm_send(0x4301, b, at);
     g_l.carplay_sent++;
     cp_step(STEP_WIFI, cp->wireless ? "CarPlay: the iPhone joins the Wi-Fi" : "CarPlay: waiting for the iPhone");
@@ -1181,7 +1181,8 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
         g_l.loc.on = 0;
         break;
     case 0x4e0e:   /* the iPhone's wireless CarPlay state: the hotspot without being asked, twice at most */
-        hexdump("iap2: wireless CarPlay", p, n < 64 ? n : 64);
+        if (log_verbose())   /* the iPhone's address and device number are in it, and in 4300 */
+            hexdump("iap2: wireless CarPlay", p, n < 64 ? n : 64);
         if (g_l.cp->wireless && g_l.wifi_sent < 2)
             send_wifi();
         break;
@@ -1193,7 +1194,8 @@ static void on_message(unsigned id, const unsigned char* p, unsigned n)
         if (g_l.cp->wireless) {
             unsigned l2 = 0;
             const unsigned char* a = (v = prm_find(p, n, 1, &len)) != 0 ? prm_find(v, len, 0, &l2) : 0;
-            hexdump("iap2: CarPlay availability", p, n < 128 ? n : 128);
+            if (log_verbose())
+                hexdump("iap2: CarPlay availability", p, n < 128 ? n : 128);
             say("iap2: wireless CarPlay available: %s", a && l2 ? (a[0] ? "yes" : "no") : "not said");
             if (a && l2 && !a[0])
                 break;

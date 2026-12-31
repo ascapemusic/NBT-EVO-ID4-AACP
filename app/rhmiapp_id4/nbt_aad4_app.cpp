@@ -198,7 +198,7 @@ extern char** environ;
 #define NBT_AAD4_PRESS_FILE "/dev/shmem/nbt-aad-last-press"   // "<key> <ms>": the last press of a key 1 to 8, or 0: the controller (main.cpp)
 #endif
 #ifndef NBT_AAD4_STATE_FILE
-#define NBT_AAD4_STATE_FILE "/dev/shmem/nbt-aad-state"   // nbt-aad: "<idle|connecting|connected> <pid> <overlay> ..."
+#define NBT_AAD4_STATE_FILE "/dev/shmem/nbt-aad-state"   // nbt-aad: "<idle|connecting|connected> <pid> <overlay> <beat> ..."
 #endif
 
 namespace {
@@ -254,8 +254,8 @@ const unsigned kSettingsState = 17; // <hmiState id="17" parentId="10">
 const unsigned kActSettings = 101, kActLimit = 102, kActSide = 103, kActBrand = 104, kActSize = 105;   // its row on the page, its own rows
 const unsigned kLimitModel = 112, kSideModel = 113, kBrandModel = 114, kSizeModel = 115;    // their texts; 105 / 115 in Android Auto's page only
 // Settings, since 1.5 (one choice for both entries, taken at once)
-const unsigned kActNight = 106, kActFront = 107, kActVoice = 108, kActEta = 109, kActSong = 130, kActCalls = 133, kActMini = 136, kActBar = 139;       // Arrival time and song: since 1.7
-const unsigned kNightModel = 116, kFrontModel = 117, kVoiceModel = 118, kEtaModel = 119, kSongModel = 131, kCallsModel = 134, kMiniModel = 137, kBarModel = 140;
+const unsigned kActNight = 106, kActFront = 107, kActVoice = 108, kActEta = 109, kActSong = 130, kActCalls = 133, kActMini = 136, kActBar = 139, kActTwice = 142;       // Arrival time and song: since 1.7
+const unsigned kNightModel = 116, kFrontModel = 117, kVoiceModel = 118, kEtaModel = 119, kSongModel = 131, kCallsModel = 134, kMiniModel = 137, kBarModel = 140, kTwiceModel = 143;
 const unsigned kStatusModel = 44;   // <textIdModel id="44">: the status line
 const unsigned kAutostartModel = 45;   // <raBoolModel id="45">: "Start with the car"
 const char kRunLog[] = "/dev/shmem/" NBT_ID4_RAM_NAME "-run.log";   // aa.sh's own output
@@ -329,14 +329,19 @@ void* sym(const char* name) {
 // nbt-aad's state: connected (a session is up), overlay (not 0 while its picture is on screen), and whose session it is:
 // mine = this entry's kind of phone.
 struct DaemonState { bool connected; int overlay; bool mine; };
+#ifndef NBT_AAD4_HANGS_MS
+#define NBT_AAD4_HANGS_MS 8000
+#endif
+const int32_t kHangsMs = NBT_AAD4_HANGS_MS;   // its beat comes once a second; making a new decoder can hold it up for a second or two
 DaemonState readDaemonState() {
     DaemonState d = {false, 0, false};
     FILE* f = fopen(NBT_AAD4_STATE_FILE, "r");
     if (!f) return d;
     char st[16] = "";
     int pid = 0, ov = 0;
+    unsigned beat = 0;           // goes on once a second; 0: an nbt-aad that does not count (until 1.7.6)
     char kind[16] = "";
-    if (fscanf(f, "%15s %d %d %*d %*u %*u %15s", st, &pid, &ov, kind) >= 1) {
+    if (fscanf(f, "%15s %d %d %u %*u %*u %15s", st, &pid, &ov, &beat, kind) >= 1) {
         d.connected = !strcmp(st, "connected");
         d.overlay = ov;
         d.mine = d.connected && !strcmp(kind, "carplay") == kCarplay;
@@ -346,6 +351,15 @@ DaemonState readDaemonState() {
     // A crashed nbt-aad leaves its file behind: not on screen, or the page's rows would stay ignored.
     if (pid <= 0 || (kill(pid, 0) != 0 && errno != EPERM)) { d.connected = false; d.overlay = 0; }
 #endif
+    // One that hangs is there but counts no more: the controller goes back to iDrive. aa.sh ends it some seconds later.
+    static unsigned s_beat = 0;
+    static uint32_t s_beatMs = 0;
+    static bool s_hangs = false;
+    if (beat != s_beat || !s_beatMs) { s_beat = beat; s_beatMs = nowMs() | 1u; }
+    const bool hangs = beat != 0 && (int32_t)(nowMs() - s_beatMs) >= kHangsMs;
+    if (hangs != s_hangs) alog("nbt-aad (pid %d) %s", pid, hangs ? "does not go on: the controller is iDrive's" : "goes on");
+    s_hangs = hangs;
+    if (hangs) { d.connected = false; d.overlay = 0; }
     return d;
 }
 
@@ -442,6 +456,12 @@ bool keysToPhone() {
     progPath(p, sizeof p, "keys-idrive");   // one for both entries
     return access(p, F_OK) != 0;
 }
+// Settings, "MENU double press": Off = MENU is iDrive's at the first press, MEDIA, TEL and NAV stay as they are.
+bool menuTwice() {
+    char p[200];
+    progPath(p, sizeof p, "menu-twice.off");   // main.cpp reads the same file
+    return access(p, F_OK) != 0;
+}
 // They cannot be: the key hold is off, or this iDrive software is not the one it knows.
 bool keysImpossible() {
     char p[200];
@@ -454,7 +474,7 @@ bool keysImpossible() {
 // unloaded, the other puts back at its next poll.
 void keysTick(bool read) {
     static bool said = false;
-    if (read) keyhold::g_toPhone = keyhold::g_count && keysToPhone();
+    if (read) { keyhold::g_toPhone = keyhold::g_count && keysToPhone(); keyhold::g_menuTwice = menuTwice(); }
     if (!keyhold::g_count) keyhold::g_toPhone = false;
     const bool on = keyhold::g_toPhone;
     if (on && access(NBT_AAD4_KEYS_FILE, F_OK) != 0) {
@@ -1009,7 +1029,8 @@ bool onKeys(void*, const bmw::Parcel&) {
 // (day, night; none: by the car's lights, nightTick()), phone.front (start, never; none: always; phone_front.hpp) and
 // voice-button.car (a held voice button is not sent to the phone; main.cpp). Since 1.7 cluster.noeta, as the NBT's: no arrival
 // time and distance in the on-board computer (id4_cluster.cpp looks every 2 s). volume-bar.off: our bar is not drawn over the
-// phone's picture; nbt-aad (main.cpp) looks at each turn of the volume knob.
+// phone's picture; nbt-aad (main.cpp) looks at each turn of the volume knob. menu-twice.off (1.8): MENU opens iDrive's menu at
+// once; nbt-aad looks at each press, the key hold each second.
 bool progHas(const char* name) { char p[200]; progPath(p, sizeof p, name); return access(p, F_OK) == 0; }
 void progWord(const char* name, char* w, size_t n) {
     char p[200];
@@ -1046,6 +1067,7 @@ void showSettings() {
     setText(kCallsModel, progHas("carplay-calls.on") ? "CarPlay calls in car: On" : "CarPlay calls in car: Off");
     setText(kMiniModel, progHas("mini-screen.on") ? "MINI screen: On" : "MINI screen: Off");
     setText(kBarModel, progHas("volume-bar.off") ? "Volume bar: Off" : "Volume bar: On");
+    setText(kTwiceModel, menuTwice() ? "MENU double press: On" : "MENU double press: Off");
 }
 bool onSettings(void*, const bmw::Parcel&) {
     if (!underAndroidAuto("settings")) g_settingsAsked = true;
@@ -1093,6 +1115,12 @@ bool onSong(void*, const bmw::Parcel&) { return underAndroidAuto("song in cluste
 bool onCalls(void*, const bmw::Parcel&) { return underAndroidAuto("carplay calls") || setTo("carplay-calls.on", progHas("carplay-calls.on") ? "" : "on"); }
 bool onMini(void*, const bmw::Parcel&) { return underAndroidAuto("MINI screen") || setTo("mini-screen.on", progHas("mini-screen.on") ? "" : "on"); }
 bool onBar(void*, const bmw::Parcel&) { return underAndroidAuto("volume bar") || setTo("volume-bar.off", progHas("volume-bar.off") ? "" : "off"); }
+bool onTwice(void*, const bmw::Parcel&) {
+    if (underAndroidAuto("MENU double press")) return true;
+    setTo("menu-twice.off", menuTwice() ? "off" : "");
+    keysTick(true);
+    return true;
+}
 // Connection: Wireless (Bluetooth + the car's hotspot), Wired (USB cable) or Wi-Fi adapter (Bluetooth + a USB Wi-Fi stick, for
 // cars without a Wi-Fi antenna; only with its program installed). Taken by aa.sh at the next start.
 enum { kWireless, kWired, kAdapter };
@@ -1152,16 +1180,19 @@ bool onAutostart(void*, const bmw::Parcel&) {
 }
 
 // ---- reboot row ----
-int g_gear = -1;              // CDS driving.gear (-1: nothing heard yet)
-long g_rebootArmedS = 0;      // wall clock of the first press
+int g_gear = -1;              // CDS driving.gear, the last one that says something (-1: nothing heard yet)
+long g_rebootArmedS = 0;      // when the first press was, monotonic: the car sets the wall clock
 
 bool onGearChanged(void*, const bmw::BasicString<unsigned short>& value) {
     char text[160];
-    const int gear = pdcValue(value, text, sizeof text);   // {"gear":<n>}: the first number
-    if (gear == g_gear) return true;
+    int gear = pdcValue(value, text, sizeof text);   // {"gear":<n>}: the first number
+    if (strchr(text, '-')) gear = -1;                // -1 is none, and not 1, which is neutral
+    static int s_said = -1;
+    if (gear == s_said) return true;
+    s_said = gear;
     alog("CDS driving.gear = '%s' -> %d", text, gear);
-    g_gear = gear;
-    if (gear <= 0) return true;               // says nothing: the one before stays
+    if (gear <= 0) return true;               // says nothing: the one before stays, for the reboot row too
+    if (gear <= nbt::idrivereboot::kGearDriveLast) g_gear = gear;
     // The car tells nbt-aad a gear only when the selector moves; iDrive says it at once. For a car in reverse already
     // when nbt-aad starts: the camera. The same length each time, as both entries write it: written over, never empty
     char msg[32];
@@ -1183,7 +1214,7 @@ bool onReboot(void*, const bmw::Parcel&) {
     nbt::idrivereboot::Press p;
     p.armed = g_rebootArmedS != 0;
     p.armedAtS = g_rebootArmedS;
-    p.nowS = (long)time(NULL);
+    p.nowS = (long)(nowMs() / 1000u) + 1;
     p.gear = g_gear;
     p.updateActive = false;   // aa.sh checks for a running software update itself
     p.busy = g_run == kRunReboot && g_runMs && (int32_t)(nowMs() - g_runMs) < 120000;
@@ -1251,6 +1282,7 @@ bool appOnInit(void* self) {
     addAction(self, kActCalls, &onCalls);
     addAction(self, kActMini, &onMini);
     addAction(self, kActBar, &onBar);
+    addAction(self, kActTwice, &onTwice);
     g_child = exists("hold-child");
     g_onPage = g_onChild = false;
     addFocus(self, kPageState, &onPageFocus);

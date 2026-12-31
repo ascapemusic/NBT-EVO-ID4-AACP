@@ -27,7 +27,7 @@ PORT, LINK_PORT = 18084, 18571
 class Phone:
     """reads the event connection while .reads, answers while .answers"""
 
-    def __init__(self, clock=False):
+    def __init__(self, clock=False, half=False):
         self.reads = self.answers = self.there = True
         self.clock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.clock.bind(("127.0.0.1", 0))
@@ -38,6 +38,8 @@ class Phone:
         self.r.request("GET", "/info")
         shared = ct.pair(self.r)
         st = plistlib.loads(self.r.request("SETUP", "/1", plistlib.dumps({"timingPort": self.clock.getsockname()[1] if clock else 9, "name": "iPhone"}, fmt=plistlib.FMT_BINARY))[1])
+        if half:                             # it goes no further than this
+            return
         self.ev = socket.socket()
         self.ev.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
         self.ev.connect(("127.0.0.1", st["eventPort"]))
@@ -179,6 +181,18 @@ def main():
         check("the old connection is given up after 20 s", until(lambda: said("event send failed"), 26) and time.time() - t > 12)
         check("and the controller works the new one", until(lambda: q.hid, 3))
 
+        # a device that never paired: neither the session nor a stream, and the session in use stays
+        x = Rtsp(socket.create_connection(("127.0.0.1", PORT)))
+        for what, ask in (("session", {"timingPort": 9, "name": "iPhone"}), ("stream", {"streams": [{"type": 110, "streamConnectionID": 7}]})):
+            before = len([l for l in lines if "SETUP answer" in l or "SETUP streams answer" in l])
+            status, body = x.request("SETUP", "/1", plistlib.dumps(ask, fmt=plistlib.FMT_BINARY))
+            check("SETUP of a %s without pairing is refused (%d)" % (what, status), status == 403 and not body and
+                  before == len([l for l in lines if "SETUP answer" in l or "SETUP streams answer" in l]))
+        x.s.close()
+        q.hid.clear()
+        tell("turn 1")
+        check("and the session in use goes on", until(lambda: q.hid, 3))
+
         # many connections that say nothing: only so many are kept, and never at the cost of the session in use
         idle = [socket.create_connection(("127.0.0.1", PORT)) for _ in range(20)]
         check("20 idle connections: some refused", until(lambda: said("too many connections"), 3))
@@ -227,8 +241,43 @@ def main():
         n = len([x for x in lines if x.startswith("up 1")])
         p = Phone(clock=True)
         check("back again: a new session", until(lambda: len([x for x in lines if x.startswith("up 1")]) > n, 5))
+        # another takes over but leaves before its event connection is there: the picture of the one before must not stay for good
+        for how in ("closes", "says nothing more"):
+            n, before = len([x for x in lines if x.startswith("up 1")]), downs()
+            h = Phone(half=True)
+            check("half a session takes over", shut(p.s, 4))
+            t = time.time()
+            if how == "closes":
+                h.s.close()
+            check("it %s: the picture goes (%.1f s)" % (how, time.time() - t if until(lambda: downs() > before, 32) else -1), downs() == before + 1)
+            p = Phone(clock=True)
+            check("and the next session comes up", until(lambda: len([x for x in lines if x.startswith("up 1")]) > n, 5))
+        # the same with the next one at once: its event connection comes while the half one still waits for its own
+        for i in range(3):
+            n, h = len([x for x in lines if x.startswith("up 1")]), Phone(half=True)
+            p = Phone(clock=True)
+            check("the next one straight after half a session (%d)" % i, until(lambda: len([x for x in lines if x.startswith("up 1")]) > n, 5))
+        # an iPhone that goes on asking on the control connection but takes no answer
+        h = Phone(clock=True)
+        shut(p.s, 4)
+        h.s.setblocking(False)
+        t, full = time.time(), 0
+        owed = b""
+        while time.time() - t < 45:
+            try:
+                if not owed:
+                    h.r.cseq += 1
+                    owed = h.r.cipher.seal(b"GET /info RTSP/1.0\r\nCSeq: %d\r\nContent-Length: 0\r\n\r\n" % h.r.cseq)
+                owed = owed[h.s.send(owed):]
+            except BlockingIOError:
+                full = 1
+                time.sleep(0.05)
+            except OSError:
+                break
+        check("takes no answer: closed after %.1f s" % (time.time() - t), full and time.time() - t < 40 and said("the answer could not be sent"))
+        p = Phone(clock=True)
         time.sleep(5)
-        check("which stays", open(d + "/log").read().count("it has left the Wi-Fi") == 1)
+        check("which stays", open(d + "/log").read().count("it has left the Wi-Fi") == 2)
         car.terminate()
         check("ends when told", car.wait(12) == 0)
     except BaseException:

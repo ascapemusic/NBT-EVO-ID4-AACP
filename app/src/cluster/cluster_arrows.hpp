@@ -119,9 +119,9 @@ inline const double* strokes(char c, int& n) {
     return t[c - '0'];
 }
 // a number in the middle of a roundabout's ring, centred at c
-inline void ringNumber(Shapes& o, const Style& s, int number, V c) {
+inline void ringNumber(Shapes& o, const Style& s, int number, V c) {   // it stands alone in the ring, which has no arrow then
     const bool two = number > 9;
-    const double sc = (two ? 14 : 19) / 8.0, gap = sc * 1.8;
+    const double sc = (two ? 22 : 31) / 8.0, gap = sc * 1.8;
     double x = c.x - (two ? 8 * sc + gap : 4 * sc) / 2;
     for (int k = two ? 0 : 1; k < 2; ++k, x += 4 * sc + gap) {
         int n = 0; const double* p = strokes((char)('0' + (k ? number % 10 : number / 10)), n);
@@ -130,7 +130,7 @@ inline void ringNumber(Shapes& o, const Style& s, int number, V c) {
             if (p[2 * i] < 0) { if (!s.filled) o.push_back(run); run.p.clear(); continue; }
             const V a = mk(x + p[2 * i] * sc, c.y + (p[2 * i + 1] - 4) * sc);
             if (s.filled && i && p[2 * i - 2] >= 0) {        // a 6WA: filled bands, as the arrows
-                Shape b = band(mk(x + p[2 * i - 2] * sc, c.y + (p[2 * i - 1] - 4) * sc), a, two ? 1.2 : 1.5);
+                Shape b = band(mk(x + p[2 * i - 2] * sc, c.y + (p[2 * i - 1] - 4) * sc), a, two ? 1.9 : 2.5);
                 b.thin = true;
                 o.push_back(b);
             }
@@ -164,9 +164,9 @@ inline void uTurn(Shapes& o, const Style& s, bool left) {
 // exitDeg: where the car leaves, 0 = straight ahead, 90 = to the right, +-180 = back. others: the roundabout's other
 // exits as nav.state has them ("90,180,270": 180 - value = their direction), drawn as short stubs so that the exit can be
 // counted. clockwise: left-hand traffic. number: the exit's number in the ring, 0 = none; way: false = no arrow out of the ring
-// (only the number is known, and it says nothing about the direction).
+// (only the number is known, and it says nothing about the direction: discussion 46). The ring is bigger then.
 inline void roundabout(Shapes& o, const Style& s, double exitDeg, const std::string& others, bool clockwise, int number = 0, bool way = true) {
-    const double R = 22;
+    const double R = way ? 22 : 32;
     const V c = mk(0, -(20 + R));
     while (exitDeg > 180) exitDeg -= 360;
     while (exitDeg <= -180) exitDeg += 360;
@@ -246,11 +246,9 @@ inline Shapes shapes(int type, bool hasAngle, long long angle, const std::string
             // counter-clockwise (right-hand traffic): the exit angle is counted counter-clockwise from the way in
             const bool cw = type == 32 || type == 33 || type == 43 || type == 44;
             if (!hasAngle) {
-                // the exit's number alone (the iPhone sends it so, and some Android Auto routes): it stands in the ring, and
-                // the arrow goes a quarter turn per exit, as at a roundabout of four roads (valinet/nbt-aacp's way, 2026-12-22);
-                // from the fifth on the ring and its number without an arrow
-                const double quarter = exit <= 4 ? 180.0 - 90.0 * exit : 0;
-                roundabout(o, s, cw ? -quarter : quarter, exits, cw, exit, exit <= 4);
+                // the exit's number alone (Waze's picture, the iPhone, some Android Auto routes): it stands in the ring, and no
+                // arrow. A quarter turn per exit, as until 1.7.6, was wrong at many roundabouts
+                roundabout(o, s, 0, exits, cw, exit, false);
                 break;
             }
             const double exitDeg = cw ? (double)angle - 180.0 : 180.0 - (double)angle;

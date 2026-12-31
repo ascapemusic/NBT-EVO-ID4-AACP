@@ -150,7 +150,7 @@ static void* ncm_rx(void* arg)
         unsigned actual = 0;
         const int rc = usb_xfer(&g_usb.ncm_in, b, g_usb.ntb_in + 2048, 1000, &actual);
         if (actual) {
-            if (reads++ < 3)
+            if (reads++ < 3 && log_verbose())   /* the iPhone's network address is in it */
                 hexdump("ncm: transfer in", b, actual < 128 ? actual : 128);
             bytes += actual;
             ncm_input(b, actual);

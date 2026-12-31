@@ -1179,9 +1179,23 @@ static void sound_refused(const char* why, long long now)
     }
 }
 
+/* Nothing to hear, the output closed, but the iPhone may go on sending silence: kept, it would be played before the sound that
+ * comes next, and all that follows would stay as late (2 s by cable, 4 s wireless). heard: g_loud_ms when that was found */
+static void silence_drop(long long heard)
+{
+    int i;
+    pthread_mutex_lock(&g_m);
+    if (g_loud_ms == heard)   /* else sound has come meanwhile: it stays */
+        for (i = 0; i < Q_N; ++i) {
+            g_q[i].rd = g_q[i].count = 0;
+            g_q[i].waiting = 1;
+        }
+    pthread_mutex_unlock(&g_m);
+}
+
 static void link_pump(void)
 {
-    const long long now = ms_now();
+    const long long heard = g_loud_ms, now = ms_now();
     const int want = sound_wanted(now), answer = g_link_answer;
     g_link_answer = 0;
     if (g_link_anew) {
@@ -1217,6 +1231,7 @@ static void link_pump(void)
             g_asked = 0;
             out_close(&g_main);
         }
+        silence_drop(heard);
         sleep_ms(10);
         return;
     }

@@ -53,6 +53,13 @@ void net_udp_claim(int s, const struct net_addr* from)
         posix_net_udp_claim(s, from);
 }
 
+void posix_net_listen_stop(int s);
+void net_listen_stop(int s)
+{
+    if (!g_cable && !g_stick)   /* the others have a port for each listener */
+        posix_net_listen_stop(s);
+}
+
 void posix_net_set_send_timeout(int s, int ms);
 void lwip_net_set_send_timeout(int s, int ms);
 void stick_net_set_send_timeout(int s, int ms);

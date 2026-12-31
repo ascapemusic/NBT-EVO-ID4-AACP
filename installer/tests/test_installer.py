@@ -611,6 +611,46 @@ class Others(Base):
         plain = b'machine 1.7.5 at 0x00112233445566, uuid 0000-0000-0000-001122334455\n'
         self.assertEqual(headunit.without_private(plain), plain)
 
+    def test_logs_iphone(self):
+        """Versions up to 1.7.6 wrote an iPhone's address, device number and name into CarPlay's log. All made up here."""
+        log = (b'   30.663 iap2: <- 4e0e (57 bytes)\n      iap2: wireless CarPlay (51 bytes):\n        00 16 00 00 30 30 3a 31 31 3a\n        32 32 3a 33 33 00\n'
+               b'      iap2: CarPlay availability (78 bytes):\n        00 26 00 00 30 30 3a 31\n   30.664 iap2: wireless CarPlay available: yes\n'
+               b'   89.368 airplay: pair-setup M5: iPhone 00000000-0000-0000-0000-0011223344ab paired\n'
+               b'   89.886 airplay: SETUP {name: "Eve "E" Doe", osName: "iPhone OS", sessionUUID: "F3D9AD64-1111", model: "iPhone16,2"}\n'
+               b'   89.886 airplay: iPhone "Eve "E" Doe" (iPhone16,2, 00:11:22:33:44:ab)\n   10.000 usb: NCM MAC address 0011223344ab\n'
+               b'      ncm: transfer in (128 bytes):\n        4e 43 4d 48 5a 5b 5c 5d\n   10.100 ncm: up\n   10.200 airplay: connection from [fe80::211:22ff:fe33:44ab]:50123\n')
+        clean = headunit.without_private(log)
+        for private in (b'32 32', b'31', b'30 30', b'5a 5b', b'211:22ff', b'0011223344', b'Eve', b'Doe', b'F3D9AD64'):
+            self.assertNotIn(private, clean)
+        for useful in (b'wireless CarPlay (51 bytes): (left out)', b'availability (78 bytes): (left out)', b'available: yes', b'iPhone ..ab paired', b'osName: "iPhone OS"',
+                       b'(iPhone16,2, xx:xx:xx:xx:xx:ab)', b'NCM MAC address ..ab', b'transfer in (128 bytes): (left out)', b'ncm: up', b'from [fe80::..ab]:50123'):
+            self.assertIn(useful, clean)
+        self.assertEqual(headunit.without_private(b' 30 30 3a\n        31 31\n   1.0 link up\n'), b'(left out)\n   1.0 link up\n')
+
+    def test_logs_streets_and_songs(self):
+        """Where somebody drives and what they hear is nobody's business: neither from the files in RAM nor from logs until 1.6. All made up here."""
+        self.install()
+        ram = self.car.path('/dev/shmem')
+        for name, text in (('nbt-aad-nav.state', 'seq=4\nstatus=1\ntype=8\ndist_m=420\nroad=Long Street\ntype2=7\nroad2=Short Lane\nexit=0\n'),
+                           ('nbt-carplay-nav.state', 'seq=9\nstatus=1\nroad=\nroad2=Short Lane\n'), ('nbt-carplay-media.state', 'state=1\ntitle=A Song\nartist=A Singer\nalbum=A Record\n'),
+                           ('nbt-aad-id4-cluster.log', "[cluster] street 'Long 'Old' Street', distance '400'\n[cluster] street '', distance '300'\n"
+                                                       "[cluster] big arrow: type 8 (420 m) exit 0, next: type 7 'Short Lane'\n[cluster] big arrow: type 9 (20 m) exit 0, next: type 0 ''\n"),
+                           ('nbt-aad-id4-cp.log', '  1.0 iap2: manoeuvre 5202 (40 bytes):\n        00 0c 00 00 53 68 6f 72 74\n  1.1 iap2: route guidance state 1\n')):
+            (ram / name).write_text(text)
+        target = self.folder / 'logs.zip'
+        headunit.save_logs(self.connect(), self.report, target)
+        with zipfile.ZipFile(target) as archive:
+            saved = {name: archive.read(name).decode().replace('\r', '') for name in archive.namelist()}
+        text = ''.join(saved.values())
+        for private in ('Long', 'Old', 'Short', 'Song', 'Singer', 'Record', '53 68'):
+            self.assertNotIn(private, text)
+        self.assertEqual(saved['nbt-aad-nav.state'], 'seq=4\nstatus=1\ntype=8\ndist_m=420\nroad=***\ntype2=7\nroad2=***\nexit=0\n')
+        self.assertEqual(saved['nbt-carplay-nav.state'], 'seq=9\nstatus=1\nroad=\nroad2=***\n')
+        self.assertEqual(saved['nbt-aad-id4-cluster.log'], "[cluster] street '***', distance '400'\n[cluster] street '', distance '300'\n"
+                         "[cluster] big arrow: type 8 (420 m) exit 0, next: type 7 '***'\n[cluster] big arrow: type 9 (20 m) exit 0, next: type 0 ''\n")
+        self.assertIn('(left out)', saved['nbt-aad-id4-cp.log'])
+        self.assertIn('route guidance state 1', saved['nbt-aad-id4-cp.log'])
+
     def overview(self):
         target = self.folder / 'logs.zip'
         headunit.save_logs(self.connect(), self.report, target)

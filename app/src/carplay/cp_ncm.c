@@ -231,8 +231,7 @@ int ncm_start(const unsigned char mac[6], unsigned packet, ncm_send_fn send, voi
             if (*c >= 'A' && *c <= 'F')
                 *c = (char)(*c - 'A' + 'a');
     }
-    say("ncm: interface up, MAC %02x:%02x:%02x:%02x:%02x:%02x, address %s", mac[0], mac[1], mac[2], mac[3], mac[4],
-        mac[5], g_address);
+    say("ncm: interface up, MAC ..%02x, address %s", mac[5], log_ip(g_address));
     return 0;
 }
 
@@ -253,8 +252,7 @@ static void frame_in(const unsigned char* f, unsigned n)
     if (n < 14 || n > 1600)
         return;
     if (++g_frames_in == 1)
-        say("ncm: first frame in (%u bytes, from %02x:%02x:%02x:%02x:%02x:%02x, type %04x)%s", n, f[6], f[7], f[8],
-            f[9], f[10], f[11], get16(f + 12), g_up ? "" : ", before the interface: dropped");
+        say("ncm: first frame in (%u bytes, from ..%02x, type %04x)%s", n, f[11], get16(f + 12), g_up ? "" : ", before the interface: dropped");
     if (!g_up)
         return;
     p = pbuf_alloc(PBUF_RAW, (u16_t)n, PBUF_POOL);

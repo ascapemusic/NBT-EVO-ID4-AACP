@@ -412,17 +412,18 @@ static int wifiJoinWaitS() {
     return v < 5 ? 5 : v > 90 ? 90 : v;
 }
 
-// For the menu app and aa.sh: "<state> <pid> <overlay> 0 0 0 <kind>" in /dev/shmem/nbt-aad-state. State = starting | idle |
+// For the menu app and aa.sh: "<state> <pid> <overlay> <beat> 0 0 <kind>" in /dev/shmem/nbt-aad-state. State = starting | idle |
 // connecting | connected; overlay = 0 no picture on the screen, 1 the phone's picture is on it and the controller drives the
 // phone, 2 the same while BACK is being held (the menu app must not take iDrive back to its page meanwhile); kind = whose
-// session it is, "aa", "carplay" or "-". The three zeros keep the places the readers expect.
+// session it is, "aa", "carplay" or "-"; beat = goes on once a second while the main loop runs, so that a program that hangs is
+// seen (0: not running yet). The two zeros keep the places the readers expect.
 static const char* const kUiStateFile = "/dev/shmem/nbt-aad-state";
 static const char* sessionKind();
-static void writeUiState(const char* state, int overlay) {
+static void writeUiState(const char* state, int overlay, unsigned beat = 0) {
     // One record, written over the previous bytes before the file is shortened: /dev/shmem has no rename(), and O_TRUNC
     // would leave a moment in which a reader finds nothing.
     char rec[80];
-    int n = snprintf(rec, sizeof(rec), "%-11.11s %10d %d 0 0 0 %s\n", state, (int)getpid(), overlay, sessionKind());
+    int n = snprintf(rec, sizeof(rec), "%-11.11s %10d %d %05u 0 0 %s\n", state, (int)getpid(), overlay, beat, sessionKind());
     if (n < 0) return;
     int fd = open(kUiStateFile, O_WRONLY | O_CREAT, 0666);
     static bool s_warned = false;
@@ -767,6 +768,7 @@ static void startSession(int client_fd, nbt::TcpServer* server, nbt::Transport t
     if (t == nbt::kTransportTcp && nbt::usbEnabled()) {
         printf("[Main] [%9.3f] refusing the wireless connection on fd %d: Connection is set to the cable\n", upSec(), client_fd);
         close(client_fd);
+        if (server) server->notifySessionEnded();
         pthread_mutex_unlock(&g_connectMutex);
         return;
     }
@@ -774,6 +776,8 @@ static void startSession(int client_fd, nbt::TcpServer* server, nbt::Transport t
         printf("[Main] [%9.3f] %s Android Auto session running: refusing the %s connection on fd %d\n", upSec(),
                nbt::transportName(cur), nbt::transportName(t), client_fd);
         close(client_fd);
+        // The server counts a phone from the moment it answers it: without this it would refuse every later one.
+        if (server && cur != nbt::kTransportTcp) server->notifySessionEnded();
         pthread_mutex_unlock(&g_connectMutex);
         return;
     }
@@ -944,16 +948,20 @@ static uint32_t backHoldMs() {
 }
 
 // ---- The controller's hard keys while the phone's picture is on the screen -----------------------------------------------
-// MENU and OPTIONS leave the picture and iDrive opens what they say: iDrive sees every key too, and under the picture the
-// controller would drive its screen. MEDIA, COM, NAV and MAP do the same, unless the file kKeysPhone is there: then the menu
-// app keeps them from iDrive (its "keys" row says Phone, idrive_key_hold.hpp) and they go to the phone.
+// MENU, OPTIONS and COM (RADIO) leave the picture and iDrive opens what they say: iDrive sees every key too, and under the
+// picture the controller would drive its screen. MEDIA, NAV and MAP (TEL) do the same, unless the file kKeysPhone is there: then
+// the menu app keeps them from iDrive (its "keys" row says Phone, idrive_key_hold.hpp) and they go to the phone.
 static const char* const kKeysPhone = "/dev/shmem/nbt-aad-keys-phone";
 static bool keyIsIdrives(const nbt::car::CcsEvent& ev) {
     if (ev.keycode == nbt::AAK_HOME) return true;             // MENU
-    if (!ev.what) return false;
-    if (!strcmp(ev.what, "OPTIONS")) return true;             // neither phone has anything for it
-    const bool screen = !strcmp(ev.what, "COM") || !strcmp(ev.what, "MEDIA") || !strcmp(ev.what, "NAV") || !strcmp(ev.what, "MAP");
-    return screen && access(kKeysPhone, F_OK) != 0;
+    return nbt::keyOpensIdrive(ev.what, access(kKeysPhone, F_OK) == 0);
+}
+// MENU once is the phone's and twice iDrive's, unless Settings' "MENU double press" is Off: then it is iDrive's at once.
+static bool menuIsPhones() {
+    if (access(kKeysPhone, F_OK) != 0) return false;
+    char off[8];
+    menuChoice("menu-twice.off", off, sizeof off);
+    return !*off;
 }
 // NAV and MEDIA twice on iDrive's screens (keys_back.hpp). The main loop decides when they bring the picture back; the file
 // tells the menu app, which then keeps NAV from iDrive so that its map does not open behind the picture.
@@ -1075,7 +1083,7 @@ static void onKnobEvent(const nbt::car::CcsEvent& ev, void* user) {
     }
     if (ev.kind == 1) {
         const bool menu = ev.what && !strcmp(ev.what, "MENU");
-        const nbt::KeysBack::Do k = menu ? g_keysBack.menu(ev.down != 0, monoMs(), g_inputToPhone != 0, g_keysBackMay != 0, access(kKeysPhone, F_OK) == 0)
+        const nbt::KeysBack::Do k = menu ? g_keysBack.menu(ev.down != 0, monoMs(), g_inputToPhone != 0, g_keysBackMay != 0, ev.down && menuIsPhones())
                                          : g_keysBack.key(ev.what, ev.down != 0, monoMs(), g_inputToPhone != 0, g_keysBackMay != 0);
         if (ev.down && k != nbt::KeysBack::kSwallow) g_homeLater.drop();   // another key since: MENU's is over
         if (k == nbt::KeysBack::kHome) {
@@ -1376,8 +1384,12 @@ int main(int argc, char* argv[]) {
             const char* st = act ? "connected" : ((g_btLink || g_sessionActive) ? "connecting" : "idle");
             const int ov = g_inputToPhone ? (g_backState == 1 ? 2 : 1) : 0;
             const char* kind = sessionKind();   // from one kind of phone to the other within one pass
-            if (strcmp(kind, ui_kind) != 0 || strcmp(st, ui_state) != 0 || ov != ui_overlay) {
-                writeUiState(st, ov);
+            static unsigned s_beat = 0;
+            static uint32_t s_beatMs = 0;
+            const bool beat = !s_beat || monoMs() - s_beatMs >= 1000u;
+            if (beat) { s_beatMs = monoMs(); s_beat = s_beat % 99999u + 1; }
+            if (beat || strcmp(kind, ui_kind) != 0 || strcmp(st, ui_state) != 0 || ov != ui_overlay) {
+                writeUiState(st, ov, s_beat);
                 if (strcmp(st, ui_state) != 0) printf("[UiState] %s\n", st);
                 ui_state = st;
                 ui_kind = kind;

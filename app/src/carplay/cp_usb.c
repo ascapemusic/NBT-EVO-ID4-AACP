@@ -473,7 +473,7 @@ static void read_mac(struct usb* u, struct usbd_device* dev)
             u->mac[i] = (unsigned char)v;
         }
         u->have_mac = 1;
-        say("usb: NCM MAC address %s", s);
+        say("usb: NCM MAC address ..%s", log_end(s));
         return;
     }
     say("usb: no NCM MAC address in the descriptors");

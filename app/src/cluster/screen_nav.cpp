@@ -43,6 +43,7 @@ const char* signFile() {
     return p;
 }
 const char* navFile() { const char* f = getenv("NBT_NAV_STATE"); return f ? f : ""; }
+const char* iphoneFile() { const char* f = getenv("NBT_CP_NAV_STATE"); return f && *f ? f : navFile(); }   // nbt-carplay's
 }
 // /dev/shmem has no rename(): written in place, the rename of the file to itself does nothing
 #define SLI_OUT_FILE signFile()
@@ -65,11 +66,11 @@ bool clusterOn() {
     snprintf(p, sizeof p, "%s/cluster.type", d && *d ? d : "/dev/shmem");
     return readText(p, b, sizeof b) && (!strncmp(b, "auto", 4) || !strncmp(b, "6w", 2));
 }
-// Apple or Google Maps guide: nav.state says so, is not ours, has a turn in it and is fresh.
+// Apple or Google Maps guide: the iPhone's file says so, is not ours, has a turn in it and is fresh.
 bool otherGuides() {
     char b[1000];
     struct stat st;
-    if (stat(navFile(), &st) || time(0) - st.st_mtime > 15 || !readText(navFile(), b, sizeof b)) return false;
+    if (stat(iphoneFile(), &st) || time(0) - st.st_mtime > 15 || !readText(iphoneFile(), b, sizeof b)) return false;
     if (!strstr(b, "\nstatus=1\n") || strstr(b, "\nsrc=screen")) return false;
     const char *type = strstr(b, "\ntype="), *dist = strstr(b, "\ndist_m=");
     return (type && atoi(type + 6)) || (dist && atol(dist + 8) > 0);
@@ -90,8 +91,8 @@ void navWrite(const sn_result* r, const char* road = "") {
     char buf[1000];
     const int n = snprintf(buf, sizeof buf,
         "seq=%u\nstatus=%d\ntype=%d\nangle=%d\nhas_angle=%d\ndist_m=%ld\ndist_text=%s\nunit=%d\nroad=%s\ntype2=-1\n"
-        "road2=\nlanes=\nexit=0\ndest_m=-1\neta_s=-1\nsrc=screen\n",
-        ++seq, r != 0, v->type, v->angle, v->has_angle, v->dist_m, v->dist_text, v->unit, road);
+        "road2=\nlanes=\nexit=%d\ndest_m=-1\neta_s=-1\nsrc=screen\n",
+        ++seq, r != 0, v->type, v->angle, v->has_angle, v->dist_m, v->dist_text, v->unit, road, v->exit);
     // as nav_state_file.hpp: over the old bytes in one go, the rest blanked, then cut to length
     struct stat st;
     int w = n;
@@ -159,8 +160,8 @@ int step(const uint8_t* y, int w, int h, long long now) {
         }
         if (g.same >= 2) {
             const bool changed = !g.showing || named || !sn_same(&g.shown, &g.r, 0);
-            if (changed && (!g.showing || g.shown.type != g.r.type))
-                say("turn type %d angle %d, %s (unit %d, %ld m)", g.r.type, g.r.angle, g.r.dist_text, g.r.unit, g.r.dist_m);
+            if (changed && (!g.showing || g.shown.type != g.r.type || g.shown.exit != g.r.exit))
+                say("turn type %d angle %d exit %d, %s (unit %d, %ld m)", g.r.type, g.r.angle, g.r.exit, g.r.dist_text, g.r.unit, g.r.dist_m);
             if (changed || now - g.written >= 5000) { navWrite(&g.r, g.road); g.shown = g.r; g.showing = 1; g.written = now; }
         }
     }

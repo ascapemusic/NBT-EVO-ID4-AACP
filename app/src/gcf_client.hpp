@@ -29,8 +29,13 @@ public:
     // The next "EVNT ..." message (also one that came in during a call()), false after `sec` without one.
     bool event(std::string& msg, double sec);
     const std::string& me() const { return me_; }
+    // The car's router has ended the connection: call() and event() bring nothing any more. reopen() makes a new one; what was
+    // registered over the old one has to be registered again.
+    bool dead() const;
+    bool reopen(std::string& why);
 
 private:
+    bool connect(std::string& why);
     std::string me_;
     unsigned seq_;
     std::vector<std::string> events_;   // came in while call() waited for its reply

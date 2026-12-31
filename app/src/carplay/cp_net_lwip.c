@@ -256,6 +256,6 @@ const char* net_text(const struct net_addr* a, char* buf, unsigned size)
     char ip[64];
     if (!lwip_inet_ntop(AF_INET6, a->ip, ip, sizeof(ip)))
         strcpy(ip, "?");
-    snprintf(buf, size, "[%s]:%u", ip, a->port);
+    snprintf(buf, size, "[%s]:%u", log_ip(ip), a->port);   /* for the log only */
     return buf;
 }

@@ -12,7 +12,8 @@
  *   the turn      the biggest shape left of the distance, where Waze has it (above it: Waze's map buttons, read as
  *                 a roundabout on the car 2026-12-14). Its bright part (80 % of its strongest contrast:
  *                 the grey roads not to take are left out). A hole as big as a ring: a roundabout, the exit where the
- *                 bright part reaches farthest from the ring's centre (not straight down: the way in). Several holes
+ *                 bright part reaches farthest from the ring's centre (not straight down: the way in); with a number in
+ *                 the ring, the exit's, that number and no direction (Waze shows none then). Several holes
  *                 (a flag) or a solid shape: arrival. Else an arrow: from the narrowest bright run at its bottom (the
  *                 way in) along the bright part to the farthest point, the tip; the tip's direction is the turn.
  * Results as nav.state: Android Auto's maneuver numbers (cp_iap2.c nav_type()), the roundabout's exit angle as
@@ -27,6 +28,7 @@
 
 struct sn_result {
     int type, angle, has_angle, unit;
+    int exit;   /* a roundabout's exit number, 0 = none read (then has_angle) */
     long dist_m;
     char dist_text[12];
 };
@@ -39,7 +41,7 @@ struct sn_result {
 static int sn_same(const struct sn_result* a, const struct sn_result* b, int down)
 {
     const int d = abs(a->angle - b->angle);
-    return a->type == b->type && a->unit == b->unit && (d <= 20 || d >= 340) &&
+    return a->type == b->type && a->unit == b->unit && a->exit == b->exit && (d <= 20 || d >= 340) &&
            (!strcmp(a->dist_text, b->dist_text) || (down && b->dist_m < a->dist_m && a->dist_m - b->dist_m <= 100));
 }
 
@@ -372,21 +374,34 @@ static int sn_icon(int x0, int y0, int x1, int y1, int xmax, struct sn_result* r
     if (ring) {
         const int hx0 = rx0 + rhole[0], hy0 = ry0 + rhole[1], hx1 = rx0 + rhole[2], hy1 = ry0 + rhole[3],
                   hw = hx1 - hx0 + 1, hh = hy1 - hy0 + 1;
-        /* the exit's number in the ring: the n-th exit, taken as a four-way roundabout's (Waze gives no direction then):
-         * 1 right, 2 straight on, 3 left, 4 or more back */
+        /* the exit's number in the ring. Waze gives no direction then, and none is guessed: the n-th exit of a roundabout is
+         * not always a quarter turn further, and the count goes the other way round where they drive on the left. A number
+         * that is not clear: the distance without an arrow (type -1), not the direction of the ring's brightest part */
+        int num[3], nn = 0, clear = 1;
         for (int k = 0; k < sn.nc; ++k) {
             const struct sn_comp* c = &sn.c[k];
-            const int mx = (c->x0 + c->x1) / 2, my = (c->y0 + c->y1) / 2, ch = c->y1 - c->y0 + 1;
-            if (c->edge || mx < hx0 || mx > hx1 || my < hy0 || my > hy1 || ch * 10 < hh * 3 || ch > hh)
+            const int ch = c->y1 - c->y0 + 1;
+            if (c->edge || c->x0 < hx0 || c->x1 > hx1 || c->y0 < hy0 || c->y1 > hy1 || ch * 10 < hh * 3)
                 continue;
-            const int d = sn_digit_of(k);
-            if (d >= 1) {
-                static const short angle[5] = {0, 90, 180, 270, 0};
-                r->type = 34;
-                r->has_angle = 1;
-                r->angle = angle[d < 4 ? d : 4];
-                return 1;
+            if (nn < 3)
+                num[nn++] = k;
+        }
+        if (nn == 2 && sn.c[num[0]].x0 > sn.c[num[1]].x0) {
+            const int k = num[0];
+            num[0] = num[1];
+            num[1] = k;
+        }
+        if (nn) {
+            int n = 0;
+            for (int i = 0; i < nn; ++i) {
+                const int d = sn_digit_of(num[i]);
+                clear = clear && d >= 0;
+                n = n * 10 + d;
             }
+            clear = clear && nn < 3 && n >= 1 && n <= 19;
+            r->type = clear ? 34 : -1;
+            r->exit = clear ? n : 0;
+            return 1;
         }
         /* a roundabout: the exit is the bright pixel farthest from the ring's centre, the way in (down) left out */
         const float cx = (hx0 + hx1) / 2.0f, cy = (hy0 + hy1) / 2.0f, rad = 0.6f * (hw > hh ? hw : hh);

@@ -150,6 +150,7 @@ void PluginApp::onFinalize() { ++g_baseFinal; }
 
 // The app looks its three base functions up by name, as on the car (dlsym there).
 #define NBT_AAD4_HOST_TEST 1
+#define NBT_AAD4_HANGS_MS 700
 #define NBT_AAD4_RUN_FILES "/tmp/test_rhmiapp_id4.run"
 #define NBT_AAD4_CMD_FILE "/tmp/test_rhmiapp_id4.cmd"
 #define NBT_AAD4_TRUST_FILE "/tmp/test_rhmiapp_id4.trust"
@@ -268,7 +269,7 @@ int main() {
     // iDrive calls onInit through the vtable
     bmw::PluginApp* pa = reinterpret_cast<bmw::PluginApp*>(app);
     const bool inited = pa->onInit();
-    assert(inited && bmw::g_baseInit == 1 && bmw::g_handlers.size() == 22 && bmw::g_lightCds.size() == 2 && !has("loading") && !has("crashed"));
+    assert(inited && bmw::g_baseInit == 1 && bmw::g_handlers.size() == 23 && bmw::g_lightCds.size() == 2 && !has("loading") && !has("crashed"));
     // park assist: sensors.PDCStatus watched; a change goes to nbt-aad and into the file nbt-aad reads at its start
     assert(bmw::g_cdsProp == "sensors.PDCStatus");
     {
@@ -402,6 +403,9 @@ int main() {
     assert(bmw::g_texts[134] == "CarPlay calls in car: Off" && act(133) && has("carplay-calls.on") && bmw::g_texts[134] == "CarPlay calls in car: On" && act(133) && !has("carplay-calls.on"));
     assert(bmw::g_texts[137] == "MINI screen: Off" && act(136) && has("mini-screen.on") && bmw::g_texts[137] == "MINI screen: On" && act(136) && !has("mini-screen.on") && bmw::g_texts[137] == "MINI screen: Off");
     assert(bmw::g_texts[140] == "Volume bar: On" && act(139) && has("volume-bar.off") && bmw::g_texts[140] == "Volume bar: Off" && act(139) && !has("volume-bar.off") && bmw::g_texts[140] == "Volume bar: On");
+    { const unsigned seen = keyhold::g_count; keyhold::g_count = 1; keysTick(true); assert(keyhold::g_menuTwice && keyhold::g_toPhone);   // and the key hold at once
+      assert(bmw::g_texts[143] == "MENU double press: On" && act(142) && has("menu-twice.off") && bmw::g_texts[143] == "MENU double press: Off" && !keyhold::g_menuTwice && keyhold::g_toPhone);
+      assert(act(142) && !has("menu-twice.off") && bmw::g_texts[143] == "MENU double press: On" && keyhold::g_menuTwice); keyhold::g_count = seen; keysTick(true); }
     // Day / night: by the car's lights once they have said something, else the phone's own; both choices at once
     {
         struct H { static void light(const char* prop, const char* t) { bmw::BasicString<unsigned short> v(t); bmw::g_lightCds[prop].stub(bmw::g_lightCds[prop].object, v); }
@@ -418,7 +422,7 @@ int main() {
         act(106); assert(!has("day.night") && bmw::g_texts[116] == "Day / night: Automatic" && H::told(u, "daynight 1\n"));
         putText(NBT_AAD4_NIGHT_FILE, "daynight 2\n"); g_lights = g_lightsTaken = 1; nightTick(); assert(H::quiet(u));   // the other entry said it
     }
-    state("connected 12 1 0 0 0 aa\n"); act(106); act(107); act(108); act(109); assert(!has("cluster.noeta") && !has("day.night") && !has("phone.front") && !has("voice-button.car"));
+    state("connected 12 1 0 0 0 aa\n"); act(106); act(107); act(108); act(109); act(142); assert(!has("menu-twice.off") && !has("cluster.noeta") && !has("day.night") && !has("phone.front") && !has("voice-button.car"));
     state("connected 12 1 0 0 0 aa\n"); act(101); act(102); act(103); act(104); act(105);   // pushes meant for the phone
     assert(!g_settingsAsked && !has("speed-limit.off") && !has("driver.right") && !has("car.brand") && !has("picture.size"));
     // only CarPlay is on (its nbt-aad runs): Android Auto's entry says off, and Open starts it
@@ -584,12 +588,32 @@ int main() {
         bmw::g_runs.clear();
         assert(act(38) && bmw::g_runs.empty() && bmw::g_status == "No reboot: put the car in P first");
         assert(act(38) && bmw::g_runs.empty());
+        const char* const nothing[] = { "{\"gear\":0}", "{\"gear\":15}", "{\"gear\":-1}" };   // a value that says nothing, while driving: still refused
+        for (int i = 0; i < 3; ++i) {
+            bmw::BasicString<unsigned short> v(nothing[i]);
+            bmw::g_gearCds.stub(bmw::g_gearCds.object, v);
+            assert(act(38) && bmw::g_runs.empty() && bmw::g_status == "No reboot: put the car in P first" && act(38) && bmw::g_runs.empty());
+        }
         bmw::g_gearCds.stub(bmw::g_gearCds.object, park);
         assert(act(38) && bmw::g_runs.empty() && bmw::g_status == "Press Reboot again to restart the head unit");
         runPosted();
         assert(bmw::g_status == "Press Reboot again to restart the head unit");   // stays while it waits
         assert(act(38) && bmw::g_runs == "reboot;" && bmw::g_status == "Restarting the head unit...");
         assert(act(38) && bmw::g_runs == "reboot;");   // pressed again meanwhile: nothing more
+    }
+    // nbt-aad's beat goes on while it runs. Standing still, it hangs: no phone and no picture any more, so the controller is iDrive's
+    {
+        char b[80];
+        for (int i = 1; i <= 10; ++i) {
+            snprintf(b, sizeof b, "connected 12 1 %05d 0 0 aa\n", i); state(b);
+            const DaemonState d = readDaemonState();
+            assert(d.connected && d.overlay == 1);
+            usleep(150 * 1000);
+        }
+        usleep(700 * 1000);
+        assert(!readDaemonState().connected && readDaemonState().overlay == 0);
+        state("connected 12 1 00011 0 0 aa\n"); assert(readDaemonState().connected);
+        state("connected 12 1 0 0 0 aa\n"); readDaemonState(); usleep(900 * 1000); assert(readDaemonState().connected);   // one that does not count
     }
     // start with the car: at iDrive start, aa.sh later 20, when Android Auto is not running yet
     unlink(NBT_AAD4_STATE_FILE);
@@ -651,7 +675,7 @@ int main() {
     bmw::IPluginApp* app = pluginAppInfo.create(disp, "NbtCarPlay4", b, b);
     assert(app);
     bmw::PluginApp* pa = reinterpret_cast<bmw::PluginApp*>(app);
-    assert(pa->onInit() && bmw::g_handlers.size() == 22 && bmw::g_lightCds.size() == 2 && !bmw::g_handlers.count(105));   // the same rows as Android Auto's; no picture size
+    assert(pa->onInit() && bmw::g_handlers.size() == 23 && bmw::g_lightCds.size() == 2 && !bmw::g_handlers.count(105));   // the same rows as Android Auto's; no picture size
     focus(true);
     assert(bmw::g_status == "Not installed in this folder");
     touch("../NbtAad4/aa.sh"); touch("../NbtAad4/nbt-aad-id4"); runPosted();

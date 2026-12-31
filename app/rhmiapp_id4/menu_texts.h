@@ -74,3 +74,5 @@
 {341, "MINI screen: Off"},
 {350, "Volume bar: On"},
 {351, "Volume bar: Off"},
+{360, "MENU double press: On"},
+{361, "MENU double press: Off"},

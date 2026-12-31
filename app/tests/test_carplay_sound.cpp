@@ -186,11 +186,33 @@ int main() {
         assert(only(0x054));
         unlink(g_record.c_str());
     }
-    {   // no ConnectionMaster in the car
+    {   // no ConnectionMaster in the car: "off" at first, as it may only be late, and nbt-carplay asks again; then refused
+        Rig r(0);
+        for (uint32_t t = 1000; t < 1000 + CarplaySound::kMissingMs; t += 1000) {
+            r.s.want(true);
+            r.s.service(t);
+            assert(one(CarplaySound::kOff) && asked().empty() && !recorded());
+        }
+        r.s.want(true);
+        r.s.service(1000 + CarplaySound::kMissingMs);
+        assert(one(CarplaySound::kFailed) && asked().empty() && !recorded());
+    }
+    {   // it is there some seconds after nbt-aad's start: the sound comes. Gone in between, the time starts anew
         Rig r(0);
         r.s.want(true);
         r.s.service(1000);
-        assert(one(CarplaySound::kFailed) && asked().empty() && !recorded());
+        assert(one(CarplaySound::kOff));
+        registry(kMaster);
+        r.s.service(15000);
+        registry(0);
+        r.s.want(true);
+        r.s.service(30000);
+        assert(one(CarplaySound::kOff));
+        registry(kMaster);
+        asked();
+        r.build(31000);
+        r.s.release();
+        unlink(g_record.c_str());
     }
     {   // wanted no more before the car answered
         Rig r;

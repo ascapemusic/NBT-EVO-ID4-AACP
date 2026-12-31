@@ -512,12 +512,13 @@ void polyline(const carrow::Shape& s) {
 // The speed limit sign's place (see drawSign): right of the arrow, but not at the picture's edge. The Mini's head-up display shows
 // the 120 points only up to about 106 (top) .. 112 (photo 2026-12-20: the ring cut off on the right), so the sign ends at
 // 102. The arrow beside it has a box that reaches a little over the left edge: the shapes leave that much free in it
-double signRadius() { return g_6wa && !g_6waHud && g_boxMeasured ? (g_box.y1 - g_box.y0) * 0.32 : 0; }
+const double kSignPart = 0.235;                       // was 0.32: too big beside the arrow (discussion 46)
+double signRadius() { return g_6wa && !g_6waHud && g_boxMeasured ? (g_box.y1 - g_box.y0) * kSignPart : 0; }
 double signLeft() { return g_box.x1 - (g_box.x1 - g_box.x0) * 0.14 - 2 * signRadius(); }
 // the big arrow: outlines on the 6WB cluster and the M cluster's HUD, filled on a 6WA, always inside the display's box
 // exit: a roundabout's exit number, 0 = not known
 void drawManeuver(int type, bool hasAngle, long long angle, const std::string& exits = "", bool besideSign = false, int exit = 0) {
-    const double w = g_box.x1 - g_box.x0, x0 = besideSign ? g_box.x0 - 0.06 * w : g_box.x0, x1 = besideSign ? x0 + 0.576 * w : g_box.x1;
+    const double w = g_box.x1 - g_box.x0, x0 = besideSign ? g_box.x0 - 0.06 * w : g_box.x0, x1 = besideSign ? signLeft() - 2 : g_box.x1;
     const carrow::Style st = g_6wa ? carrow::style6wa(x0, g_box.y0, x1, g_box.y1)
                                    : g_hud ? carrow::styleHud() : carrow::style6wb();
     if (type < 0) return;                            // the phone named a turn it has not sent yet: no arrow
@@ -662,10 +663,10 @@ void clearEta() {
 }
 
 struct Nav { long long destM, etaS, destAt; int status, type, unit, type2, speedLimit, exit; long long angle, dist; bool hasAngle; long mtime; std::string distText, road, road2, lanes, exits; };
-bool readNav(Nav& n) {
+bool readNavFile(const char* name, Nav& n) {
     struct stat st;
-    if (stat(inRam("nbt-aad-nav.state").c_str(), &st) != 0) return false;
-    FILE* f = fopen(inRam("nbt-aad-nav.state").c_str(), "r");
+    if (stat(inRam(name).c_str(), &st) != 0) return false;
+    FILE* f = fopen(inRam(name).c_str(), "r");
     if (!f) return false;
     n = Nav(); n.status = n.type = n.unit = n.speedLimit = n.exit = 0; n.type2 = -1; n.angle = 0; n.dist = -1; n.hasAngle = false; n.mtime = (long)st.st_mtime;
     n.destM = n.etaS = -1; n.destAt = 0;
@@ -693,6 +694,25 @@ bool readNav(Nav& n) {
     fclose(f);
     return true;
 }
+// nbt-aad's record: "<state> <pid> ... aa | carplay | -"
+std::string sessionRecord() {
+    char who[80] = "";
+    if (FILE* f = fopen(inRam("nbt-aad-state").c_str(), "r")) { if (!fgets(who, sizeof who, f)) who[0] = 0; fclose(f); }
+    return who;
+}
+// Each phone's directions are a file of their own: an iPhone that is only connected may guide too while Android Auto is on the
+// screen, and the arrow belongs to the phone the driver sees. nbt-aad's file is Android Auto's, or in a CarPlay session Waze's card off the
+// picture (screen_nav.cpp), which the iPhone does not tell: it counts while the iPhone itself guides nothing.
+bool readNav(Nav& n) {
+    const bool aa = sessionRecord().find(" aa") != std::string::npos;
+    if (aa) return readNavFile("nbt-aad-nav.state", n);
+    Nav card;
+    const bool own = readNavFile("nbt-carplay-nav.state", n);
+    if (own && n.status == 1 && (long)time(0) - n.mtime < 15) return true;
+    if (!readNavFile("nbt-aad-nav.state", card) || (own && card.status != 1)) return own;
+    n = card;
+    return true;
+}
 // the limit nbt_screennav read off the phone's picture ("limit=N"), written again at every read: 12 s old at most
 int readSpeedLimit() {
     const std::string file = inRam("nbt-aad-speedlimit"); const char* const path = file.c_str();
@@ -717,9 +737,7 @@ bool aaRunning() {
 struct NowPlaying { int state; long long position, duration, ageMs; std::string song, artist; };
 bool readNowPlaying(NowPlaying& np) {
     np.state = 0; np.position = np.duration = -1; np.ageMs = 0; np.song.clear(); np.artist.clear();
-    char who[80] = "";
-    if (FILE* f = fopen(inRam("nbt-aad-state").c_str(), "r")) { if (!fgets(who, sizeof who, f)) who[0] = 0; fclose(f); }
-    FILE* f = fopen(inRam(strstr(who, " carplay") ? "nbt-carplay-media.state" : "nbt-aad-media.state").c_str(), "r");
+    FILE* f = fopen(inRam(sessionRecord().find(" carplay") != std::string::npos ? "nbt-carplay-media.state" : "nbt-aad-media.state").c_str(), "r");
     if (!f) return false;
     struct stat st;
     if (fstat(fileno(f), &st) == 0) np.ageMs = ((long long)time(0) - st.st_mtime) * 1000;

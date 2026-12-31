@@ -46,7 +46,7 @@ python app/tools/nosdk/prepare_carplay_deps.py PATH/mbedtls-3.6.7 PATH/monocyphe
 ```
 
 This copies the sources and makes two small changes to Mbed TLS (empty names and old time formats in certificates), and switches off
-its processor-specific code. The other libraries stay as they are. `nbt-carplay` in the releases 1.5 beta to 1.7.6 beta was built from exactly these versions.
+its processor-specific code. The other libraries stay as they are. `nbt-carplay` in the releases 1.5 beta to 1.8 beta was built from exactly these versions.
 
 ## 4. Build
 

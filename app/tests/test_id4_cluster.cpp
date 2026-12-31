@@ -128,6 +128,20 @@ int main() {
         put("nbt-aad-nav.state", "seq=2\nstatus=1\ntype=-1\ndist_m=90\nexit=0\n"); assert(readNav(n) && n.type == -1 && !n.exit);
         put("nbt-aad-nav.state", std::string(keep, k));
     }
+    // both phones guide: the directions are those of the phone on the screen. In a CarPlay session nbt-aad's file is Waze's card
+    {
+        FILE* f = fopen((g_dir + "/nbt-aad-nav.state").c_str(), "r"); char keep[900]; const size_t k = fread(keep, 1, sizeof keep, f); fclose(f);
+        put("nbt-aad-nav.state", "seq=1\nstatus=1\ntype=8\ndist_m=90\nroad=Android\n");
+        put("nbt-carplay-nav.state", "seq=1\nstatus=1\ntype=7\ndist_m=70\nroad=iPhone\n");
+        put("nbt-aad-state", "connected 1 1 00012 0 0 aa\n"); assert(readNav(n) && n.road == "Android");
+        put("nbt-aad-state", "connected 1 1 00012 0 0 carplay\n"); assert(readNav(n) && n.road == "iPhone");
+        put("nbt-carplay-nav.state", "seq=2\nstatus=2\n"); assert(readNav(n) && n.road == "Android" && n.status == 1);
+        put("nbt-aad-nav.state", "seq=2\nstatus=0\nsrc=screen\n"); assert(readNav(n) && n.status == 2);
+        unlink((g_dir + "/nbt-aad-nav.state").c_str()); assert(readNav(n) && n.status == 2);
+        put("nbt-aad-state", "connected 1 1 00012 0 0 aa\n"); assert(!readNav(n));
+        unlink((g_dir + "/nbt-carplay-nav.state").c_str());
+        put("nbt-aad-state", s); put("nbt-aad-nav.state", std::string(keep, k));
+    }
     // off: not one message, no MOST client
     g_car = 1;
     pthread_t th; pthread_create(&th, NULL, run, NULL);

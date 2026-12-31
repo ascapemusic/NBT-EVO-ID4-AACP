@@ -5,6 +5,7 @@
 #define net_init CP_NET_NAME(net_init)
 #define net_tcp_listen CP_NET_NAME(net_tcp_listen)
 #define net_accept CP_NET_NAME(net_accept)
+#define net_listen_stop CP_NET_NAME(net_listen_stop)
 #define net_recv CP_NET_NAME(net_recv)
 #define net_recv_all CP_NET_NAME(net_recv_all)
 #define net_send CP_NET_NAME(net_send)

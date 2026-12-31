@@ -18,7 +18,8 @@ public:
     void cleanup() {}
     bool startHandshake(std::vector<uint8_t>&) { return false; }
     bool processHandshakeData(const uint8_t*, size_t, std::vector<uint8_t>&) { return false; }
-    bool isHandshakeComplete() const { return true; }   // so the scripts can send on every channel at once
+    static bool& done() { static bool d = true; return d; }
+    bool isHandshakeComplete() const { return done(); }   // so the scripts can send on every channel at once
     bool encrypt(const uint8_t* d, size_t n, std::vector<uint8_t>& o) { o.assign(d, d + n); return true; }
     // A payload that starts 0xEE does not decrypt (no real message does): lets a test script a broken stream.
     bool decrypt(const uint8_t* d, size_t n, std::vector<uint8_t>& o) {

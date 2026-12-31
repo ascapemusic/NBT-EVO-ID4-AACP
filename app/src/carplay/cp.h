@@ -31,6 +31,17 @@ static inline const char* log_name(const char* name)
         hide_vin(b);
     return b;
 }
+/* a phone's address, name of its pairing or another number of its own, for the log: only its last two characters. Behind ".." */
+static inline const char* log_end(const char* id)
+{
+    const size_t n = strlen(id);
+    return log_verbose() || n < 3 ? id : id + n - 2;
+}
+/* a network address for the log: by cable ours and the iPhone's are IPv6 and made from its hardware address, so only the end */
+static inline const char* log_ip(const char* ip)
+{
+    return strchr(ip, ':') ? log_end(ip) : ip;
+}
 /* What the connection is doing, for the status line of the CarPlay page: "<ms> <text>" in CP_RAM "step". Only
  * forward: a step of a lower rank than the last one is not written (iAP2 may run again beside AirPlay), until cp_step_over()
  * at the end of a connection. "" = the picture is there: the page's own words again. The page asks "Trust" by itself. */
@@ -139,6 +150,7 @@ int net_bind_to(const char* ipv4);
 void net_share_port(int on);
 int net_tcp_listen(unsigned short port, unsigned short* bound);
 int net_accept(int s, struct net_addr* peer, int timeout_ms);       /* socket, -2 timeout, -1 error */
+void net_listen_stop(int s);   /* this listener waits for nobody any more: with one port for all, what comes is the next one's. net_close still has to follow */
 int net_recv(int s, void* b, int n, int timeout_ms);                /* bytes, 0 closed, -1 error, -2 timeout */
 int net_recv_all(int s, void* b, int n, int timeout_ms);            /* 0, -1 */
 int net_send(int s, const void* b, int n);                          /* 0, -1 */

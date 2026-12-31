@@ -146,6 +146,24 @@ int main(void)
         bp_free(list);
         free(e);
     }
+    {   /* what the log says of an iPhone's SETUP: not whose it is */
+        struct bp* d = bp_dict();
+        char text[400];
+        bp_set(d, "name", bp_str("Eve's iPhone"));
+        bp_set(d, "osName", bp_str("iPhone OS"));
+        bp_set(d, "deviceID", bp_str("00:11:22:33:44:ab"));
+        bp_set(d, "macAddress", bp_str(""));
+        bp_set(d, "sessionUUID", bp_str("F3D9AD64-1111"));
+        unsetenv("NBT_VERBOSE");
+        bp_print(d, text, sizeof(text));
+        check("the log hides the iPhone's name, address and session",
+              !strcmp(text, "{name: \"***\", osName: \"iPhone OS\", deviceID: \"ab\", macAddress: \"\", sessionUUID: \"***\"}"));
+        setenv("NBT_VERBOSE", "1", 1);
+        bp_print(d, text, sizeof(text));
+        check("NBT_VERBOSE=1 shows them", strstr(text, "Eve's iPhone") && strstr(text, "00:11:22:33:44:ab"));
+        unsetenv("NBT_VERBOSE");
+        bp_free(d);
+    }
     printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed;
 }

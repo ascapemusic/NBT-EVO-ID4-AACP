@@ -4,12 +4,12 @@
 # Host test: tools/id4_test/aa.sh start bt / stop with stand-in programs: Android Auto and CarPlay are switched on
 # and off alone, share the hotspot and nbt-aad, and neither disturbs the other, also when one fails.
 # Without PART: all three at the same time, each with a folder of its own. PART: both (the two entries), stick (over a USB Wi-Fi
-# stick) or start (with the car, failures, the restart guard).
+# stick), start (with the car, failures, the restart guard) or watch (nbt-aad ends by itself or hangs, the hotspot's settings are not back).
 me=$(realpath "$0"); cd "$(dirname "$0")/.." || exit 1
 if [ $# = 0 ]; then
     l=$(mktemp -d); bad=0
-    for p in both stick start; do bash "$me" $p > "$l/$p" 2>&1 & echo $! > "$l/$p.pid"; done
-    for p in both stick start; do wait "$(cat "$l/$p.pid")" || bad=1; cat "$l/$p"; done
+    for p in both stick start watch; do bash "$me" $p > "$l/$p" 2>&1 & echo $! > "$l/$p.pid"; done
+    for p in both stick start watch; do wait "$(cat "$l/$p.pid")" || bad=1; cat "$l/$p"; done
     rm -rf "$l"; [ $bad = 0 ] && echo "test_id4_aa_sh: OK"; exit $bad
 fi
 t=$(mktemp -d); trap 'pkill -f "$t/" 2>/dev/null; rm -rf "$t"' EXIT
@@ -25,6 +25,7 @@ if [ "\$1" = --keep-logs ]; then
     trap 'echo "stop logs" >> $t/logs-end; exit 0' TERM
     while :; do sleep 0.1; done
 fi
+[ \$w = restore ] && { echo "start restore" >> $t/order; [ -e $t/deaf ] && exit 1; rm -f $t/plug/ap.bak; exit 0; }
 echo "start \$w carplay=\$NBT_CARPLAY" >> $t/order
 echo "\$NBT_AA_SWITCH" > $t/switch-\$w
 echo "\$NBT_KEY_MAP" > $t/keys-\$w
@@ -85,7 +86,7 @@ aa start bt; check "twice: refused" '[ $rc = 1 ] && grep -q "already running" "$
 # CarPlay comes and goes next to it: nothing of Android Auto is touched
 phone connected aa
 aa cp-start
-check "CarPlay added" '[ $rc = 0 ] && up "$CP" && up "$CPB" && [ $(n "stop.*") = 0 ] && grep -q -- "start nbt-carplay --cfg $t/ram/nbt-aad-id4-cp.cfg --state $t/plug/carplay-state --nav $t/ram/nbt-aad-nav.state --sound\$" "$t/order"'
+check "CarPlay added" '[ $rc = 0 ] && up "$CP" && up "$CPB" && [ $(n "stop.*") = 0 ] && grep -q -- "start nbt-carplay --cfg $t/ram/nbt-aad-id4-cp.cfg --state $t/plug/carplay-state --nav $t/ram/nbt-carplay-nav.state --sound\$" "$t/order"'
 echo secret > "$t/ram/nbt-aad-id4-cp.cfg"
 aa cp-stop
 check "CarPlay away, Android Auto untouched" '[ $rc = 0 ] && ! up "$CP" && ! up "$CPB" && up "$MAIN" && up "$HOT" && announced && [ $(n "stop main") = 0 ] && [ $(n "stop run") = 0 ] && [ ! -e "$t/ram/nbt-aad-id4-cp.cfg" ]'
@@ -128,7 +129,7 @@ aa cp-stop; check "CarPlay off: no hotspot for wired Android Auto" '[ $rc = 0 ] 
 # CarPlay by cable: one program, no Bluetooth part, and a hotspot only if Android Auto needs it
 mkdir "$t/NbtCarPlay4"; echo wired > "$conn"; SND="--id4-bt sound"; touch "$t/NbtCarPlay4/sound-bluetooth"
 rm "$t/order"; aa cp-start
-check "both by cable: no hotspot at all" '[ $rc = 0 ] && grep -q "by cable" "$t/out" && up "$CP --usb" && up "$MAIN" && ! up "$CPB" && ! up "$HOT" && ! announced && grep -q -- "^start nbt-carplay --usb --state $t/plug/carplay-state --nav $t/ram/nbt-aad-nav.state\$" "$t/order" && [ $(n "st.* main.*") = 0 ]'
+check "both by cable: no hotspot at all" '[ $rc = 0 ] && grep -q "by cable" "$t/out" && up "$CP --usb" && up "$MAIN" && ! up "$CPB" && ! up "$HOT" && ! announced && grep -q -- "^start nbt-carplay --usb --state $t/plug/carplay-state --nav $t/ram/nbt-carplay-nav.state\$" "$t/order" && [ $(n "st.* main.*") = 0 ]'
 aa cp-start; check "by cable, twice: refused" '[ $rc = 1 ] && grep -q "already running" "$t/out"'
 aa stop; rm "$t/plug/connection"
 check "wired Android Auto off: CarPlay by cable goes on" '[ $rc = 0 ] && up "$CP --usb" && up "$MAIN" && ! up "$HOT"'
@@ -216,5 +217,28 @@ touch "$G.off"; echo 3 > "$G"; boot; aa later 0; check "guard: switched off" '[ 
 phone idle -; rm -f "$G" "$G.off"; pkill -f "aa.sh later" ; boot; aa start bt
 aa clean; check "clean refuses while it runs" '[ $rc = 1 ]'; aa stop; aa clean; rm -f "$t/ram/nbt-aad-id4.announced"
 check "clean" '[ $rc = 0 ] && [ -z "$(ls "$t/ram")" ]'
+fi
+if [ $1 = watch ]; then
+export NBT_WATCH_S=0.3; L="$t/ram/nbt-aad-id4-watch.log"
+main() { cat "$t/ram/nbt-aad-id4.pid"; }; starts() { for i in $(seq 100); do [ $(n "start main.*") -ge $1 ] && break; sleep 0.1; done; sleep 4; }
+beat() { printf 'idle        %10d 0 %05d 0 0 -\n' "$(main)" "$1" > "$t/ram/nbt-aad-state"; }
+touch "$t/order"; rm "$t/order"; aa start bt; a=$(main); sleep 1; check "runs: left alone" '[ $(n "start main.*") = 1 ] && [ ! -e "$L" ]'
+kill -KILL $a; starts 2
+check "ended by itself: started again, the hotspot stays" '[ $(n "start main.*") = 2 ] && up "$MAIN" && [ "$(main)" != $a ] && [ $(n "stop run") = 0 ] && grep -q "started again, 1 of 3" "$L"'
+kill -KILL $(main); starts 3; kill -KILL $(main); starts 4; check "3 times" '[ $(n "start main.*") = 4 ] && up "$MAIN"'
+kill -KILL $(main); sleep 5; check "then no more" '[ $(n "start main.*") = 4 ] && ! up "$MAIN" && grep -q "left alone now" "$L"'
+aa stop-all; rm "$t/order"; aa start bt; kill -KILL $(main); starts 2; check "started by hand: looked after again" '[ $(n "start main.*") = 2 ] && up "$MAIN"'
+aa stop-all; sleep 1; check "stopped on purpose: stays off" '[ $rc = 0 ] && ! up "$MAIN" && [ $(n "start main.*") = 2 ] && [ ! -e "$t/ram/nbt-aad-id4.watch" ]'
+rm "$t/order" "$L"; aa start bt; a=$(main); for i in $(seq 1 30); do beat $i; sleep 0.1; done
+check "its beat goes on: left alone" '[ "$(main)" = $a ] && [ $(n "start main.*") = 1 ] && [ ! -e "$L" ]'
+starts 2; check "its beat stands still: ended and started again" '[ "$(main)" != $a ] && up "$MAIN" && grep -q "(pid $a) hangs" "$L" && [ $(n "start main.*") = 2 ]'
+printf 'idle        %10d 0 0 0 0 -\n' "$(main)" > "$t/ram/nbt-aad-state"; sleep 3; check "one that does not count: left alone" '[ $(n "start main.*") = 2 ]'
+aa stop-all
+# a power cut left the car's own hotspot settings behind: put back first; the cable does not have to wait for that
+rm "$t/order"; touch "$t/plug/ap.bak"; aa start usb
+check "the settings are put back before a start by cable" '[ $rc = 0 ] && [ $(n "start restore.*") = 1 ] && [ ! -e "$t/plug/ap.bak" ] && up "$MAIN"'
+aa stop-all; touch "$t/plug/ap.bak" "$t/deaf"; aa start usb
+check "the car does not take them: by cable it runs, with a warning" '[ $rc = 0 ] && grep -q "WARNING: the hotspot settings" "$t/out" && up "$MAIN" && [ -e "$t/plug/ap.bak" ]'
+rm "$t/deaf"; aa stop-all; check "off: tried again" '[ $rc = 0 ] && [ ! -e "$t/plug/ap.bak" ] && ! up "$MAIN"'
 fi
 [ $fails = 0 ] && echo "$1: OK" || { echo "test_id4_aa_sh, $1: $fails FAILED"; exit 1; }

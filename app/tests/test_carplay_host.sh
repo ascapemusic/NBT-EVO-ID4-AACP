@@ -78,6 +78,8 @@ gcc $F $S -Wall -Wextra "${I[@]}" -o "$t/skip-test" src/carplay/test_skip_host.c
     src/carplay/cp_wired.c src/carplay/cp_usb.c src/carplay/cp_power.c src/carplay/cp_lockdown.c src/carplay/cp_ncm.c src/carplay/cp_loc_feed.c src/carplay/cp_location.c tests/carplay_fake_acp.c tests/carplay_fake_usb.c \
     ${common/src\/carplay\/cp_audio.c/} "$O/lib.a" -lpthread -ldl -lm
 part "$t/skip-test"
+for w in 0 1; do gcc $F $S -DWL=$w "${I[@]}" -Wno-unused-function -o "$t/silence-test$w" src/carplay/test_silence_host.c -lpthread -lm; done   # no old silence before the next music
+part "$t/silence-test0" & w0=$!; part "$t/silence-test1"; wait $w0
 gcc $F "${I[@]}" -o "$t/opus" tests/opus_tool.c src/carplay/cp_codec.c "$O/lib.a" -lpthread -lm
 python3 tests/test_carplay_sound_host.py "$t/nbt-carplay" "$t/link" "$t/opus" "$t/a2i" "$t/ram-" ;;
 units)

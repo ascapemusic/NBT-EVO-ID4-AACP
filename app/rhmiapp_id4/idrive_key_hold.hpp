@@ -81,12 +81,28 @@ const Range kCode1511[] = {
     { 0xabf024, 0x64, 0x86982c02 },
     { 0xad5390, 0x2c, 0x1699aa99 },
 };
+// NBTevo_C14484J, 3D1503-490-1440H Build 32. Places from an owner's "Save logs"; not read again in the program itself. The controller's functions are the
+// same ones 0x28c lower and call the same functions at the same steps. "Save logs" does not print the last one: it stands behind the queue's function 7
+// as far as in the two versions above, and the key's function calls 0xb4 behind it, as there. A wrong place only leaves the hold out.
+const Range kCode1503[] = {
+    { 0x150114, 0x48, 0x5b3c6187 },
+    { 0x150c08, 0x14, 0x67e45a80 },
+    { 0x150fcc, 0x18, 0x3df4ec1f },
+    { 0x15113c, 0x38, 0x76d13fba },
+    { 0x1519ec, 0x38c, 0x6c4a505c },
+    { 0xab9e60, 0x80, 0x8c4b9c41 },
+    { 0xaa9bb0, 0x64, 0x812b8bb7 },
+    { 0xabff20, 0x2c, 0x1699aa99 },
+};
 const Layout kLayouts[] = {
     { "3D1507-490-1508J", kCode, sizeof kCode / sizeof kCode[0], 0x150ea8, 0x151270, { 0x151400, 0x151e94, 0x151f04 }, 0x1a40d6c, 24,
       { { 0x1595150, 0x15951cc }, { 0x177e910, 0x177e984 }, { 0x15ea368, 0x15ea3dc }, { 0x181b9d0, 0x181ba44 } } },
     // CHmiAppProcUnit, CHmiProcUnit, CHmiICProcUnit, CA4AProcUnit. A fifth class, CRemotingProcUnit, is left alone
     { "3D1511-501-1533C", kCode1511, sizeof kCode1511 / sizeof kCode1511[0], 0x150ea8, 0x151270, { 0x151400, 0x151e94, 0x151f04 }, 0x1a49650, 24,
       { { 0x159bfa0, 0x159c01c }, { 0x1785db0, 0x1785e24 }, { 0x15f11b0, 0x15f1224 }, { 0x1822f00, 0x1822f74 } } },
+    // the fifth class has its thread part 0x78 behind its table in both, so it is told from the other four here too
+    { "3D1503-490-1440H", kCode1503, sizeof kCode1503 / sizeof kCode1503[0], 0x150c1c, 0x150fe4, { 0x151174, 0x151c08, 0x151c78 }, 0x1a18904, 24,
+      { { 0x157a2c8, 0x157a344 }, { 0x1761040, 0x17610b4 }, { 0x15cee00, 0x15cee74 }, { 0x17fce58, 0x17fcecc } } },
 };
 #endif
 
@@ -97,7 +113,8 @@ unsigned g_count = 0;
 const Layout* g_layout = NULL;
 PostFn g_post = NULL;
 volatile uint32_t g_until = 0;       // monotonic ms, 0 = not held
-volatile bool g_toPhone = false;     // MEDIA, COM, NAV and MAP are the phone's too, and MENU unless pressed twice (keys_back.hpp)
+volatile bool g_toPhone = false;     // MEDIA, NAV and MAP (TEL) are the phone's too, and MENU unless pressed twice (keys_back.hpp)
+volatile bool g_menuTwice = true;    // Settings, "MENU double press"; false: MENU is iDrive's at the first press
 nbt::MenuTwice g_menu;               // iDrive's key thread only
 volatile uint32_t g_navUntil = 0;    // the same for NAV (and MENU) alone, on iDrive's own screens: it brings the phone back there
 volatile uint32_t g_heldKeys = 0;    // a press of these was held back: so is the release
@@ -112,7 +129,7 @@ inline void holdNavUntil(bool on) { g_navUntil = on ? (ms() + kHoldMs) | 1u : 0;
 
 inline bool ours(unsigned key) {
     if (key == kBack || (key >= kPush && key <= kRight)) return true;
-    return g_toPhone && (key == kMedia || key == kCom || key == kCom2 || key == kMap || key == kNav);
+    return g_toPhone && (key == kMedia || key == kMap || key == kNav);   // not COM: it is the RADIO button, and iDrive has the radio
 }
 
 inline bool drop(uintptr_t from, const uint8_t* event) {
@@ -125,7 +142,7 @@ inline bool drop(uintptr_t from, const uint8_t* event) {
     const bool held = (g_heldKeys & bit) != 0;       // these three run on one thread of iDrive's
     if (!event[20]) { g_heldKeys &= ~bit; if (key == kMenu) g_menu.release(); return held; }
     if (key == kMenu) {
-        if (!held && g_menu.press(ms(), nbt::MenuTwice::kHoldTwiceMs, g_toPhone && (holding() || holdingNav()))) { g_heldKeys |= bit; return true; }
+        if (!held && g_menu.press(ms(), nbt::MenuTwice::kHoldTwiceMs, g_toPhone && g_menuTwice && (holding() || holdingNav()))) { g_heldKeys |= bit; return true; }
         return held;
     }
     g_menu.other();

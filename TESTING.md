@@ -1,9 +1,23 @@
 # What to try in a car
 
-Versions 1.0 to 1.7.4 have been tested in cars. N3 works in a BMW F34 with `NBTevo_E16382A` and Android Auto, in a BMW F36 with `NBTevo_E16202A` and CarPlay and in a MINI with `NBTevo_E17235A` and CarPlay, and N5 in a BMW F36. Z5 to Z8 work in a MINI with CarPlay without a cable (Z6 without a route). Z2 and Z3 work in a BMW F36 by cable, in the head-up display. X1 to X3 work in a MINI with CarPlay without a cable, and X4 with CarPlay. In a BMW F36 with 1.7.2 F works for music, and T with
+Versions 1.0 to 1.7.6 have been tested in cars. M3 works in a BMW F22 with `NBTevo_C14484J` and CarPlay. For M1 a MINI and that F22 have shown that our program gets the gear at its start; nobody has reported on R selected before our program runs. N3 works in a BMW F34 with `NBTevo_E16382A` and Android Auto, in a BMW F36 with `NBTevo_E16202A` and CarPlay and in a MINI with `NBTevo_E17235A` and CarPlay, and N5 in a BMW F36. Z5 to Z8 work in a MINI with CarPlay without a cable (Z6 without a route). Z2 and Z3 work in a BMW F36 by cable, in the head-up display. X1 to X3 work in a MINI with CarPlay without a cable, and X4 with CarPlay. In a BMW F36 with 1.7.2 F works for music, and T with
 Side View. A Wi-Fi adapter (W2 to W5, without details) works in a BMW 428i. The other steps in the first eight tables have no report from a car yet. The tables after them are for another car or software, and to see that what worked before still does. Reports are welcome, good and bad.
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
+
+**New in 1.8**
+
+| | Do this | Should happen |
+|---|---|---|
+| L1 | CarPlay with its own sound, with a cable and without: play a video with silent parts, or pause for 10 seconds and play on. Five times | Sound and picture stay together. Before, the sound could be 2 to 4 seconds late after a silence |
+| L2 | An iPhone and an Android phone, both guiding a route, one of them on the screen, then the other | The arrow in the cluster is the one of the phone on the screen |
+| L3 | A long drive with each phone | The picture never freezes for good. If it does: wait half a minute, note whether it comes back by itself, then Save logs |
+| L4 | Stop, then wait 2 minutes | It stays off |
+| L5 | Parked, gear in P: Reboot head unit, twice | The head unit restarts as before |
+| L6 | Waze on CarPlay, a route with roundabouts (a passenger looks, or take a photo when parked) | Waze shows a number in a circle: the cluster shows the circle with the same number and no arrow. Waze shows an arrow out of the circle: the cluster's arrow points the same way |
+| L7 | The speed limit sign beside the arrow, also with 100 or more | Smaller than before, and the number can still be read. A photo helps |
+| L8 | The phone's picture on the screen: press RADIO. Then NAV. With each phone | RADIO: iDrive's radio opens and the phone's picture goes. NAV: the picture is back. TEL still opens the phone app |
+| L9 | Settings > MENU double press: Off. The phone's picture on the screen: press MENU once, then NAV, then MEDIA. Then On again and press MENU once. In both entries | Off: MENU opens iDrive's menu at the first press, NAV brings the picture back, MEDIA works the phone. On: MENU opens the phone's start screen |
 
 **New in 1.7.6**
 
@@ -40,7 +54,7 @@ Park the car, gear in P, for everything that does not need a drive. On a drive t
 | | Do this | Should happen |
 |---|---|---|
 | N1 | Android Auto without a cable, three cold starts: note the time from the start of the car to the phone's picture. If one takes longer than a minute: Save logs before you switch the car off | The picture comes by itself. If the first try fails, the second follows soon |
-| N2 | `NBTevo_E16202A`, `NBTevo_E16382A` or `NBTevo_E17235A`, a phone's picture on the screen: turn, push and tilt the controller, press BACK, then open iDrive's menu with MENU twice | The controller works only the phone. iDrive's menu is where you left it |
+| N2 | `NBTevo_E16202A`, `NBTevo_E16382A`, `NBTevo_E17235A`, or since 1.8 `NBTevo_C14484J` (new, not in a car yet), a phone's picture on the screen: turn, push and tilt the controller, press BACK, then open iDrive's menu with MENU twice | The controller works only the phone. iDrive's menu is where you left it |
 | N3 | The same cars, "MENU, MEDIA, TEL, NAV" on Phone: press each of them once, with each phone | MENU: the phone's start screen. MEDIA: what is playing. TEL: the phone app. NAV: the navigation app. If one still opens iDrive's menu: Save logs |
 | N4 | The same cars: drive for half an hour as usual, also with the reversing camera | iDrive does not restart by itself. If it does, please tell us at once and send the logs |
 | N5 | Only if the installer says that the disk is full and offers to move the recorded trips: say yes, wait for the restart, open SSH again if needed, press Install once more | It installs. The navigation works as before |
@@ -82,7 +96,7 @@ Park the car, gear in P, for everything that does not need a drive. On a drive t
 
 | | Do this | Should happen |
 |---|---|---|
-| A | Phone's picture on the screen: press MENU once, with each phone | The phone's start screen. With `NBTevo_D15252I`, and since 1.7.4 also `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`. On other software MENU stays iDrive's |
+| A | Phone's picture on the screen: press MENU once, with each phone | The phone's start screen. With `NBTevo_D15252I`, and since 1.7.4 also `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`, since 1.8 `NBTevo_C14484J`. On other software MENU stays iDrive's |
 | B | Press MENU twice, quickly | iDrive's main menu |
 | C | Menu row "MENU, MEDIA, TEL, NAV" on iDrive, then MENU once with the phone's picture on. Then back to Phone | iDrive's menu |
 | D | Wireless CarPlay runs with "Sound and calls: Bluetooth". Switch Bluetooth off on the iPhone, wait 15 seconds, connect an Android phone | CarPlay ends and Android Auto starts within about a minute |
@@ -151,7 +165,7 @@ Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names t
 |---|---|---|
 | 11 | Android Auto and CarPlay without a cable, also after a restart of the head unit | They connect by themselves |
 | 12 | CarPlay: music, pause, next, then Siri and a call | Sound within about a second, and a call without an echo |
-| 13 | MEDIA, TEL and NAV with the phone on the screen | With `NBTevo_D15252I`, and since 1.7.4 also `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`: what is playing, the phone app, the navigation app, and iDrive's menu does not move behind the picture. Other software: they stay iDrive's |
+| 13 | MEDIA, TEL and NAV with the phone on the screen | With `NBTevo_D15252I`, and since 1.7.4 also `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`, since 1.8 `NBTevo_C14484J`: what is playing, the phone app, the navigation app, and iDrive's menu does not move behind the picture. Other software: they stay iDrive's |
 | 14 | Connection: Wired (USB), Restart, plug in the phone. For an iPhone tap Trust | The phone's picture. Android Auto's sound comes over Bluetooth, so that phone has to be paired |
 | 15 | A route, cluster row on Automatic | Arrow, distance and arrival time in the cluster. With Waze on CarPlay also street name and speed limit |
 | 16 | Reverse gear and the parking sensors, with Android Auto on the screen | The camera or the sensor picture shows at once, and Android Auto comes back after it |

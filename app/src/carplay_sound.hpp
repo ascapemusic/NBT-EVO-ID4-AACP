@@ -26,11 +26,11 @@ namespace nbt {
 class CarplaySound {
 public:
     enum Answer { kOff = 1, kOn = 2, kFailed = 3, kLeft = 4 };   // cp.h LINK_SOUND_*; kLeft: another source chosen in iDrive
-    enum { kConn = most::connmaster::kConnBrowserFront, kPhoneMusic = 0x0C7, kAnswerMs = 2000, kSettleMs = 1500, kRemoveTries = 3 };
+    enum { kConn = most::connmaster::kConnBrowserFront, kPhoneMusic = 0x0C7, kAnswerMs = 2000, kSettleMs = 1500, kRemoveTries = 3, kMissingMs = 20000 };
     typedef void (*Tell)(Answer a, void* user);
 
     CarplaySound() : most_(NULL), tell_(NULL), user_(NULL), wake_(NULL), state_(kIdle), want_(false), addr_(0), inst_(0), handle_(0), at_(0),
-                     tries_(0), result_(0), code_(-1), table_(false), here_(false), seenHere_(false), under_(0), base_(0), leftover_(false) {
+                     tries_(0), result_(0), code_(-1), table_(false), here_(false), seenHere_(false), under_(0), base_(0), leftover_(false), missing_(0) {
         pthread_mutex_init(&m_, NULL);
     }
 
@@ -65,13 +65,18 @@ public:
             startRemove(now);
         }
         const uint32_t age = now - at_;
+        if (addr_ && most_->state() == most::kUp) missing_ = 0;
+        else if (!missing_) missing_ = now ? now : 1;
         switch (state_) {
         case kIdle:
             if (!want_) break;
-            if (!addr_ || most_->state() != most::kUp) {
-                printf("[CarPlay] sound: the car's ConnectionMaster is not there\n");
+            if (missing_) {
+                // nbt-aad has just started, or MOST is coming back: no refusal yet, nbt-carplay asks again in a second. After three
+                // refusals it gives its sound up for good.
+                const bool yet = now - missing_ < (uint32_t)kMissingMs;
+                printf("[CarPlay] sound: the car's ConnectionMaster is not there%s\n", yet ? " yet" : "");
                 want_ = false;
-                say = kFailed;
+                say = yet ? kOff : kFailed;
                 break;
             }
             FILE* f;
@@ -242,6 +247,7 @@ private:
     bool table_, here_, seenHere_;   // a table came since the last request; b8 is in the newest one; was in one since the build
     uint16_t under_, base_;
     bool leftover_;
+    uint32_t missing_;   // since when there is no ConnectionMaster, 0: it is there
 };
 
 } // namespace nbt

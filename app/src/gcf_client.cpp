@@ -63,9 +63,11 @@ namespace {
 typedef void* (*sss_open_t)(const char*, int);
 typedef int (*sss_write_t)(void*, const char*, unsigned);
 typedef int (*sss_read_t)(void*, char*, unsigned, unsigned*);
+typedef int (*sss_close_t)(void*);
 sss_open_t p_open;
 sss_write_t p_write;
 sss_read_t p_read;
+sss_close_t p_close;   // may be missing
 void* g_h;
 
 pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
@@ -79,15 +81,15 @@ double nowSec() {
     return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
-void* readerMain(void*) {
-    static char buf[65536];
+void* readerMain(void* h) {
+    std::vector<char> buf(65536);
     for (;;) {
         unsigned len = 0;
-        int r = p_read(g_h, buf, sizeof(buf) - 1, &len);
+        int r = p_read(h, &buf[0], (unsigned)buf.size() - 1, &len);
         if (r <= 0) break;
-        unsigned n = (unsigned)r < sizeof(buf) - 1 ? (unsigned)r : (unsigned)sizeof(buf) - 1;
+        unsigned n = (unsigned)r < buf.size() - 1 ? (unsigned)r : (unsigned)buf.size() - 1;
         if (len && len < n) n = len;
-        std::string msg(buf, n);
+        std::string msg(&buf[0], n);
         while (!msg.empty() && msg[msg.size() - 1] == '\0') msg.erase(msg.size() - 1);
         pthread_mutex_lock(&g_mx);
         g_inbox.push_back(msg);
@@ -95,7 +97,7 @@ void* readerMain(void*) {
         pthread_mutex_unlock(&g_mx);
     }
     pthread_mutex_lock(&g_mx);
-    g_readerDead = true;
+    if (h == g_h) g_readerDead = true;   // not one of a connection given up before
     pthread_cond_signal(&g_cv);
     pthread_mutex_unlock(&g_mx);
     return NULL;
@@ -116,7 +118,10 @@ bool nextMsg(double sec, std::string& out) {
     }
     bool got = !g_inbox.empty();
     if (got) { out = g_inbox.front(); g_inbox.erase(g_inbox.begin()); }
+    const bool dead = g_readerDead;
     pthread_mutex_unlock(&g_mx);
+    const double left = deadline - nowSec();   // or the caller's loop takes a whole processor
+    if (!got && dead && left > 0) usleep((useconds_t)((left < 0.5 ? left : 0.5) * 1e6));
     return got;
 }
 
@@ -143,30 +148,65 @@ bool GcfClient::open(const char* name, std::string& why) {
     p_write = (sss_write_t)dlsym(sac, "sss_write");
     p_read = (sss_read_t)dlsym(sac, "sss_read");
     if (!p_open || !p_write || !p_read) { why = "libsac.so has no sss_open/sss_write/sss_read"; return false; }
-    g_h = p_open("/dev/scp_pss", 0);
-    if (!g_h) { why = std::string("sss_open(/dev/scp_pss) failed: ") + strerror(errno); return false; }
-    char me[64];
-    snprintf(me, sizeof(me), "%s_%d", name, (int)getpid());
-    me_ = me;
-    pthread_t t;
+    p_close = (sss_close_t)dlsym(sac, "sss_close");
     pthread_condattr_t attr;
     pthread_condattr_init(&attr);
     pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
     pthread_cond_init(&g_cv, &attr);
     pthread_condattr_destroy(&attr);
-    if (pthread_create(&t, NULL, readerMain, NULL) != 0) { why = "cannot start the reply reader"; return false; }
+    char me[64];
+    snprintf(me, sizeof(me), "%s_%d", name, (int)getpid());
+    me_ = me;
+    return connect(why);
+}
+
+bool GcfClient::dead() const {
+    pthread_mutex_lock(&g_mx);
+    const bool d = g_readerDead && g_inbox.empty();
+    pthread_mutex_unlock(&g_mx);
+    return d;
+}
+
+bool GcfClient::reopen(std::string& why) {
+    if (!dead()) return true;
+    if (g_h && p_close) p_close(g_h);
+    pthread_mutex_lock(&g_mx);
+    g_h = NULL;
+    pthread_mutex_unlock(&g_mx);
+    events_.clear();
+    return connect(why);
+}
+
+bool GcfClient::connect(std::string& why) {
+    void* const h = p_open("/dev/scp_pss", 0);
+    pthread_mutex_lock(&g_mx);
+    g_h = h;
+    g_readerDead = !h;
+    pthread_mutex_unlock(&g_mx);
+    if (!g_h) { why = std::string("sss_open(/dev/scp_pss) failed: ") + strerror(errno); return false; }
+    pthread_t t;
+    if (pthread_create(&t, NULL, readerMain, g_h) != 0) {
+        g_readerDead = true;
+        why = "cannot start the reply reader";
+        return false;
+    }
     pthread_detach(t);
     if (!sendFrame("CTRL REGS " + me_ + " GCF_Version='1.0' INFO='' VERSION='' CONFIG={  };") ||
         !sendFrame("CTRL REGA " + me_ + " ADDR=" + me_ + ";") || !sendFrame("CTRL REGF " + me_ + " ;")) {
         why = "registration write failed";
+        pthread_mutex_lock(&g_mx);
+        g_readerDead = true;   // reopen() has to start anew
+        pthread_mutex_unlock(&g_mx);
         return false;
     }
     std::string m;
     while (nextMsg(0.5, m)) {}   // CTRL CNFG GCFROUTER MODE=STANDARD;
+    if (dead()) { why = "the router closed the connection at once"; return false; }
     return true;
 }
 
 std::string GcfClient::call(const std::string& method, const std::string& params, int timeoutSec) {
+    if (!g_h || dead()) return "";
     char seq[16];
     snprintf(seq, sizeof(seq), "%u", seq_++);
     const std::string tag = me_ + ":" + seq;

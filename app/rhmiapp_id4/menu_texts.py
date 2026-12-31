@@ -69,6 +69,8 @@ ROWS = [
      [ON, OFF]),
     (T("Volume bar", "Lautstärkeanzeige", "Barra de volumen", "Barre de volume", "Barra del volume", "Barra de volume", "Шкала громкости", "Pasek głośności", "Hangerősáv", "Ses çubuğu"),
      [ON, OFF]),
+    (T("MENU double press", "MENU doppelt drücken", "Doble pulsación de MENU", "Double appui sur MENU", "Doppia pressione di MENU", "Toque duplo em MENU", "Двойное нажатие MENU", "Podwójne naciśnięcie MENU", "MENU dupla nyomása", "MENU çift basma"),
+     [ON, OFF]),
 ]
 # the status line
 STATUS = [
