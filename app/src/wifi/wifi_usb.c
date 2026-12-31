@@ -31,6 +31,11 @@
 
 void say(const char* fmt, ...) __attribute__((format(printf, 1, 2)));   /* nbt_wifi.c */
 
+/* failures in a row on one way to the stick: the first and the last (ms), how many */
+struct trouble {
+    unsigned first, last, n;
+};
+
 struct pipe {
     struct usbd_pipe* pipe;
     struct usbd_urb* urb;
@@ -43,6 +48,7 @@ struct pipe {
     pthread_cond_t c;
     int done, pending;
     unsigned status, actual;
+    struct trouble t;     /* a pipe out: with xm */
 };
 
 struct wusb {
@@ -57,6 +63,9 @@ struct wusb {
     unsigned char ep_in[4], ep_out[8];
     volatile int gone;
     volatile int wedged;
+    volatile int hung;             /* no answer any more: nothing is asked of it again */
+    struct trouble t;              /* the control pipe: with cm */
+    volatile unsigned ctrl_ok, out_ok;   /* when it last answered a request, and took something on any pipe out (ms) */
 };
 
 static struct usbd_connection* g_conn;
@@ -64,6 +73,49 @@ static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
 static usbd_device_instance_t g_inst[16];
 static int g_have[16];
 static struct wusb* volatile g_open;
+
+/* A stick that hangs is still plugged in: only its silence tells. Slow moments, a phone out of range or one lost transfer
+ * must not count as that: nothing at all may have worked for HUNG_MS, in at least HUNG_FAILS tries, none of them HUNG_GAP ms
+ * after the one before. (A transfer to a chip that works waits for the frames before it: parts of a second, also when no
+ * phone acknowledges them.) While the program ends less is enough: what is left to do is to switch the radio off, and aa.sh
+ * waits 10 s. */
+#define HUNG_MS 10000u
+#define HUNG_FAILS 5u
+#define HUNG_GAP 30000u
+#define HUNG_STOP_MS 1000u
+#define HUNG_STOP_FAILS 3u
+static volatile int g_stopping;
+
+static unsigned now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned)t.tv_sec * 1000u + (unsigned)(t.tv_nsec / 1000000);
+}
+
+/* a transfer failed; ok: when one last worked. 1: the stick hangs */
+static int hangs(struct trouble* t, unsigned ok)
+{
+    const unsigned now = now_ms();
+    if (!t->n || now - t->last > HUNG_GAP || (int)(ok - t->first) >= 0) {
+        t->first = now;
+        t->n = 0;
+    }
+    t->last = now;
+    ++t->n;
+    return g_stopping ? t->n >= HUNG_STOP_FAILS && now - t->first >= HUNG_STOP_MS
+                      : t->n >= HUNG_FAILS && now - t->first >= HUNG_MS;
+}
+
+static void ctrl_result(struct wusb* u, int ok)   /* with cm */
+{
+    if (ok)
+        u->ctrl_ok = now_ms();
+    else if (!u->gone && !u->hung && hangs(&u->t, u->ctrl_ok)) {
+        say("usb: the stick has not answered %u requests in %u ms: it hangs", u->t.n, u->t.last - u->t.first);
+        u->hung = 1;
+    }
+}
 
 static const struct wusb_id* known(unsigned v, unsigned p)
 {
@@ -286,6 +338,7 @@ struct wusb* wusb_open(void)
         return 0;
     }
     say("usb: stick device %u interface %u: %u bulk in, %u bulk out", (unsigned)u->inst.devno, (unsigned)u->inst.iface, u->nin, u->nout);
+    u->ctrl_ok = u->out_ok = now_ms();
     g_open = u;
     return u;
 }
@@ -297,7 +350,19 @@ int wusb_gone(const struct wusb* u)
 
 int wusb_wedged(const struct wusb* u)
 {
-    return u->wedged;
+    return u->wedged || u->hung;
+}
+
+void wusb_give_up(struct wusb* u)
+{
+    if (!u->hung && !u->gone)
+        say("usb: the stick's driver has given it up");
+    u->hung = 1;
+}
+
+void wusb_stopping(void)
+{
+    g_stopping = 1;
 }
 
 unsigned wusb_nout(const struct wusb* u)
@@ -321,7 +386,7 @@ int wusb_ctrl(struct wusb* u, unsigned type, unsigned request, unsigned value, u
     const int in = (type & 0x80) != 0;
     _Uint32t status = 0, actual = 0;
     int rc;
-    if (u->gone)
+    if (u->gone || u->hung)
         return -ENXIO;
     if (n > 4096)
         return -EINVAL;
@@ -336,8 +401,9 @@ int wusb_ctrl(struct wusb* u, unsigned type, unsigned request, unsigned value, u
         memcpy(buf, u->cbuf, actual > n ? n : actual);
     if (rc == ENODEV || rc == ENXIO)
         u->gone = 1;
+    ctrl_result(u, rc == EOK);
     pthread_mutex_unlock(&u->cm);
-    if (u->gone)
+    if (u->gone || u->hung)
         return -ENXIO;
     return rc == EOK ? (int)actual : -(rc ? rc : EIO);
 }
@@ -345,12 +411,12 @@ int wusb_ctrl(struct wusb* u, unsigned type, unsigned request, unsigned value, u
 int wusb_reg(struct wusb* u, int in, unsigned addr, void* buf, unsigned n)
 {
     int tries, rc = EIO;
-    if (u->gone)
+    if (u->gone || u->hung)
         return ENXIO;
     if (n > 256)
         return EINVAL;
     pthread_mutex_lock(&u->cm);
-    for (tries = 0; tries < 10 && !u->gone; ++tries) {
+    for (tries = 0; tries < 10 && !u->gone && !u->hung; ++tries) {
         _Uint32t status = 0, actual = 0;
         if (!in)
             memcpy(u->cbuf, buf, n);
@@ -358,6 +424,7 @@ int wusb_reg(struct wusb* u, int in, unsigned addr, void* buf, unsigned n)
                           u->cbuf, n);
         rc = usbd_io(u->curb, u->ctrl, 0, 0, 250);
         usbd_urb_status(u->curb, &status, &actual);
+        ctrl_result(u, rc == EOK);
         if (rc == EOK && actual == n) {
             if (in)
                 memcpy(buf, u->cbuf, n);
@@ -372,9 +439,9 @@ int wusb_reg(struct wusb* u, int in, unsigned addr, void* buf, unsigned n)
         usleep(10000);
     }
     pthread_mutex_unlock(&u->cm);
-    if (rc != EOK && !u->gone)
+    if (rc != EOK && !u->gone && !u->hung)
         say("usb: register %04x %s failed: %s", addr, in ? "read" : "write", strerror(rc));
-    return u->gone ? ENXIO : rc;
+    return u->gone || u->hung ? ENXIO : rc;
 }
 
 static void done(struct usbd_urb* urb, struct usbd_pipe* pipe, void* arg)
@@ -427,8 +494,8 @@ static int xfer(struct wusb* u, struct pipe* p, const void* data, unsigned n, un
 {
     int rc;
     *actual = 0;
-    if (n > p->size || g_closing || u->gone)
-        return u->gone ? ENXIO : EINVAL;
+    if (n > p->size || g_closing || u->gone || u->hung)
+        return u->gone || u->hung ? ENXIO : EINVAL;
     if (u->wedged)
         return EIO;
     memcpy(p->buf, data, n);
@@ -463,6 +530,14 @@ int wusb_out(struct wusb* u, unsigned i, const void* buf, unsigned n, unsigned m
         return EINVAL;
     pthread_mutex_lock(&u->out[i].xm);
     rc = xfer(u, &u->out[i], buf, n, ms, &actual);
+    if (!rc)
+        u->out_ok = now_ms();
+    else if (rc != EINVAL && !u->gone && !u->hung && !u->wedged && hangs(&u->out[i].t, u->out_ok)) {
+        /* its registers may still answer: they switch the radio off (the driver's stop) */
+        say("usb: the stick has not taken %u transfers in %u ms: it hangs", u->out[i].t.n,
+            u->out[i].t.last - u->out[i].t.first);
+        u->wedged = 1;
+    }
     pthread_mutex_unlock(&u->out[i].xm);
     return rc ? rc : actual == n ? 0 : EIO;
 }

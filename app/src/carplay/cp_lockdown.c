@@ -934,6 +934,8 @@ static int pair_identity(mbedtls_x509_crt* cert, mbedtls_pk_context* key)
     if (!r)
         r = mbedtls_pk_parse_key(key, (const unsigned char*)g_pair.root_key, strlen(g_pair.root_key) + 1, 0, 0, cp_rng,
                                  0);
+    if (!r)   /* a lost key is made anew (stored_key), beside the certificate of the old one: no session with that ever */
+        r = mbedtls_pk_check_pair(&cert->pk, key, cp_rng, 0);
     if (r)
         tls_error("pair record", r);
     return r ? -1 : 0;
@@ -965,7 +967,11 @@ static int start_session(void)
         mbedtls_pk_free(&g_key);
         mbedtls_x509_crt_init(&g_cert);
         mbedtls_pk_init(&g_key);
-        if (pair_identity(&g_cert, &g_key) || stream_tls(&g_session, &g_cert, &g_key))
+        if (pair_identity(&g_cert, &g_key)) {   /* a damaged file: no session with it ever, so a new pairing */
+            tcp_close(g_session.c);
+            return -2;
+        }
+        if (stream_tls(&g_session, &g_cert, &g_key))
             return -1;
     } else
         say("lockdown: session without TLS");
@@ -1036,12 +1042,12 @@ int carkit_connect(struct usb* u, struct stream** out)
     }
     g_mux.next_port = 1 + (unsigned)(time(0) % 1000) * 16;
     if (pair_load() == 0)
-        say("pair: record from the state directory (HostID %s)", g_pair.host_id);
+        say("pair: record from the state directory (HostID ..%s)", log_end(g_pair.host_id));
     else if (pair())
         return -1;
     r = start_session();
     if (r == -2) {
-        say("pair: the iPhone does not know this record any more: pairing again");
+        say("pair: this record is of no use any more: pairing again");
         memset(&g_pair, 0, sizeof(g_pair));
         if (pair() || start_session())
             return -1;
@@ -1059,8 +1065,12 @@ int carkit_connect(struct usb* u, struct stream** out)
     if (ssl && !g_cert.raw.p) {   /* a session without TLS: the identity is still needed here */
         mbedtls_x509_crt_init(&g_cert);
         mbedtls_pk_init(&g_key);
-        if (pair_identity(&g_cert, &g_key))
+        if (pair_identity(&g_cert, &g_key)) {   /* damaged: the next connection has a new record */
+            tcp_close(g_session.c);
+            memset(&g_pair, 0, sizeof(g_pair));
+            pair();
             return -1;
+        }
     }
     memset(&g_carkit, 0, sizeof(g_carkit));
     g_carkit.c = tcp_open(1, port);

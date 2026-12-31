@@ -150,6 +150,11 @@ int net_bind_to(const char* ipv4);
 void net_share_port(int on);
 int net_tcp_listen(unsigned short port, unsigned short* bound);
 int net_accept(int s, struct net_addr* peer, int timeout_ms);       /* socket, -2 timeout, -1 error */
+int net_same_ip(const struct net_addr* a, const struct net_addr* b);
+/* This listener is for that device alone (its address, any port). net_listen_only: with one port for all, others do not get
+ * its place; net_accept_from: net_accept, and a connection from another address is closed (-2) */
+void net_listen_only(int s, const struct net_addr* who);
+int net_accept_from(int s, const struct net_addr* who, struct net_addr* peer, int timeout_ms);
 void net_listen_stop(int s);   /* this listener waits for nobody any more: with one port for all, what comes is the next one's. net_close still has to follow */
 int net_recv(int s, void* b, int n, int timeout_ms);                /* bytes, 0 closed, -1 error, -2 timeout */
 int net_recv_all(int s, void* b, int n, int timeout_ms);            /* 0, -1 */
@@ -232,7 +237,7 @@ long long airplay_ended_at(void);       /* ms_now() when the last session ended 
 
 /* ---- cp_screen.c ---- */
 
-int screen_open(const unsigned char key[32], unsigned short* port);
+int screen_open(const unsigned char key[32], const struct net_addr* who, unsigned short* port);   /* who: the iPhone, nobody else gets in */
 void screen_close(void);
 unsigned screen_change(void);           /* grows with every change of the picture (back_home.h) */
 
@@ -283,6 +288,7 @@ void mic_stop(void);
 /* ---- cp_input.c: nbt_knob's key lines ---- */
 
 void input_start(void);
+void input_session(void);   /* a new session: no button is down */
 void input_line(const char* l);   /* one line, without its end; a turn waits for input_turns() */
 enum { INPUT_TURNS_MS = 40 };
 int input_turns(void);   /* same thread: sends the turns; 1 = they wait for the iPhone, ask again in INPUT_TURNS_MS */

@@ -36,10 +36,26 @@ def rows(table, form):
     return [struct.unpack_from(form, table, 4 + number * size) for number in range(count)]
 
 
+def way(host):
+    """(this PC's address, number of the adapter) of the cable that probably leads to a typed address: the only one there is.
+    ('', 0) if host is not on the cable or it is not clear which cable"""
+    here = cables() if on_cable(host) else []
+    return here[0] if len(here) == 1 else ('', 0)
+
+
 def adapter_type(index):
     row = ctypes.create_string_buffer(860)              # MIB_IFROW: a name of 512 bytes, the index, the type, ...
     struct.pack_into('<I', row, 512, index)
     return struct.unpack_from('<I', row, 516)[0] if ctypes.windll.iphlpapi.GetIfEntry(row) == 0 else 0
+
+
+def adapter_name(index):
+    """as Windows' device manager shows it, '' if Windows does not say"""
+    row = ctypes.create_string_buffer(860)              # MIB_IFROW: ..., the length of the name, the name
+    struct.pack_into('<I', row, 512, index)
+    if sys.platform != 'win32' or ctypes.windll.iphlpapi.GetIfEntry(row) != 0:
+        return ''
+    return row.raw[604:860].split(b'\0')[0].decode('mbcs', 'replace').strip()
 
 
 def on_cable(address):

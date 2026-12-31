@@ -70,7 +70,8 @@
 // Guards, so that iDrive can never be kept from starting by this app:
 //   - <plugin dir>/off: no app at all.
 //   - <plugin dir>/loading is written before the app is built and removed once iDrive has run its onInit. Found at the
-//     next load (iDrive went down in between), it becomes <plugin dir>/crashed and the app stays off until it is deleted.
+//     next load, iDrive or the power went in between: one more try, with <plugin dir>/loading2 there as well. When that
+//     one does not get through either, loading becomes <plugin dir>/crashed and the app stays off until it is deleted.
 // Log: /dev/shmem/nbt-aad4-app.log (RAM, at most 64 KiB).
 #include <dlfcn.h>
 #include <errno.h>
@@ -220,13 +221,13 @@ const char* dir() {
 #ifdef NBT_ID4_CARPLAY
 const bool kCarplay = true;
 const char kAppName[] = "Apple CarPlay", kOtherName[] = "Android Auto";
-const char kOnFile[] = NBT_AAD4_RUN_FILES ".cp-on";
+const char kOnFile[] = NBT_AAD4_RUN_FILES ".cp-on", kLaterFile[] = NBT_AAD4_RUN_FILES ".cp-later";
 const char kProgDir[] = "/../NbtAad4";
 const char kCmdStart[] = "cp-start", kCmdRestart[] = "cp-restart", kCmdStop[] = "cp-stop", kCmdLater[] = "cp-later 20";
 #else
 const bool kCarplay = false;
 const char kAppName[] = "Android Auto", kOtherName[] = "Apple CarPlay";
-const char kOnFile[] = NBT_AAD4_RUN_FILES ".aa-on";
+const char kOnFile[] = NBT_AAD4_RUN_FILES ".aa-on", kLaterFile[] = NBT_AAD4_RUN_FILES ".aa-later";
 const char kProgDir[] = "";
 const char kCmdStart[] = "start bt", kCmdRestart[] = "restart", kCmdStop[] = "stop", kCmdLater[] = "later 20";
 #endif
@@ -415,11 +416,15 @@ uint32_t g_keyholdMs = 0;        // when it was put in, until the trial is over
 bool g_keyholdAsked = false;     // one try for each start of iDrive
 bool g_keyholdOther = false;     // the other entry's library has put it in: it holds the keys for both
 
-void putFile(const char* name) {
+// For the guards only. On the disk before it goes on: if iDrive takes the head unit down with it, the next start has to find the file.
+bool putFile(const char* name) {
     char p[160];
     path(p, sizeof p, name);
     const int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd >= 0) close(fd);
+    if (fd < 0) return false;
+    fsync(fd);
+    close(fd);
+    return true;
 }
 void dropFile(const char* name) {
     char p[160];
@@ -798,7 +803,7 @@ bool runScript(const char* args, RunKind kind) {
     }
     g_run = kind;
     g_runArgs = args;
-    g_runMs = nowMs() | 1u;
+    g_runMs = (nowMs() - 1) | 1u;   // not 0, and never ahead of the clock
 #ifdef NBT_AAD4_HOST_TEST
     nbtAad4TestRun(args);
     alog("run: aa.sh %s", args);
@@ -822,6 +827,14 @@ bool runScript(const char* args, RunKind kind) {
     alog("run: aa.sh %s -> pid %d%s", args, (int)pid, pid < 0 ? " (spawn failed)" : "");
     return pid >= 0;
 #endif
+}
+
+// aa.sh is still at work on that. It takes its lock within a second and holds it to the end; "Start with the car" waits before that,
+// with a file of its own.
+bool atWork() {
+    if (!g_runMs) return false;
+    const uint32_t ms = nowMs() - g_runMs;
+    return ms < 1500 || (ms < 100000 && (changing() || (strstr(g_runArgs, "later") && access(kLaterFile, F_OK) == 0)));
 }
 
 char g_note[64] = "";        // a passing message on the status line (the reboot row's answers)
@@ -884,8 +897,25 @@ void setText(unsigned model, const char* en) {
     else if (g_app) g_app->updateModel(model, bmw::TextID(id));
 }
 
+// The script looks at the gear and at a running update once more right before the restart, which may be a minute after the press.
+const char kWhy[] = NBT_AAD4_RUN_FILES ".no-reboot";
+void rebootRefused() {
+    if (g_run != kRunReboot) return;
+    char w[16] = "";
+    FILE* f = fopen(kWhy, "r");
+    if (!f) return;
+    if (fscanf(f, "%15s", w) != 1) w[0] = 0;
+    fclose(f);
+    if (!w[0]) return;   // being written
+    unlink(kWhy);
+    g_run = kRunNone;
+    note(!strcmp(w, "gear") ? "No reboot: put the car in P first" : "No reboot now: try again later", 15000);
+    alog("reboot: aa.sh refused: %s", w);
+}
+
 bool stillStarting();
 void refreshStatus(bool force) {
+    rebootRefused();
     static char last[64] = "";
     char now[64];
     if (g_noteUntilMs && (int32_t)(nowMs() - g_noteUntilMs) < 0) snprintf(now, sizeof now, "%s", g_note);
@@ -893,8 +923,7 @@ void refreshStatus(bool force) {
     g_noteUntilMs = 0;
     const DaemonState d = readDaemonState();
     const bool alive = serviceAlive() || (d.connected && d.mine);   // never "off" with its phone connected
-    const bool recent = g_runMs && (int32_t)(nowMs() - g_runMs) < 100000;
-    if (g_run == kRunStop && recent && (changing() || (int32_t)(nowMs() - g_runMs) < 1500)) snprintf(now, sizeof now, "Stopping...");
+    if (g_run == kRunStop && atWork()) snprintf(now, sizeof now, "Stopping...");
     else if (alive && d.connected && !d.mine) snprintf(now, sizeof now, "Waiting: {other} is in use");
     else if (stillStarting() && strstr(g_runArgs, "restart")) { if (!stepText(now, sizeof now)) snprintf(now, sizeof now, "Starting..."); }
     else if (alive && !(kCarplay && d.connected) && access(NBT_AAD4_TRUST_FILE, F_OK) != 0 && stepText(now, sizeof now)) {}
@@ -909,7 +938,7 @@ void refreshStatus(bool force) {
         snprintf(now, sizeof now, "%s", d.connected ? "Phone connected" :
                  !strcmp(st, "connecting") ? "The phone is connecting..." :
                  runsWired() ? "Plug in the phone" : "Waiting for the phone");
-    } else if (g_run == kRunStart && recent) snprintf(now, sizeof now, "Starting...");
+    } else if (g_run == kRunStart && atWork()) snprintf(now, sizeof now, "Starting...");
     else if (!haveScript()) snprintf(now, sizeof now, "Not installed in this folder");
     else if (startGuardBlocked()) snprintf(now, sizeof now, "Not started: 3 quick restarts in a row");
     else snprintf(now, sizeof now, "{app} is off");
@@ -931,9 +960,9 @@ void openAsked() {
 bool onOpen(void*, const bmw::Parcel&) {
     if (underAndroidAuto("open")) return true;
     if (!serviceAlive()) {
-        const bool recent = g_run == kRunStart && g_runMs && (int32_t)(nowMs() - g_runMs) < 100000;
-        alog("open: %s is not running: %s", kAppName, recent ? "already starting" : "starting it");
-        if (!recent) runScript(kCmdStart, kRunStart);
+        const bool starting = g_run == kRunStart && atWork();
+        alog("open: %s is not running: %s", kAppName, starting ? "already starting" : "starting it");
+        if (!starting) runScript(kCmdStart, kRunStart);
         openAsked();
         refreshStatus(true);
         return true;
@@ -951,11 +980,8 @@ bool onOpen(void*, const bmw::Parcel&) {
     return true;
 }
 
-// A start or restart that the driver asked for here is still at work ("later" is the start with the car). aa.sh takes its lock within a second and holds it to the end.
-bool stillStarting() {
-    const int32_t ms = (int32_t)(nowMs() - g_runMs);
-    return g_run == kRunStart && !strstr(g_runArgs, "later") && g_runMs && (ms < 1500 || (ms < 100000 && changing()));
-}
+// A start or restart that the driver asked for here is still at work ("later" is the start with the car).
+bool stillStarting() { return g_run == kRunStart && !strstr(g_runArgs, "later") && atWork(); }
 
 bool onRestart(void*, const bmw::Parcel&) {
     if (underAndroidAuto("restart")) return true;
@@ -1217,7 +1243,7 @@ bool onReboot(void*, const bmw::Parcel&) {
     p.nowS = (long)(nowMs() / 1000u) + 1;
     p.gear = g_gear;
     p.updateActive = false;   // aa.sh checks for a running software update itself
-    p.busy = g_run == kRunReboot && g_runMs && (int32_t)(nowMs() - g_runMs) < 120000;
+    p.busy = g_run == kRunReboot && g_runMs && nowMs() - g_runMs < 120000u;
     switch (nbt::idrivereboot::decide(p)) {
     case nbt::idrivereboot::kArm:
         g_rebootArmedS = p.nowS;
@@ -1226,6 +1252,7 @@ bool onReboot(void*, const bmw::Parcel&) {
         break;
     case nbt::idrivereboot::kExecute:
         g_rebootArmedS = 0;
+        unlink(kWhy);   // an old answer, from the installer's restart or the other entry's, is not for this press
         if (runScript("reboot", kRunReboot)) note("Restarting the head unit...", 120000);
         else note("Not installed in this folder", 10000);
         alog("reboot: confirmed (gear %d)", g_gear);
@@ -1289,10 +1316,9 @@ bool appOnInit(void* self) {
     addFocus(self, kChildState, &onChildFocus);
     addFocus(self, kSettingsState, &onSettingsFocus);
     const bool ok = reinterpret_cast<OnInitFn>(g_base[2 + kSlotOnInit])(self);
-    char p[160];
-    path(p, sizeof p, "loading");
     unlink(NBT_AAD4_KEYS_FILE);   // left behind by an iDrive that went down
-    unlink(p);   // iDrive got this far with the app: the guard is not needed any more
+    dropFile("loading2");   // iDrive got this far with the app: the guard is not needed any more
+    dropFile("loading");
     startPolling(static_cast<bmw::PluginApp*>(self));
     watchPdc(static_cast<bmw::PluginApp*>(self));
     {   // for the reboot row and the reversing camera
@@ -1357,16 +1383,23 @@ bmw::IPluginApp* createApp(bmw::IDispatcher& dispatcher, const char* name, const
     if (g_app) { alog("already created"); return NULL; }   // first: its own guard file is still there until onInit
     if (exists("off")) { alog("off: not created"); return NULL; }
     if (exists("crashed")) { alog("crashed: off until that file is deleted"); return NULL; }
-    char p[160], q[160];
-    path(p, sizeof p, "loading");
-    if (access(p, F_OK) == 0) {
-        path(q, sizeof q, "crashed");
-        rename(p, q);
-        alog("iDrive went down after the last load: off until %s is deleted", q);
-        return NULL;
+    if (exists("loading")) {
+        if (exists("loading2")) {
+            char p[160], q[160];
+            path(p, sizeof p, "loading");
+            path(q, sizeof q, "crashed");
+            rename(p, q);
+            dropFile("loading2");
+            alog("iDrive went down after the last two loads: off until %s is deleted", q);
+            return NULL;
+        }
+        // Once can be a power cut. What cannot be counted is not tried again.
+        if (!putFile("loading2")) { alog("iDrive went down after the last load, and that cannot be written down: not created"); return NULL; }
+        alog("iDrive or the power went after the last load: one more try");
+    } else {
+        dropFile("loading2");
+        putFile("loading");
     }
-    const int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd >= 0) close(fd);
     keyholdAtStart();
     void* mem = ::operator new(bmw::kPluginAppStorage, std::nothrow);
     if (!mem) return NULL;
@@ -1380,7 +1413,8 @@ bmw::IPluginApp* createApp(bmw::IDispatcher& dispatcher, const char* name, const
         alog("bmw::PluginApp's onError / onInit / onFinalize are not where this app expects them (vtable %p, another "
              "iDrive software?): not created", (void*)vt);
         reinterpret_cast<DtorFn>(vt[1])(app);   // the framework's deleting destructor
-        unlink(p);
+        dropFile("loading2");
+        dropFile("loading");
         return NULL;
     }
     memcpy(g_base, vt - 2, sizeof g_base);

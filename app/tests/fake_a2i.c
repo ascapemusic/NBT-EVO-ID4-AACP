@@ -1,7 +1,8 @@
 /* Host test stand-in for the car's liba2i_client.so (tests/test_carplay_sound_host.py): A2I_DIR gets what is played
  * (<endpoint>.pcm, at the speed of a real output, and a line per open and close in "log"); the microphones give a tone of
  * 440 Hz, 4 channels at 22050 Hz, whose level the file "mic" sets; the file "mic-refuse": the next open fails, "mic-lost":
- * the open one stops. A2I_BROKEN=1: no output opens.
+ * the open one stops, "out-lost": the open output takes nothing any more, "out-refuse": none opens while it is there.
+ * A2I_BROKEN=1: no output opens.
  * SPDX-License-Identifier: GPL-3.0-only
  */
 #include <math.h>
@@ -48,7 +49,7 @@ int A2I_Client_Open(void** out, const struct a2i_config* c)
 {
     struct h* h;
     const int input = c->direction == 1;
-    if ((!input && getenv("A2I_BROKEN")) || c->buffer_bytes > sizeof(h->b))
+    if ((!input && (getenv("A2I_BROKEN") || !access(in_path("out-refuse"), F_OK))) || c->buffer_bytes > sizeof(h->b))
         return 7;
     if (input && !unlink(in_path("mic-refuse")))   /* the car's phone program has it: not this time */
         return 7;
@@ -113,6 +114,10 @@ int A2I_Client_Out_Write(void* p, const void* b, size_t n, uint32_t flags)
     struct h* h = (struct h*)p;
     const double t = now();
     (void)flags;
+    if (!unlink(in_path("out-lost")))
+        h->dead = 2;
+    if (h->dead)
+        return 5;
     fwrite(b, 1, n, h->f);
     fflush(h->f);
     if (h->due < t - 0.05)

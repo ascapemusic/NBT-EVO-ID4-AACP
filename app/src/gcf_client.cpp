@@ -3,6 +3,7 @@
 // GCF client for the factory connection manager - see gcf_client.hpp.
 #include "gcf_client.hpp"
 
+#include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
@@ -51,6 +52,46 @@ bool gcfField(const std::string& msg, const std::string& key, std::string& value
 int gcfResult(const std::string& msg) {
     std::string r;
     return gcfField(msg, "result", r) ? atoi(r.c_str()) : -9999;
+}
+
+// The number after "<me>:", "" without one.
+static std::string gcfSeq(const std::string& msg, const std::string& me) {
+    const size_t at = msg.find(me + ":");
+    if (at == std::string::npos) return "";
+    const size_t a = at + me.size() + 1;
+    size_t e = a;
+    while (e < msg.size() && msg[e] >= '0' && msg[e] <= '9') ++e;
+    return msg.substr(a, e - a);
+}
+
+bool gcfAnswers(const std::string& msg, const std::string& me, const std::string& seq, const std::string& method) {
+    if (msg.compare(0, 4, "CALL") == 0) return false;
+    const std::string tag = me + ":" + seq;
+    if (msg.find(tag + " ") != std::string::npos || msg.find(tag + ";") != std::string::npos) return true;
+    if (!gcfSeq(msg, me).empty()) return false;
+    return msg.compare(0, 4, "EVNT") != 0 && msg.find(method) != std::string::npos && msg.find(me) != std::string::npos;
+}
+
+bool gcfWhole(const std::string& msg, const std::string& key) {
+    std::string v;
+    if (!gcfField(msg, key, v)) return false;
+    // each text in it ends where the list goes on, and after all of it comes the next name=
+    const bool list = !v.empty() && v[0] == '{';
+    for (size_t a = 0; list && (a = v.find('\'', a)) != std::string::npos;) {
+        const size_t e = v.find('\'', a + 1);
+        if (e == std::string::npos) return false;
+        a = v.find_first_not_of(' ', e + 1);
+        if (a == std::string::npos || (v[a] != ',' && v[a] != '}')) return false;
+    }
+    size_t p = msg.find(key + "=" + v) + key.size() + 1 + v.size();
+    if (p >= msg.size()) return false;
+    if (msg[p] == ';') return true;
+    if (msg[p] != ' ') return false;
+    p = msg.find_first_not_of(' ', p);
+    if (p == std::string::npos) return false;
+    const size_t w = p;
+    while (p < msg.size() && (isalnum((unsigned char)msg[p]) || msg[p] == '_')) ++p;
+    return msg[w] == ';' || (p > w && p < msg.size() && msg[p] == '=');
 }
 
 std::string gcfUnquote(const std::string& v) {
@@ -174,6 +215,7 @@ bool GcfClient::reopen(std::string& why) {
     g_h = NULL;
     pthread_mutex_unlock(&g_mx);
     events_.clear();
+    late_.clear();
     return connect(why);
 }
 
@@ -215,13 +257,27 @@ std::string GcfClient::call(const std::string& method, const std::string& params
     std::string m;
     while (nowSec() < deadline) {
         if (!nextMsg(deadline - nowSec(), m)) break;
-        bool mine = m.find(tag + " ") != std::string::npos || m.find(tag + ";") != std::string::npos ||
-                    (m.compare(0, 4, "EVNT") != 0 && m.find(method) != std::string::npos &&
-                     m.find(me_) != std::string::npos);
-        if (mine && m.compare(0, 4, "CALL") != 0) return m;
+        if (gcfAnswers(m, me_, seq, method)) return m;
+        keepLate(m);
         if (m.compare(0, 5, "EVNT ") == 0 && events_.size() < 64) events_.push_back(m);
     }
     return "";
+}
+
+void GcfClient::keepLate(const std::string& m) {
+    if (m.compare(0, 5, "RESP ") != 0 || gcfSeq(m, me_).empty()) return;
+    if (late_.size() >= 8) late_.erase(late_.begin());
+    late_.push_back(m);
+}
+
+bool GcfClient::late(const std::string& method, std::string& reply) {
+    for (size_t i = 0; i < late_.size(); ++i) {
+        if (late_[i].find(" " + method + " ") == std::string::npos) continue;
+        reply = late_[i];
+        late_.erase(late_.begin() + i);
+        return true;
+    }
+    return false;
 }
 
 bool GcfClient::event(std::string& msg, double sec) {
@@ -234,6 +290,7 @@ bool GcfClient::event(std::string& msg, double sec) {
     for (double left = sec; left > 0; left = deadline - nowSec()) {
         if (!nextMsg(left, msg)) return false;
         if (msg.compare(0, 5, "EVNT ") == 0) return true;
+        keepLate(msg);
     }
     return false;
 }

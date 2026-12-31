@@ -48,13 +48,15 @@ int net_bind_to(const char* ipv4)
 
 /* ---- one port for everything ---- */
 
-enum { PLACE = 1 << 20, PLACES = 4, QUIET_MS = 400, UPLACE = 1 << 21, UPLACES = 8, UQUEUE = 64, UPACKET = 2048 };
+/* PLACES: one for the event connection of each open connection (cp_airplay.c, SESSIONS_MAX), kept until it has ended, and
+ * the picture's */
+enum { PLACE = 1 << 20, PLACES = 9, QUIET_MS = 400, UPLACE = 1 << 21, UPLACES = 8, UQUEUE = 64, UPACKET = 2048 };
 static pthread_mutex_t g_pm = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_pc;   /* net_init */
 static struct {
     unsigned order;   /* 0 = free */
     int fd;           /* the connection that came, -1 = none yet, -2 = handed over, -3 = waits no more */
-    struct net_addr peer;
+    struct net_addr peer, only;   /* only: net_listen_only; port 0 = anybody (its port itself does not count) */
 } g_place[PLACES];
 static unsigned g_order;
 static int g_share, g_main = -1;
@@ -73,6 +75,7 @@ static int place_open(unsigned short* bound)
         if (!g_place[i].order) {
             g_place[i].order = ++g_order;
             g_place[i].fd = -1;
+            g_place[i].only.port = 0;
             r = PLACE + i;
         }
     pthread_mutex_unlock(&g_pm);
@@ -87,7 +90,7 @@ static int place_accept(int p, struct net_addr* peer, int timeout_ms)
     const long long end = ms_now() + timeout_ms;
     int r = -2;
     pthread_mutex_lock(&g_pm);
-    while (g_place[i].fd == -1 && ms_now() < end) {
+    while ((g_place[i].fd == -1 || g_place[i].fd == -2) && ms_now() < end) {   /* -2: nobody comes any more, but no caller may spin on it */
         struct timespec t;
         deadline_mono(&t, 100);
         pthread_cond_timedwait(&g_pc, &g_pm, &t);
@@ -126,11 +129,26 @@ void net_listen_stop(int s)
     pthread_mutex_unlock(&g_pm);
 }
 
-static int place_waiting(void)
+/* cp.h */
+void net_listen_only(int s, const struct net_addr* who)
+{
+    if (s < PLACE || s >= PLACE + PLACES)
+        return;
+    pthread_mutex_lock(&g_pm);
+    g_place[s - PLACE].only = *who;
+    g_place[s - PLACE].only.port = 1;
+    if (g_place[s - PLACE].fd >= 0 && memcmp(g_place[s - PLACE].peer.ip, who->ip, 4)) {   /* another device was faster */
+        close(g_place[s - PLACE].fd);
+        g_place[s - PLACE].fd = -1;
+    }
+    pthread_mutex_unlock(&g_pm);
+}
+
+static int place_waiting(const struct net_addr* from)
 {
     int i, best = -1;
     for (i = 0; i < PLACES; ++i)
-        if (g_place[i].order && g_place[i].fd == -1 && (best < 0 || g_place[i].order < g_place[best].order))
+        if (g_place[i].order && g_place[i].fd == -1 && (!g_place[i].only.port || !memcmp(g_place[i].only.ip, from->ip, 4)) && (best < 0 || g_place[i].order < g_place[best].order))
             best = i;
     return best;
 }
@@ -144,7 +162,7 @@ static int place_take(int c, const struct net_addr* from)
     int i, n;
     struct pollfd f;
     pthread_mutex_lock(&g_pm);
-    i = place_waiting();
+    i = place_waiting(from);
     pthread_mutex_unlock(&g_pm);
     if (i < 0)
         return 0;
@@ -157,7 +175,7 @@ static int place_take(int c, const struct net_addr* from)
                 return 0;
     }
     pthread_mutex_lock(&g_pm);
-    i = place_waiting();   /* it may have been closed meanwhile */
+    i = place_waiting(from);   /* it may have been closed meanwhile */
     if (i >= 0) {
         g_place[i].fd = c;
         g_place[i].peer = *from;
@@ -201,8 +219,10 @@ static void uplace_deliver(const unsigned char* b, int n, const struct net_addr*
             known = 1;
     for (i = 0; i < UPLACES; ++i) {
         struct upacket* p;
-        if (!g_up[i].open || g_up[i].control != control || (known && g_up[i].owner.port && !same_addr(&g_up[i].owner, from)))
+        if (!g_up[i].open || g_up[i].control != control)
             continue;
+        if (g_up[i].owner.port && (known ? !same_addr(&g_up[i].owner, from) : memcmp(g_up[i].owner.ip, from->ip, 4) != 0))
+            continue;   /* known, but not here; or from another device: its packets would push out the iPhone's */
         if (g_up[i].count == UQUEUE) {   /* full: the oldest goes */
             g_up[i].rd = (g_up[i].rd + 1) % UQUEUE;
             --g_up[i].count;

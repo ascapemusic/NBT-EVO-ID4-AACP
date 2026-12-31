@@ -89,7 +89,7 @@ static void finish(struct usbd_urb* u, struct usbd_pipe* p, usbd_cbf_t f, void* 
     if ((u->flags & URB_DIR_IN) && n)
         memcpy(u->buf, g_next, n);
     u->status = status;
-    u->actual = (u->flags & URB_DIR_IN) ? n : u->len;
+    u->actual = (u->flags & URB_DIR_IN) || (status & 0x0a000000u) ? n : u->len;   /* failed: only so much went out */
     if (f)
         f(u, p, h);
 }
@@ -303,6 +303,28 @@ int main(void)
     g_next_n = 10;
     rc = usb_xfer(&in, b, 16384, 50, &actual);
     CHECK(rc == EOK && actual == 10 && g_logged == 0);   /* a complete one: nothing logged */
+
+    /* a write that the stack ends with an error has not gone out */
+    g_next_status = USBD_STATUS_CMP_ERR | 0x04;
+    g_next_n = 0;
+    CHECK(usb_send(&out, b, 600) != 0);
+    g_next_status = USBD_STATUS_CMP;
+    CHECK(usb_send(&out, b, 600) == 0);
+
+    /* an iPhone that came and went many times: the newest arrivals are the ones that count */
+    {
+        usbd_device_instance_t d;
+        memset(&d, 0, sizeof(d));
+        g_count = 0;
+        for (i = 1; i <= 100; ++i) {
+            d.devno = i;
+            d.config = i;
+            inserted(0, &d);
+        }
+        CHECK(count() == 100 && oldest(100) == 100 - INSTS && g_inst[99 % INSTS].devno == 100);
+        CHECK(wait_iface(100, 0, 0) == 0 && wait_iface(37, 0, 0) == 0 && wait_iface(36, 0, 0) != 0);
+        g_count = 0;
+    }
 
     /* usb_close ends a read that is still with the stack before it disconnects, and logs nothing for its abort */
     {

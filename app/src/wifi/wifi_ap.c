@@ -27,6 +27,7 @@
 #define FC_PSPOLL 0xa4
 #define FC1_TODS 0x01
 #define FC1_FROMDS 0x02
+#define FC1_MOREFRAG 0x04
 #define FC1_PM 0x10
 #define FC1_MOREDATA 0x20
 #define FC1_PROTECTED 0x40
@@ -244,6 +245,16 @@ unsigned ap_beacon(struct ap* ap, unsigned char* out, unsigned size)
 
 /* ---- the station ---- */
 
+/* mac's try that still counts, or 0 */
+static struct ap_try* try_of(struct ap* ap, const unsigned char* mac)
+{
+    unsigned i;
+    for (i = 0; i < AP_TRIES; ++i)
+        if (ap->tries[i].last && now(ap) - ap->tries[i].last < AP_JOIN_AGAIN_MS && !memcmp(ap->tries[i].mac, mac, 6))
+            return &ap->tries[i];
+    return 0;
+}
+
 static void sta_reset(struct ap* ap)
 {
     memset(&ap->sta, 0, sizeof(ap->sta));
@@ -254,6 +265,17 @@ static void sta_reset(struct ap* ap)
     }
 }
 
+/* the station had the place, up to now, and did not get further: that counts for its try */
+static void place_over(struct ap* ap)
+{
+    const struct ap_sta* s = &ap->sta;
+    const long long until = s->last_rx_ms + AP_JOINING_MS;   /* silent: no longer than this */
+    struct ap_try* t = s->state && s->state < 3 ? try_of(ap, s->mac) : 0;
+    if (t)
+        t->held += (now(ap) < until ? now(ap) : until) - ap->place_ms;
+    ap->place_ms = now(ap);
+}
+
 static void sta_left(struct ap* ap, unsigned reason, const char* why)
 {
     char m[18];
@@ -261,6 +283,7 @@ static void sta_left(struct ap* ap, unsigned reason, const char* why)
     unsigned char mac[6];
     if (!s->state)
         return;
+    place_over(ap);
     memcpy(mac, s->mac, 6);
     say(ap, "%s %s (reason %u): %llu frames in, %llu out, %llu bad MIC, %llu replays, %llu dropped while dozing",
         mac_text(mac, m), why, reason, s->rx_frames, s->tx_frames, s->rx_bad_mic, s->rx_replays, s->ps_dropped);
@@ -471,6 +494,7 @@ static void eapol_in(struct ap* ap, const unsigned char* e, unsigned n)
     unsigned char mic[16], copy[EK_HDR + 256];
     unsigned info, data_n, i;
     unsigned long long replay = 0;
+    struct ap_try* t;
     char m[18];
     if (n < EK_HDR || e[1] != 3 || e[4] != 2 || n > sizeof(copy))
         return;
@@ -512,6 +536,8 @@ static void eapol_in(struct ap* ap, const unsigned char* e, unsigned n)
         s->msg = 0;
         s->state = 3;
         ap->used_ms = now(ap);
+        if ((t = try_of(ap, s->mac)) != 0)
+            t->last = 0;   /* it has the password: its next joining is a new one */
         s->tx_pn = 0;
         s->rx_pn_valid = 0;
         say(ap, "%s connected (WPA2, AID %u)", mac_text(s->mac, m), s->aid);
@@ -560,18 +586,26 @@ static void probe_req(struct ap* ap, const unsigned char* f, unsigned n)
     send_mgmt(ap, r, k);
 }
 
-/* another phone comes: does the one that is here keep the place? */
-static int place_taken(struct ap* ap)
+/* another phone comes (its try, or 0): does the one that is here keep the place? */
+static int place_taken(struct ap* ap, const struct ap_try* other)
 {
     const struct ap_sta* s = &ap->sta;
-    return s->state == 3 ? now(ap) - ap->used_ms < AP_IDLE_MS : s->state && now(ap) - s->last_rx_ms < AP_JOINING_MS;
+    const struct ap_try* t = try_of(ap, s->mac);
+    const long long here = now(ap) - ap->place_ms;
+    if (s->state == 3)
+        return now(ap) - ap->used_ms < AP_IDLE_MS;
+    if (!s->state || now(ap) - s->last_rx_ms >= AP_JOINING_MS)
+        return 0;
+    return (t ? t->held : 0) + here < AP_JOIN_MAX_MS ||
+           (other && other->held >= AP_JOIN_MAX_MS && here < AP_JOINING_MS);
 }
 
 static void auth_req(struct ap* ap, const unsigned char* f, unsigned n)
 {
     struct ap_sta* s = &ap->sta;
     unsigned char r[30];
-    unsigned alg, seq, status = 0;
+    unsigned alg, seq, status = 0, i;
+    struct ap_try* t;
     char m[18], m2[18];
     if (n < 30)
         return;
@@ -579,9 +613,11 @@ static void auth_req(struct ap* ap, const unsigned char* f, unsigned n)
     seq = get16le(f + 26);
     if (seq != 1)
         return;
+    if ((t = try_of(ap, f + 10)) != 0)
+        t->last = now(ap);   /* refused or not: it goes on */
     if (alg != 0)
         status = 13;   /* algorithm not supported (SAE, shared key) */
-    else if (s->state && memcmp(s->mac, f + 10, 6) && place_taken(ap)) {
+    else if (s->state && memcmp(s->mac, f + 10, 6) && place_taken(ap, t)) {
         /* a phone in use is not pushed out (PR 199); one that only sits here makes room, below */
         if (!ap->refused_ms || now(ap) - ap->refused_ms > 10000) {
             ap->refused_ms = now(ap);
@@ -596,10 +632,21 @@ static void auth_req(struct ap* ap, const unsigned char* f, unsigned n)
     if (!status) {
         if (s->state && !memcmp(s->mac, f + 10, 6) && s->state >= 2)
             sta_left(ap, 1, "authenticated again");
+        if (!s->state)
+            ap->place_ms = now(ap);
         sta_reset(ap);
         s->state = 1;
         memcpy(s->mac, f + 10, 6);
         s->last_rx_ms = now(ap);
+        if (!t) {   /* in the place of the one not heard of for longest */
+            t = ap->tries;
+            for (i = 1; i < AP_TRIES; ++i)
+                if (ap->tries[i].last < t->last)
+                    t = &ap->tries[i];
+            memcpy(t->mac, s->mac, 6);
+            t->held = 0;
+            t->last = now(ap);
+        }
         say(ap, "%s authenticated (open system)", mac_text(s->mac, m));
     }
     mgmt_header(ap, r, FC_AUTH, f + 10);
@@ -702,8 +749,11 @@ static void mgmt_in(struct ap* ap, const unsigned char* f, unsigned n)
     }
     if (memcmp(f + 4, ap->cfg.bssid, 6) || memcmp(f + 16, ap->cfg.bssid, 6))
         return;   /* not to us */
-    if (ap->sta.state && !memcmp(f + 10, ap->sta.mac, 6))
+    if (ap->sta.state && !memcmp(f + 10, ap->sta.mac, 6)) {
+        if (now(ap) - ap->sta.last_rx_ms >= AP_JOINING_MS)
+            place_over(ap);   /* after a silence it begins anew */
         ap->sta.last_rx_ms = now(ap);
+    }
     switch (sub) {
     case FC_AUTH:
         auth_req(ap, f, n);
@@ -792,7 +842,9 @@ static void data_in(struct ap* ap, const unsigned char* f, unsigned n)
     if (f[1] & FC1_PROTECTED) {
         unsigned long long pn = 0;
         int r;
-        if (s->state < 3 || n > sizeof(plain))
+        /* message 4 once more, after our second message 3: the phone has its keys by then and encrypts it (msdu_in lets only
+         * EAPOL through) */
+        if ((s->state < 3 && s->msg != 3) || n > sizeof(plain))
             return;
         r = ccmp_decrypt(s->ptk + PTK_TK, f, hl, n, plain, &pn);
         if (r < 0) {
@@ -847,8 +899,9 @@ void ap_rx(struct ap* ap, const unsigned char* f, unsigned n)
         return;
     type = (f[0] >> 2) & 3;
     /* the station's power management bit (11.2.3): in its management and data frames, repeated ones too: often the first
-     * try is the one that got lost (valinet/nbt-aacp 50397347) */
-    if (s->state >= 2 && n >= 16 && type != 1 && !memcmp(f + 10, s->mac, 6)) {
+     * try is the one that got lost (valinet/nbt-aacp 50397347). Only in one to us (a phone that sleeps for us looks for
+     * other networks meanwhile, on their channels) and not in a part of a frame: there the bit says nothing */
+    if (s->state >= 2 && n >= 16 && type != 1 && !memcmp(f + 4, ap->cfg.bssid, 6) && !(f[1] & FC1_MOREFRAG) && !memcmp(f + 10, s->mac, 6)) {
         const int doze = (f[1] & FC1_PM) != 0;
         if (doze != s->dozing) {
             s->dozing = doze;

@@ -17,6 +17,7 @@ here=$(cygpath -m "$(cd "$(dirname "$0")" && pwd)")
 root=$(cygpath -m "$(cd "$(dirname "$0")/../.." && pwd)")
 libs=$(cygpath -m "$(cd "$CARLIBS" && pwd)")
 cd "$root"
+grep -q "NBT: cut to the window" "$deps/lwip/core/tcp_in.c" || { echo "lwIP without our change: python prepare_carplay_deps.py --lwip $deps"; exit 1; }
 export QNX_HOST="$Q/host/win32/x86" QNX_TARGET="$Q/target/qnx6"
 bin="$QNX_HOST/usr/bin/ntoarmv7"
 gcc="$QNX_HOST/usr/lib/gcc/arm-unknown-nto-qnx6.5.0eabi/4.4.2"

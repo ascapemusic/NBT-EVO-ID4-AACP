@@ -70,6 +70,12 @@ struct ap_sta {
     unsigned long long rx_frames, tx_frames, rx_bad_mic, rx_replays, ps_dropped;
 };
 
+struct ap_try {   /* a phone that had the place and is not connected yet */
+    unsigned char mac[6];
+    long long held, last;    /* how long it had it, before this time; when it asked last (0: unused) */
+};
+#define AP_TRIES 16
+
 struct ap {
     struct ap_cfg cfg;
     struct ap_io io;
@@ -84,6 +90,8 @@ struct ap {
     long long refused_ms;            /* the last "refused" line in the log (one in 10 s) */
     int tim_bit;                     /* the TIM in the beacon has the station's AID set */
     unsigned long long rx_mgmt, rx_data, rx_other;
+    struct ap_try tries[AP_TRIES];   /* AP_JOIN_MAX_MS */
+    long long place_ms;              /* since when the station has the place */
 };
 
 int ap_init(struct ap* ap, const struct ap_cfg* cfg, const struct ap_io* io);   /* 0, -1 (PMK) */
@@ -98,5 +106,11 @@ void ap_deauth(struct ap* ap, unsigned reason);   /* the station (if any) */
  * keeps it, and so does one that came less than AP_IDLE_MS ago and may still be starting; one still joining for AP_JOINING_MS. */
 #define AP_IDLE_MS 15000
 #define AP_JOINING_MS 3000
+/* and no longer than this in all: anyone in range can say every few seconds that it wants to join, without the password. One
+ * that has had it that long makes room at once for a phone that has not, for as long as it goes on asking (AP_JOIN_AGAIN_MS
+ * without a word end that); two such give each other AP_JOINING_MS. Kept for the last AP_TRIES addresses: one device can ask
+ * with several in turn. */
+#define AP_JOIN_MAX_MS 6000
+#define AP_JOIN_AGAIN_MS 30000
 
 #endif

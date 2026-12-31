@@ -55,6 +55,9 @@ struct Unit {
     std::string log;
     uint8_t addr[6];
 } g_u;
+static std::string g_synced;       // what the kept file held when the disk was told to write everything
+static int g_syncs = 0;
+extern "C" void sync() throw() { ++g_syncs; g_synced = get("phone-ticks.off"); }
 static uint32_t now32() { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 static bool asked(uint32_t id, const std::vector<uint8_t>& p, void*) {
     if (id != kReqProcessMessage) return true;
@@ -67,7 +70,7 @@ static bool asked(uint32_t id, const std::vector<uint8_t>& p, void*) {
     g_u.log += t;
     memcpy(g_u.addr, &m.data[2], 6);
     // written before anything is taken off
-    if (m.fkt == 0xC13 && !(m.data[8] & 0x03)) assert(get("phone-ticks.off") != "-");
+    if (m.fkt == 0xC13 && !(m.data[8] & 0x03)) assert(get("phone-ticks.off") != "-" && g_synced == get("phone-ticks.off"));
     if (!g_u.alive) return true;
     uint8_t r[9];
     memcpy(r, &m.data[0], 9);
@@ -115,7 +118,7 @@ static void testBoth() {
     assert(get("phone-ticks.off") == "a0:00:00:00:00:01 03\n" && get("mark") == "both\n");
     struct stat st; assert(!stat(file("phone-ticks.off").c_str(), &st) && (st.st_mode & 077) == 0);
     r.run(600000, true);
-    assert(told() == "");                                     // once
+    assert(told() == "" && g_syncs == 1);                     // once
     rm("bt-phone");
     r.run(3500, false);
     assert(told() == "" && r.k.off());                        // another session may follow at once
@@ -270,6 +273,34 @@ static void testPowerCut() {
         r.run(250, false);
         r.k.stop();
         assert(get("phone-ticks.off") != "-");
+    }
+    {   // refused for a while after our start: not taken as given back, asked for again
+        put("phone-ticks.off", "a0:00:00:00:00:01 03\n");
+        Rig r(true, 0);
+        g_u.refuses = true;
+        r.run(60000, false);
+        assert(get("phone-ticks.off") == "a0:00:00:00:00:01 03\n" && r.k.off());
+        g_u.refuses = false;
+        r.run(70000, false);
+        const std::string s = told();
+        assert(s.size() > 18 && s.substr(s.size() - 18) == "13:03 11:03 11:01 " && g_u.sel == 3 && get("phone-ticks.off") == "-" && !r.k.off());
+    }
+    {   // refused for good: kept for the next start
+        put("phone-ticks.off", "a0:00:00:00:00:01 03\n");
+        Rig r(true, 0);
+        g_u.refuses = true;
+        r.run(900000, false);
+        assert(!r.k.off() && get("phone-ticks.off") == "a0:00:00:00:00:01 03\n" && get("mark") == "-");
+    }
+    {   // refused after our start while another iPhone's session waits: one try, then it is the other one's turn
+        put("phone-ticks.off", "b0:00:00:00:00:02 03\n");
+        Rig r(true, 0);
+        g_u.refuses = true;
+        session("both");
+        r.run(20000, true);
+        assert(get("phone-ticks.off").compare(0, 2, "a0") == 0);   // the other one's session is at work: his ticks are taken off
+        g_u.refuses = false;
+        rm("bt-phone");
     }
     put("phone-ticks.off", "rubbish\n");
     {

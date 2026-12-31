@@ -649,6 +649,13 @@ static void rtw_usb_rx_handler(struct work_struct *work)
 				goto skip_packet;
 			}
 
+			if (skb_len > (u32)(rx_skb->data + rx_skb->len - rx_desc)) {	/* more than has come */
+				rtw_dbg(rtwdev, RTW_DBG_USB,
+					"packet of %u goes past the transfer\n",
+					skb_len);
+				break;
+			}
+
 			skb = alloc_skb(skb_len, GFP_ATOMIC);
 			if (!skb) {
 				rtw_dbg(rtwdev, RTW_DBG_USB,

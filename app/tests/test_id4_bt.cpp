@@ -2,6 +2,7 @@
 // Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 // Host test: the iDrive 4 Bluetooth start (id4_bt.hpp). The hotspot replies were recorded on the unit; the Bluetooth
 // messages are built from the parameter lists in its libraries. The whole sequence runs in tests/test_id4_bt_run.sh.
+#include "gcf_client.hpp"
 #include "id4_bt.hpp"
 #include "wireless_setup.hpp"
 
@@ -18,6 +19,19 @@ static void pureTests() {
     CHECK(nbt::id4Int("RESP me:9 NWS_IEEE80211_getChannel interface='uap0' channel=6 result=0;", "channel") == 6);
     CHECK(nbt::id4Int("RESP me:9 NWS_IEEE80211_getChannel interface='uap0' channel=6 result=2004;", "channel") == -1);
     CHECK(nbt::id4Int("", "channel") == -1);
+    // an answer to an earlier call is not this one's; one without a number is
+    CHECK(nbt::gcfAnswers("RESP me_1:8 BSS_USPP_Connect error=BSS_USPP_OK;", "me_1", "8", "BSS_USPP_Connect"));
+    CHECK(!nbt::gcfAnswers("RESP me_1:7 BSS_USPP_Connect error=BSS_USPP_ERROR_DEFAULT;", "me_1", "8", "BSS_USPP_Connect"));
+    CHECK(!nbt::gcfAnswers("RESP me_1:80 BSS_USPP_Connect error=BSS_USPP_OK;", "me_1", "8", "BSS_USPP_Connect"));
+    CHECK(nbt::gcfAnswers("RESP me_1 BSS_USPP_Connect error=BSS_USPP_OK;", "me_1", "8", "BSS_USPP_Connect"));
+    CHECK(!nbt::gcfAnswers("EVNT me_1 NAME=BSS_USPP_Connect;", "me_1", "8", "BSS_USPP_Connect"));
+    CHECK(!nbt::gcfAnswers("CALL me_1:8 BSS_USPP_Connect ;", "me_1", "8", "BSS_USPP_Connect"));
+    // a name or password with a ' of its own is cut off
+    CHECK(nbt::gcfWhole(ssid, "ssid") && nbt::gcfWhole("RESP me:7 X ssid='BMW 1';", "ssid"));
+    CHECK(!nbt::gcfWhole("RESP me:7 X ssid='Tom's BMW' result=0;", "ssid") && !nbt::gcfWhole("RESP me:7 X ssid='Boys' car' result=0;", "ssid"));
+    CHECK(!nbt::gcfWhole("RESP me:7 X result=0;", "ssid"));
+    CHECK(nbt::gcfWhole("RESP me:7 X keylist={ 'a=b c' } keyindex=0 result=0;", "keylist") && nbt::gcfWhole("RESP me:7 X keylist={  } keyindex=0 result=2036;", "keylist"));
+    CHECK(nbt::gcfWhole("RESP me:7 X keylist={ 'a', 'b' } result=0;", "keylist") && !nbt::gcfWhole("RESP me:7 X keylist={ 'Tom's' } keyindex=0 result=0;", "keylist"));
     nbt::Id4Ap a1, a2;
     a1.ssid = v; a1.broadcast = 1; a1.channel = 6; a1.encryption = 0; a1.dhcp = 2;
     CHECK(nbt::id4ApFromText(nbt::id4ApText(a1), a2) && nbt::id4ApText(a1) == nbt::id4ApText(a2) && a2.ssid == v && a2.dhcp == 2);

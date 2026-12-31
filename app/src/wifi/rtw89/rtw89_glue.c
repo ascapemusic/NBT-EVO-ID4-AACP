@@ -392,15 +392,29 @@ void ieee80211_rx_napi(struct ieee80211_hw* hw, struct ieee80211_sta* sta, struc
 int usb_control_msg(struct usb_device* d, unsigned pipe, u8 request, u8 type, u16 value, u16 index, void* data, u16 size,
                     int timeout_ms)
 {
+    static volatile int failed;   /* the request before this one */
+    const long long t0 = rtw88_ms();
     int rc;
     (void)d, (void)pipe;
     if (g.gone)
         return -ENODEV;
+    if (size == 4 && request == RTW89_USB_VENQT && type == RTW89_USB_VENQT_WRITE && value == R_AX_PAD_CTRL2 && !index)
+        return size;   /* the USB 3 switch, after a read that failed: not done */
     rc = wusb_ctrl(g.u, type, request, value, index, data, size, (unsigned)timeout_ms);
     if (rc == -ENXIO) {
         g.gone = 1;
         return -ENODEV;
     }
+    if (rc != size) {
+        /* after five failures in a row, which take no time when each is an error at once, rtw89 would leave the stick alone for
+         * good. Whether it hangs is found out over some seconds, in wifi_usb.c: it is gone then, above */
+        if (failed && rtw88_ms() - t0 < 100)   /* one alone does not hold up a stick that works */
+            usleep(100000);
+        failed = 1;
+        if (g.hw)
+            atomic_set(&rtw89_usb_priv((struct rtw89_dev*)g.hw->priv)->continual_io_error, 0);
+    } else
+        failed = 0;
     if (rc == 4 && request == RTW89_USB_VENQT && type == RTW89_USB_VENQT_READ && value == R_AX_PAD_CTRL2 && !index) {
         u32 v = get_unaligned_le32(data);
         v = (v & ~(u32)B_AX_MATCH_CNT) | FIELD_PREP(B_AX_MATCH_CNT, USB_SWITCH_DELAY);
@@ -445,7 +459,8 @@ int usb_submit_urb(struct urb* u, gfp_t f)
         g.gone = 1;
         return -ENODEV;
     }
-    u->status = rc ? -EIO : 0;
+    /* as Linux ends a transfer that was taken back, or not understood: any other error is "unplugged" to rtw89, for good */
+    u->status = !rc ? 0 : rc == ETIMEDOUT ? -ECONNRESET : -EPROTO;
     u->actual_length = rc ? 0 : u->transfer_buffer_length;
     (u->complete)(u);
     return 0;

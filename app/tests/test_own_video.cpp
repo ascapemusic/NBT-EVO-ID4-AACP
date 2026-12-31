@@ -218,8 +218,9 @@ int main() {
     frame(v, true);
     assert(g_calls == 1 && g_lastInput.size() == sizeof(kConfig) + 7 && !memcmp(g_lastInput.data(), kConfig, sizeof(kConfig)));
     g_surface = false; v.service();
-    assert(g_order == "256(0x100),");                                          // LayerManager has no surface yet
+    assert(g_order == "256(0x100)," && !v.onScreen());                         // LayerManager has no surface yet
     g_surface = true; v.service();
+    assert(v.onScreen() && !v.gaveUp());                                       // from here on the controller is the phone's
     assert(g_order == "1282(0x502), 256(0x100)," && g_lmVisible);
     assert(g_lmLog.find("source region 32 24 1280 480") != std::string::npos);
     assert(g_lmLog.find("surface 256 visibility 0") == std::string::npos);
@@ -236,7 +237,7 @@ int main() {
 
     // Reverse gear: off the screen, and nothing left that holds the video pipeline.
     v.setVisible(false);
-    assert(g_order == "256(0x100)," && !g_lmVisible);
+    assert(g_order == "256(0x100)," && !g_lmVisible && !v.onScreen());
     v.setScreenBlocked(true);
     assert(closed() && v.decoderParked() && !v.copyPicture(y, uv, 1280, 480));
     assert(!v.prepareForSession() && closed() && v.decoderParked());           // also for a session that starts now
@@ -265,11 +266,11 @@ int main() {
     g_noEngine = 1;
     int tries = 0;
     while (v.decoderParked() && tries < 20) { v.prepareForSession(); ++tries; }
-    assert(tries < 20 && closed());
+    assert(tries < 20 && closed() && v.gaveUp());
     g_noEngine = 0;
     assert(!v.prepareForSession());
     v.endSession();
-    assert(v.prepareForSession());
+    assert(v.prepareForSession() && !v.gaveUp());
 
     // An iPhone's CarPlay (480 rows) after Android Auto (720): the open decoder is for the wrong size and is rebuilt, the
     // next picture has to be a keyframe, the same part of the picture is shown; the same size again keeps the decoder.

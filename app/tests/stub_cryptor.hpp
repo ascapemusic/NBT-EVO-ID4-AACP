@@ -14,6 +14,7 @@ public:
     AACryptor() {}
     void setAnyPeer(bool) {}
     bool refused() const { return false; }
+    bool failed() const { return false; }
     bool init() { return true; }
     void cleanup() {}
     bool startHandshake(std::vector<uint8_t>&) { return false; }

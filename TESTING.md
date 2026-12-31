@@ -1,9 +1,26 @@
 # What to try in a car
 
-Versions 1.0 to 1.7.6 have been tested in cars. M3 works in a BMW F22 with `NBTevo_C14484J` and CarPlay. For M1 a MINI and that F22 have shown that our program gets the gear at its start; nobody has reported on R selected before our program runs. N3 works in a BMW F34 with `NBTevo_E16382A` and Android Auto, in a BMW F36 with `NBTevo_E16202A` and CarPlay and in a MINI with `NBTevo_E17235A` and CarPlay, and N5 in a BMW F36. Z5 to Z8 work in a MINI with CarPlay without a cable (Z6 without a route). Z2 and Z3 work in a BMW F36 by cable, in the head-up display. X1 to X3 work in a MINI with CarPlay without a cable, and X4 with CarPlay. In a BMW F36 with 1.7.2 F works for music, and T with
+Versions 1.0 to 1.8 have been tested in cars. M3 works in a BMW F22 with `NBTevo_C14484J` and CarPlay. For M1 a MINI and that F22 have shown that our program gets the gear at its start; nobody has reported on R selected before our program runs. N3 works in a BMW F34 with `NBTevo_E16382A` and Android Auto, in a BMW F36 with `NBTevo_E16202A` and CarPlay and in a MINI with `NBTevo_E17235A` and CarPlay, and N5 in a BMW F36. Z5 to Z8 work in a MINI with CarPlay without a cable (Z6 without a route). Z2 and Z3 work in a BMW F36 by cable, in the head-up display. X1 to X3 work in a MINI with CarPlay without a cable, and X4 with CarPlay. In a BMW F36 with 1.7.2 F works for music, and T with
 Side View. A Wi-Fi adapter (W2 to W5, without details) works in a BMW 428i. The other steps in the first eight tables have no report from a car yet. The tables after them are for another car or software, and to see that what worked before still does. Reports are welcome, good and bad.
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
+
+**New in 1.8.1**
+
+| | Do this | Should happen |
+|---|---|---|
+| J1 | Connect each phone as you always do, without a cable, by cable or over a USB Wi-Fi adapter. Three times, also after the car has slept | It connects as before, not slower |
+| J2 | CarPlay with its own sound: music, Siri, directions and a call. Then walk away with the iPhone and come back | All of it works as before |
+| J3 | "Start with the car" on: start the car and press Stop within 20 seconds | It stays off |
+| J4 | Parked, gear in P: Reboot head unit, twice | The head unit restarts as before. If the menu says *No reboot now*: Save logs |
+| J5 | Finish a route, then start another one. A 6WA or 6WB cluster | The new route begins with its own arrow |
+| J6 | A phone's picture on the screen: select R, then the side view camera if you have one, then drive on | The camera is there at once each time, and the phone's picture comes back |
+| J7 | A USB Wi-Fi adapter plugged in, no phone near for half an hour, then a phone | It connects as before |
+| J8 | Save logs with the installer, and look for the names of your hotspot and phones | They are taken out |
+| J9 | A 6WA cluster that showed no song so far: Settings > **Song in cluster** On, **Cluster** on Automatic, no route running. Play a song for 3 minutes. Then the same with **Cluster** on 6WA | The song shows in the cluster or the head-up display, at the latest after about 2 minutes. If not: Save logs while it plays |
+| J10 | CarPlay by cable: pull the cable out for a second, plug it in again, and wait half a minute | CarPlay comes back and stays |
+| J11 | CarPlay's own sound without a cable: choose iDrive's radio, then go back to CarPlay and press play on its screen | The radio plays until then, and the music comes back |
+| J12 | "Phone to front: Never": connect an Android phone, then press Open | The phone's picture comes, and the controller works it |
 
 **New in 1.8**
 
@@ -148,7 +165,7 @@ Save the logs after W2 and W3, whatever happened: `nbt-aad-id4-wifi.log` names t
 
 | | Do this | Should happen |
 |---|---|---|
-| 1 | Both entries in the menu > About | Version: 1.7.6 beta |
+| 1 | Both entries in the menu > About | The same version as at the top of the installer's window |
 | 2 | Forget the car on the iPhone and pair it again | It pairs at the first try |
 | 3 | Watch the status line in the menu while a phone connects | It names the steps. Once the phone is there, they are gone |
 | 4 | Settings > Day / night: Day, Night, then Automatic with the lights on and off | The look changes. Automatic: night with the lights on |

@@ -23,7 +23,9 @@ const struct wusb_id* wusb_present(void);
 /* attach to it, its pipes: 0 = none (logged) */
 struct wusb* wusb_open(void);
 int wusb_gone(const struct wusb* u);   /* unplugged (or a transfer found it gone) */
-int wusb_wedged(const struct wusb* u); /* a bulk-out abort did not end: pipe stuck, must reset */
+int wusb_wedged(const struct wusb* u); /* a bulk-out abort did not end, or the stick hangs (wifi_usb.c): must reset */
+void wusb_give_up(struct wusb* u);     /* its driver has given it up and does nothing any more: as if it hangs */
+void wusb_stopping(void);              /* the program ends (from a signal handler): a silent stick is not waited for long */
 unsigned wusb_nout(const struct wusb* u);   /* bulk-out pipes */
 unsigned wusb_nin(const struct wusb* u);    /* bulk-in pipes (up to 4) */
 unsigned wusb_ep(const struct wusb* u, int in, unsigned i);   /* bulk pipe i's endpoint address, in descriptor order */

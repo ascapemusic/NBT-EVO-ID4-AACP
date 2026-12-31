@@ -80,6 +80,7 @@ bool lastLinkSpokeWpp();
 // The phone said on the last link that it did not get into the Wi-Fi (WifiConnectStatus, e.g. -11): it will not connect,
 // so there is nothing to wait for. false again once it reports success.
 bool lastJoinFailed();
+bool wppSpokeWithin(int ms);   // an Android phone said something in the last ms, over its Bluetooth link to the car
 } // namespace nbt
 
 #endif // WIRELESS_SETUP_HPP

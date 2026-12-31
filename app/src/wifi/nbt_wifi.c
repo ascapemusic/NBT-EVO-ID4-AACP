@@ -115,6 +115,8 @@ static const struct wifi_drv* drv_of(int chip)
 
 static volatile int g_stop;
 static pthread_mutex_t g_log = PTHREAD_MUTEX_INITIALIZER;
+static unsigned g_log_new;   /* bytes since log_again() has looked: a flood of frames writes a lot in 30 s */
+static void log_again_locked(void);
 
 void say(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void say(const char* fmt, ...)
@@ -125,9 +127,11 @@ void say(const char* fmt, ...)
     pthread_mutex_lock(&g_log);
     printf("%5ld.%03ld ", (long)ts.tv_sec % 100000, ts.tv_nsec / 1000000);
     va_start(ap, fmt);
-    vprintf(fmt, ap);
+    g_log_new += 11u + (unsigned)vprintf(fmt, ap);
     va_end(ap);
     putchar('\n');
+    if (g_log_new >= 256u * 1024u)
+        log_again_locked();
     pthread_mutex_unlock(&g_log);
 }
 
@@ -377,15 +381,21 @@ static void ap_file(int up)
 }
 
 /* days without a restart must not fill the memory: the log starts again at 1 MB (as src/ram_log.hpp) */
-static void log_again(void)
+static void log_again_locked(void)
 {
     struct stat st;
-    pthread_mutex_lock(&g_log);
+    g_log_new = 0;
     fflush(stdout);
     if (!fstat(1, &st) && S_ISREG(st.st_mode) && st.st_size >= 1024 * 1024 && !ftruncate(1, 0)) {
         lseek(1, 0, SEEK_SET);
         printf("[Log] 1 MB was full: started again\n");
     }
+}
+
+static void log_again(void)
+{
+    pthread_mutex_lock(&g_log);
+    log_again_locked();
     pthread_mutex_unlock(&g_log);
 }
 
@@ -796,6 +806,7 @@ static void stopped(int s)
 {
     (void)s;
     g_stop = 1;
+    wusb_stopping();
 }
 
 static int run(const struct wifi_conf* conf, const struct wifi_fw* fw, unsigned nfw, const struct wusb_id* id,
@@ -810,7 +821,7 @@ static int run(const struct wifi_conf* conf, const struct wifi_fw* fw, unsigned 
     int rc, left = 0;
     /* the configured one is 36 unless wifi.conf says otherwise: not for a 2.4 GHz stick */
     const unsigned channel = id->rtw88 == WIFI_CHIP_R88EU && conf->channel > 14 ? CHANNEL_24 : conf->channel;
-    long long next_stats = ms_now() + 30000, next_tick = 0, next_beacon = 0;
+    long long next_stats = ms_now() + 30000, next_tick = 0, next_beacon = 0, next_probe = ms_now() + 15000;
     memset(&g_sc, 0, sizeof(g_sc));
     memset(&health, 0, sizeof(health));
     *need_exit = 0;
@@ -901,8 +912,7 @@ static int run(const struct wifi_conf* conf, const struct wifi_fw* fw, unsigned 
         rc = -1;
         goto out;
     }
-    say("wifi: access point \"%s\" up on channel %u, BSSID %s, WPA2-PSK (CCMP)", cfg.ssid, cfg.channel,
-        mac_text(cfg.bssid, m));
+    say("wifi: access point up on channel %u, BSSID %s, WPA2-PSK (CCMP)", cfg.channel, mac_end(cfg.bssid, m));
     pthread_mutex_lock(&g_link_m);   /* link_thread() reads it, maybe on another processor core */
     memset(&g_up, 0, sizeof(g_up));
     g_up.channel = cfg.channel;
@@ -924,6 +934,11 @@ static int run(const struct wifi_conf* conf, const struct wifi_fw* fw, unsigned 
             pthread_mutex_lock(&g_ap_m);
             ap_tick(&g_ap);
             pthread_mutex_unlock(&g_ap_m);
+        }
+        if (t >= next_probe) {   /* a stick that hangs says nothing, as one with no phone near: the beacon is given to it again */
+            next_probe = t + 15000;
+            if (!g_ap.sta.state)
+                g_beacon_dirty = 1;
         }
         if (g_beacon_dirty && t >= next_beacon) {
             if (wifi_health_beacon(&health, push_beacon() == 0)) {
@@ -1135,7 +1150,7 @@ int main(int argc, char** argv)
         }
         wifi_ssid_auto(&conf, (unsigned)bt[4] << 8 | bt[5]);
     }
-    say("wifi: \"%s\", channel %u, country %s (%s)", conf.ssid, conf.channel, conf.country, conf_path);
+    say("wifi: channel %u, country %s (%s)", conf.channel, conf.country, conf_path);
     if (relay_start(RELAY_PORT, aa_port, relay_to_air))
         say("relay: could not start: no Android Auto over this stick");
     if (pthread_create(&lw, 0, link_writer, 0) || pthread_create(&lt, 0, link_thread, 0))

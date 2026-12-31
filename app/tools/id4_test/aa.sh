@@ -47,6 +47,8 @@ CPNAV=$D/nbt-carplay-nav.state   # the iPhone's directions; Android Auto's are i
 CPLOG=$D/nbt-aad-id4-cp.log
 CPBTPID=$D/nbt-aad-id4-cpbt.pid
 CPBTLOG=$D/nbt-aad-id4-cpbt.log
+WFOLD=$D/nbt-aad-id4-wifi.old    # the pid of an nbt-wifi that did not go at the last stop: not waited for again
+CPOLD=$D/nbt-aad-id4-cp.old      # the pid of an nbt-carplay that did not go at the last stop: it does not count as running
 CPCFG=$D/nbt-aad-id4-cp.cfg      # hotspot name and password for nbt-carplay; gone after stop
 AAON=$D/nbt-aad-id4.aa-on        # Android Auto is switched on; the word in it: usb, wlan, bt or stick
 CPON=$D/nbt-aad-id4.cp-on        # CarPlay is switched on; the word in it: usb, bt or stick
@@ -64,6 +66,10 @@ ANN=$D/nbt-aad-id4.announce      # there: the Bluetooth helper announces Android
 LOCK=$D/nbt-aad-id4.lock         # one change at a time: both entries may start with the car
 GUARD=$HERE/start.guard          # quick restarts of the head unit in a row (guard)
 GUARD1=$D/nbt-aad-id4.guard      # this start of the head unit: ok, blocked or lifted
+AALATER=$D/nbt-aad-id4.aa-later  # "Start with the car" waits (later); Stop takes it away, and nothing starts then
+CPLATER=$D/nbt-aad-id4.cp-later
+GEAR=$D/nbt-aad-gear             # "gear <n>", from the menu
+NOBOOT=$D/nbt-aad-id4.no-reboot  # why the last reboot did not happen: gear, update or failed. The menu shows it
 LM=/opt/sys/bin/LayerManagerControl
 PATH=/bin:/usr/bin:/sbin:/usr/sbin:/opt/sys/bin
 LD_LIBRARY_PATH=/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/mm/lib:/opt/os/lib:/opt/car/lib
@@ -76,6 +82,16 @@ running() {
     [ -n "$pid" ] || return 1
     case "`pidin -p $pid ar 2>/dev/null`" in *nbt-aad-id4*|*nbt-carplay*|*nbt-wifi*) return 0 ;; esac
     return 1
+}
+# KILL for the one in the pid file $1 ($pid, from running), $2: s it has for that. One that waits for the video or the USB goes only when that lets go of
+# it: then its pid file stays, so that nobody takes it for gone and starts a second one beside it. 1 = still there.
+# (nbt-wifi and the cluster: a new one is started all the same; nbt-wifi gets the adapter once the old one lets go of it.)
+kill_it() {
+    kill -KILL $pid
+    k=0
+    while running $1 && [ $k -lt ${NBT_GONE_S:-${2:-30}} ]; do sleep 1; k=$((k+1)); done
+    if running $1; then echo "WARNING: pid $pid is still there $k s after that"; return 1; fi
+    return 0
 }
 # Replaces the (sub)shell, so that $! is the program itself.
 helper() {
@@ -106,10 +122,10 @@ have_carplay() { [ "$BIN" != $D/nbt-aad-id4 ] && [ -x $CPBIN ]; }
 cp_usb() { grep "^usb" $CPON >/dev/null 2>&1; }           # CarPlay is on, by cable
 cp_stick() { grep "^stick" $CPON >/dev/null 2>&1; }       # CarPlay is on, over a USB Wi-Fi stick
 cp_hotspot() { [ -f $CPON ] && ! cp_usb && ! cp_stick; }                # CarPlay is on, over the hotspot
-cp_up() { running $CPPID && { cp_usb || running $CPBTPID; }; }
+cp_up() { running $CPPID && [ "`cat $CPOLD 2>/dev/null`" != $pid ] && { cp_usb || running $CPBTPID; }; }
 # In $HERE: it reads the file car.brand there.
 start_carplay() {
-    stop_carplay
+    stop_carplay || return 1
     rm -f $CPBTLOG
     sound=--sound; [ -f $CPSOUND ] && sound=
     if cp_usb; then
@@ -139,19 +155,26 @@ start_carplay() {
     stop_carplay
     return 1
 }
-# Both end by themselves: the Bluetooth part takes its services back first.
+# Both end by themselves: the Bluetooth part takes its services back first. 1 = nbt-carplay is still there.
 stop_carplay() {
+    rc=0
     for f in $CPPID $CPBTPID; do
         if running $f; then
+            [ "`cat $CPOLD 2>/dev/null`" = $pid ] && { rc=1; continue; }     # has had its KILL
             kill -TERM $pid
             n=0
             while running $f && [ $n -lt 30 ]; do sleep 1; n=$((n+1)); done
-            if running $f; then echo "CarPlay: no answer after $n s: killed"; kill -KILL $pid; fi
+            if running $f; then
+                echo "CarPlay: no answer after $n s: killed"
+                if ! kill_it $f && [ $f = $CPPID ]; then echo $pid > $CPOLD; rc=1; continue; fi
+            fi
         fi
         rm -f $f
     done
+    [ $rc = 0 ] && rm -f $CPOLD
     [ -f $D/nbt-carplay-address ] && $CPBIN --address-off   # killed: its second address on the hotspot (--sound)
     rm -f $CPCFG $D/nbt-carplay-*       # its own files in RAM
+    return $rc
 }
 
 # nbt-wifi, started again when it ends by itself: it does so when the unit's USB does not let go of a transfer. The token in
@@ -184,12 +207,13 @@ mine() { [ "`cat $WFON 2>/dev/null`" = $$ ]; }
 stop_wifi() {
     rm -f $WFON
     if running $WFPID; then
+        [ "`cat $WFOLD 2>/dev/null`" = $pid ] && return 1       # has had its KILL
         kill -TERM $pid
         n=0
         while running $WFPID && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
-        if running $WFPID; then echo "USB Wi-Fi adapter: no answer after $n s: killed"; kill -KILL $pid; fi
+        if running $WFPID; then echo "USB Wi-Fi adapter: no answer after $n s: killed"; kill_it $WFPID 5 || { echo $pid > $WFOLD; rm -f $D/nbt-wifi-ap; return 1; }; fi
     fi
-    rm -f $WFPID $D/nbt-wifi-ap
+    rm -f $WFPID $WFOLD $D/nbt-wifi-ap
 }
 
 # It clears what it drew on the way out.
@@ -198,7 +222,7 @@ stop_cluster() {
         kill -TERM $pid
         n=0
         while running $CLPID && [ $n -lt 8 ]; do sleep 1; n=$((n+1)); done
-        if running $CLPID; then echo "cluster: no answer after $n s: killed"; kill -KILL $pid; fi
+        if running $CLPID; then echo "cluster: no answer after $n s: killed"; kill_it $CLPID 5 || return 1; fi
     fi
     rm -f $CLPID
 }
@@ -215,7 +239,7 @@ stop_logs() {       # it copies what is new once more
         kill -TERM $pid
         n=0
         while running $LGPID && [ $n -lt 10 ]; do sleep 1; n=$((n+1)); done
-        running $LGPID && kill -KILL $pid
+        if running $LGPID; then kill_it $LGPID 5 || return 1; fi
     fi
     rm -f $LGPID
 }
@@ -255,7 +279,7 @@ set_env() {
     NBT_CALLS=0; [ -f $HERE/carplay-calls.on ] && NBT_CALLS=1    # the iPhone's calls for the cluster: nbt-carplay asks for them
     NBT_MINI=0; [ -f $HERE/mini-screen.on ] && NBT_MINI=1        # "MINI screen": 40 px black left and right in both phones' picture
     export NBT_DRIVER_SIDE NBT_CALLS NBT_MINI
-    [ -f $HERE/settings ] && [ "$BIN" != $D/nbt-aad-id4 ] && set -- `grep '^NBT_[A-Z0-9_]*=[^ ]*$' $HERE/settings` "$@"
+    [ -f $HERE/settings ] && [ "$BIN" != $D/nbt-aad-id4 ] && set -- `grep '^NBT_[A-Z0-9_]*=[^ ]*$' $HERE/settings | grep -v '^NBT_WIRELESS='` "$@"   # that one is ours
     for a in "$@"; do
         case "$a" in
         NBT_WIRELESS=*) echo "refused: $a"; rm -f $AAON; exit 2 ;;
@@ -272,7 +296,7 @@ set_env() {
 
 # One change at a time. Gone after a restart of the unit (RAM); one left by a killed aa.sh is taken away.
 # Found empty or gone, it has just been given back or is being taken: nothing is removed then, or the next one loses its lock.
-lock() {
+lock() {   # $1: reboot = the menu waits for a reason
     n=0; gone=0; free=0
     while [ $n -lt 150 ]; do
         ( set -C; echo $$ > $LOCK ) 2>/dev/null && { trap 'rm -f $LOCK' 0; return 0; }
@@ -290,6 +314,7 @@ lock() {
         [ $gone -ge 3 ] && { echo "no lock possible: going on without"; return 0; }
     done
     echo "another start or stop has not ended after $n s"
+    [ "$1" = reboot ] && no_reboot failed "no lock"
     exit 1
 }
 wanted() { [ -f $AAON ] || [ -f $CPON ]; }
@@ -329,7 +354,7 @@ start_daemon() {
 watch_daemon() {
     echo $1 > $WATCH
     (   trap - 0; trap "" 1
-        last=; still=0
+        last=; still=0; said=
         while sleep ${NBT_WATCH_S:-5}; do
             who=; [ -f $WATCH ] && read who < $WATCH
             [ "$who" = $1 ] || exit 0
@@ -339,8 +364,15 @@ watch_daemon() {
                 last=$beat
                 case "$beat" in ''|0|00000) still=0 ;; esac      # not running yet, or one that does not count
                 [ $still -ge 5 ] || continue
-                echo "nbt-aad (pid $1) hangs: ended" >> $WATCHLOG
-                kill -KILL $1; sleep 1
+                [ -n "$said" ] || echo "nbt-aad (pid $1) hangs: ended" >> $WATCHLOG
+                kill -KILL $1
+                # one that waits for the video or the USB goes only when that lets go of it: a second one beside it helps nobody
+                n=0
+                while kill -0 $1 2>/dev/null && [ $n -lt ${NBT_GONE_S:-60} ]; do sleep 1; n=$((n+1)); done
+                if kill -0 $1 2>/dev/null; then
+                    [ -n "$said" ] || echo "nbt-aad (pid $1) is still there after $n s: started again once it has gone" >> $WATCHLOG
+                    said=1; still=0; continue
+                fi
             fi
             exec sh $HERE/${0##*/} revive $1
         done
@@ -354,17 +386,21 @@ revive() {
     if [ $n -ge 3 ]; then echo "nbt-aad (pid $1) ended by itself again: left alone now" >> $WATCHLOG; return 1; fi
     echo $((n+1)) > $AGAIN
     echo "nbt-aad (pid $1) ended by itself: started again, $((n+1)) of 3" >> $WATCHLOG
-    rm -f $PIDF
+    rm -f $PIDF $D/nbt-aad-nav.state      # its last arrow
     apply
 }
-stop_daemon() {
+stuck=
+stop_daemon() {     # 1 = it is still there
     rm -f $WATCH
     stop_cluster
     if running; then
+        [ "$pid" = "$stuck" ] && return 1       # waited for already, a moment ago
         kill -TERM $pid
         n=0
         while running && [ $n -lt 15 ]; do sleep 1; n=$((n+1)); done
-        if running; then echo "no answer after $n s: killed"; kill -KILL $pid; sleep 1
+        if running; then
+            echo "no answer after $n s: killed"
+            kill_it $PIDF || { stuck=$pid; rm -f $MODEF; return 1; }     # no $MODEF: the next start ends it first (apply)
         else echo "stopped after $n s"; fi
     else
         echo "not running"
@@ -373,13 +409,13 @@ stop_daemon() {
 }
 stop_all() {
     rm -f $AAON $CPON $ANN
-    stop_carplay
-    stop_daemon
+    left=0
+    stop_carplay || left=1
+    stop_daemon || left=1
     stop_wifi
-    stop_bt
-    rc=$?
+    stop_bt || left=1
     stop_logs
-    return $rc
+    return $left
 }
 # An Android Auto phone is on right now (the last word of nbt-aad's record).
 aa_phone() {
@@ -401,7 +437,7 @@ apply() {
     start_logs
     case "$aa" in bt) echo on > $ANN ;; stick) echo stick > $ANN ;; *) rm -f $ANN ;; esac
     [ -f $CPON ] || stop_carplay
-    if running && [ "`cat $MODEF 2>/dev/null`" != $how ]; then stop_daemon; fi
+    if running && [ "`cat $MODEF 2>/dev/null`" != $how ]; then stop_daemon || { watch_daemon $stuck; return 1; }; fi     # started again once it has gone
     if [ "$aa" = stick ] || cp_stick; then start_wifi || return 1; else stop_wifi; fi
     hs=0
     if [ "$aa" = bt ] || cp_hotspot; then hs=1; fi
@@ -437,7 +473,7 @@ guard() {
     [ -f $GUARD ] && read fast rest < $GUARD
     case "$fast" in ''|*[!0-9]*) fast=0 ;; esac
     if [ $fast -ge 3 ]; then
-        echo 0 > $GUARD; echo blocked > $GUARD1
+        disk 0; echo blocked > $GUARD1
         echo "restart guard: 3 quick restarts in a row with a phone, not started with the car this time"
         return 1
     fi
@@ -451,7 +487,8 @@ guard() {
     return 0
 }
 phone_on() { [ -f $D/nbt-aad-state ] && read st rest < $D/nbt-aad-state && [ "$st" = connected ]; }
-keep() { [ -f $GUARD1 ] && { echo $1 > $GUARD; sync; } 2>/dev/null; }   # on the disk at once, if the unit has the command
+disk() { { echo $1 > $GUARD; sync; } 2>/dev/null; }     # at once, if the unit has the command: the next start may be close
+keep() { [ -f $GUARD1 ] && disk $1; }
 guard_lift() { rm -f $AGAIN; [ -f $GUARD1 ] && echo lifted > $GUARD1; return 0; }       # the driver asked for it
 aa_start() {   # usb|wlan|bt|stick [NBT_NAME=value ...]
     h=$1
@@ -492,57 +529,81 @@ aa_stop() {
     apply
 }
 
+no_reboot() { echo "$2: no reboot"; echo $1 > $NOBOOT; exit 1; }
+# Not while a software update runs, and not in R or a driving gear. No gear known: the menu has asked for a second press.
+may_reboot() {
+    pidin ar 2>/dev/null | grep -i '[s]wdl' >/dev/null && no_reboot update "a software update is running"
+    g=; [ -f $GEAR ] && read w g rest < $GEAR
+    case "$g" in 2|[4-9]|1[0-4]) no_reboot gear "gear $g, not in P" ;; esac
+    return 0
+}
+
 case "$1" in
 start)      guard_lift; lock; shift; aa_start "$@" ;;
-stop)       rm -f $AAON; lock; rm -f $AAON; aa_stop || exit 1 ;;
+stop)       rm -f $AAON $AALATER; lock; rm -f $AAON; aa_stop || exit 1 ;;
 restart)
     guard_lift
     lock
+    echo 1 > $AALATER       # Stop takes it away: no start then that it would have to wait for
     rm -f $AAON
     if wanted; then unannounce; stop_daemon; else stop_all; fi
+    [ -f $AALATER ] || { echo "switched off meanwhile"; exit 0; }
+    rm -f $AALATER
     aa_start bt
     ;;
 later)
+    echo 1 > $AALATER
     sleep ${2:-20}
     lock
+    [ -f $AALATER ] || { echo "switched off meanwhile"; exit 0; }
+    rm -f $AALATER
     if [ -f $AAON ]; then echo "already running"; exit 0; fi
     guard || exit 0
     aa_start bt
     ;;
 cp-start)   guard_lift; lock; cp_start ;;
-cp-stop)    rm -f $CPON; lock; rm -f $CPON; cp_stop || exit 1 ;;
+cp-stop)    rm -f $CPON $CPLATER; lock; rm -f $CPON; cp_stop || exit 1 ;;
 cp-restart)
     guard_lift
     lock
+    echo 1 > $CPLATER
     rm -f $CPON
     if wanted; then stop_carplay; else stop_all; fi
+    [ -f $CPLATER ] || { echo "switched off meanwhile"; exit 0; }
+    rm -f $CPLATER
     cp_start
     ;;
 cp-later)
+    echo 1 > $CPLATER
     sleep ${2:-20}
     lock
+    [ -f $CPLATER ] || { echo "switched off meanwhile"; exit 0; }
+    rm -f $CPLATER
     if [ -f $CPON ]; then echo "already running"; exit 0; fi
     guard || exit 0
     cp_start
     ;;
 revive)     lock; revive "$2" ;;     # from watch_daemon only
-stop-all)   rm -f $AAON $CPON; lock; stop_all || exit 1 ;;
+stop-all)   rm -f $AAON $CPON $AALATER $CPLATER; lock; stop_all || exit 1 ;;
 reboot)
-    if pidin ar 2>/dev/null | grep -i '[s]wdl' >/dev/null; then echo "a software update is running: no reboot"; exit 1; fi
-    rm -f $AAON $CPON
-    lock
-    stop_all || { echo "stop failed: no reboot"; exit 1; }
-    if [ -f $APBAK ]; then echo "the car's hotspot settings are not back: no reboot"; exit 1; fi
-    rm -f $GUARD1; echo 0 > $GUARD          # asked for: does not count
+    rm -f $NOBOOT
+    may_reboot
+    rm -f $AAON $CPON $AALATER $CPLATER
+    lock reboot
+    stop_all                                # one of ours that hangs is no reason against it: the restart takes it away
+    running $BTPID && no_reboot failed "stop failed"
+    # The car's own hotspot settings not back is no reason either: their copy is on the disk, and a restart may be what the car needs
+    rm -f $GUARD1; disk 0                   # asked for: does not count
+    may_reboot                              # once more: the stop above takes up to a minute
     for t in /opt/car/bin/OnOffDSICommander /opt/core/bin/OnOffDSICommander; do
-        [ -x $t ] && { echo "reboot: $t ecureset"; exec $t ecureset; }
+        [ -x $t ] && { echo "reboot: $t ecureset"; $t ecureset || no_reboot failed "status $?"; trap - 0; exit 0; }
     done
     for t in /opt/car/bin/OnOffDSICommander /opt/core/bin/OnOffDSICommander; do   # on the Evo it is on hu-jacinto
         # /opt is a link there (-> /mnt/application/opt), which does not resolve over /net
         [ -x /net/hu-jacinto$t ] || [ -x /net/hu-jacinto/mnt/application$t ] || continue
-        { echo "reboot: on hu-jacinto $t ecureset"; exec on -f /net/hu-jacinto $t ecureset; }
+        { echo "reboot: on hu-jacinto $t ecureset"; on -f /net/hu-jacinto $t ecureset || no_reboot failed "status $?"; trap - 0; exit 0; }
     done
-    echo "OnOffDSICommander not found: no reboot"; exit 1
+    no_reboot failed "OnOffDSICommander not found"
     ;;
 probe|restore)
     if running $BTPID; then echo "stop first"; exit 1; fi

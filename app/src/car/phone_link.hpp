@@ -30,6 +30,7 @@
 #include <string.h>
 #include <string>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include <vector>
 
@@ -180,8 +181,11 @@ private:
         }
         if (!giving_) {
             if (!ask(now, back_)) return;
-            if (!confirmed_ && offDone_) {          // it did take them off, so it has to answer
-                if (++rounds_ < kRounds) { waits_ = true; roundMs_ = now; return; }
+            // It did take them off, so it has to answer. Left off before our start: refused is not given back either; silence
+            // may be that the phone has them already.
+            if (!confirmed_ && (offDone_ || (left_ && answer(result_) < 0))) {
+                // another iPhone waits for this: one try is enough then, the file is there for the next start
+                if (++rounds_ < kRounds && (offDone_ || !other)) { waits_ = true; roundMs_ = now; return; }
                 printf("[Phone] not given back: tried again at the next start\n");
                 off_ = false;                       // the kept file stays
                 setMark(NULL);
@@ -215,7 +219,7 @@ private:
             // what he ticks now is added to what he had
             const unsigned was = back_;
             back_ = c.sel | (was & ~(unsigned)(c.sel & kTelBits ? kTelBits : 0));
-            offDone_ = confirmed_ = false;          // his own request gives them back: ours may stay without an answer
+            offDone_ = left_ = confirmed_ = false;  // his own request gives them back: ours may stay without an answer
             if (cp) {
                 if (back_ != was) keep(true);
                 if (ticks_ < kTicks) { ++ticks_; sent_ = kNone; printf("[Phone] ticked in iDrive during CarPlay (selection %02X): kept for later, off again\n", c.sel); }
@@ -329,7 +333,14 @@ private:
     void keep(bool on) {
         if (!on) { if (kept_) unlink(keptFile_.c_str()); kept_ = false; return; }
         kept_ = put(keptFile_, line(addr_, back_));
-        if (!kept_) printf("[Phone] cannot write %s: after a power cut the driver has to tick them himself\n", keptFile_.c_str());
+        if (kept_) {                                // the new name too, before anything is taken off
+            struct timespec a, b;
+            clock_gettime(CLOCK_MONOTONIC, &a);
+            sync();
+            clock_gettime(CLOCK_MONOTONIC, &b);
+            const long ms = (long)(b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000;
+            if (ms > 50) printf("[Phone] writing to the disk took %ld ms\n", ms);   // the main loop waited that long
+        } else printf("[Phone] cannot write %s: after a power cut the driver has to tick them himself\n", keptFile_.c_str());
     }
     void remember(const uint8_t a[6], unsigned sel) {
         std::vector<Choice> v;

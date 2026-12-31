@@ -100,6 +100,7 @@ static void step(int type, const char* road) {
     vint(man, 1, type); sub(rd, 1, road); sub(st, 1, man); sub(st, 2, rd); sub(m, 1, st);
     nav(0x8006, m);
 }
+static void stepNoRoad(int type) { std::string man, st, m; vint(man, 1, type); sub(st, 1, man); sub(m, 1, st); nav(0x8006, m); }
 static void dist(int metres, int dest = 0, int secs = 0) {
     std::string d, sd, m;
     vint(d, 1, metres); sub(d, 2, "0"); vint(d, 3, 1); sub(sd, 1, d); sub(m, 1, sd);
@@ -116,9 +117,14 @@ int main() {
     assert(!*nbt::navfile::file());                    // not asked for: nothing written
     setenv("NBT_NAV_STATE", (g_dir + "/nbt-aad-nav.state").c_str(), 1);
     char s[60]; snprintf(s, sizeof s, "connected %d 1 0 0 0\n", (int)getpid()); put("nbt-aad-state", s);
-    status(1); step(8, "Long Street Name"); dist(420);
-    Nav n; assert(readNav(n) && !n.destAt && n.status == 1 && n.type == 8 && n.dist == 420 && n.road == "Long Street Name" && n.distText == "420");
+    Nav n; status(1); assert(readNav(n) && n.type < 0);   // a route without a turn so far: no arrow, not straight on
+    step(8, "Long Street Name"); dist(420);
+    assert(readNav(n) && !n.destAt && n.status == 1 && n.type == 8 && n.dist == 420 && n.road == "Long Street Name" && n.distText == "420");
     step(7, "A"); assert(readNav(n) && n.type == 7 && n.road == "A");   // a shorter file leaves nothing of the longer one
+    stepNoRoad(9); assert(readNav(n) && n.type == 9 && n.road.empty());       // a step without a street: not the last one's
+    // the route is over: the next one begins without the last arrow and street
+    status(2); status(1); assert(readNav(n) && n.status == 1 && n.type < 0 && n.road.empty());
+    status(1); step(8, "Long Street Name"); dist(420);
     step(8, "Main St");
     // CarPlay's file: a roundabout's exit number; a turn the phone has not sent yet draws nothing
     {
@@ -126,6 +132,7 @@ int main() {
         put("nbt-aad-nav.state", "seq=1\nstatus=1\ntype=34\nangle=0\nhas_angle=0\ndist_m=90\nexits=\nexit=3\n");
         assert(readNav(n) && n.type == 34 && !n.hasAngle && n.exit == 3);
         put("nbt-aad-nav.state", "seq=2\nstatus=1\ntype=-1\ndist_m=90\nexit=0\n"); assert(readNav(n) && n.type == -1 && !n.exit);
+        put("nbt-aad-nav.state", "seq=3\nstatus=1\ntype=32\nangle=2000000000\nhas_angle=1\n"); assert(readNav(n) && n.type == 32 && !n.hasAngle && !n.angle);
         put("nbt-aad-nav.state", std::string(keep, k));
     }
     // both phones guide: the directions are those of the phone on the screen. In a CarPlay session nbt-aad's file is Waze's card

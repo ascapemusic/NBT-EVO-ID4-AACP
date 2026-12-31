@@ -47,6 +47,7 @@
 #define TCP_SND_BUF 65535
 #define TCP_SND_QUEUELEN 128
 #define TCP_QUEUE_OOSEQ 1
+#define TCP_OOSEQ_MAX_PBUFS 64   /* for each connection; a whole window is 46. Without a limit one connection took 100 MB */
 #define LWIP_TCP_KEEPALIVE 1
 #define MEMP_NUM_TCP_PCB 16
 #define MEMP_NUM_TCP_PCB_LISTEN 8

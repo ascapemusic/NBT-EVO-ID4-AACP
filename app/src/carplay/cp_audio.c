@@ -550,8 +550,14 @@ static void process_audio_packet(struct stream* s, short* dec, unsigned char* pc
             if (s->hq.t)
                 hqrs_reset(&s->hq);
         }
-        if (loud)
-            g_media_loud = ms_now();
+        if (loud) {
+            const long long now = ms_now(), before = g_media_loud > g_quiet.since ? g_media_loud : g_quiet.since;
+            /* no reports: that it stopped for a second was the pause, this is the iPhone playing again (its screen was touched).
+             * Not in the first 3 s: that is what the Wi-Fi brings late */
+            if (g_quiet.on == QUIET_LEFT && audio_playing < 0 && now - before > 1000 && now - g_quiet.since > 3000)
+                quiet_end("music again");
+            g_media_loud = now;
+        }
         if (media_quiet())
             frames = 0;   /* sent around and after the pause */
         if (lost && frames && s->last_delta == CONCEAL_N)
@@ -929,10 +935,12 @@ struct out {
     void* h;
     unsigned primed;
     long long last_write, package_ms;
+    long long failing;     /* it has taken nothing since then, 0: it does */
+    unsigned good, said;   /* buffers taken, and a failure logged, since it was opened */
 };
 
 static struct a2i g_a2i;
-static struct out g_main = {"main", "", 0, 0, 0, 0};
+static struct out g_main = {"main", "", 0, 0, 0, 0, 0, 0, 0};
 static pthread_t g_main_thread;
 static int g_running;
 static volatile int g_audio_stop;
@@ -978,6 +986,8 @@ static int out_open(struct out* o)
     o->h = 0;
     o->primed = 0;
     o->last_write = 0;
+    o->failing = 0;
+    o->good = o->said = 0;
     r = g_a2i.open(&o->h, &c);
     if (r || !o->h) {
         say("audio: %s output %s: open failed (%d %s)", o->name, o->endpoint, r, g_a2i.error ? g_a2i.error(r) : "");
@@ -1058,6 +1068,14 @@ static void mix_link(short* o, unsigned frames)   /* iDrive 4: silence until the
     }
 }
 
+static void out_failed(struct out* o, const char* what, int r)
+{
+    if (!o->failing)
+        o->failing = ms_now();
+    if (!o->said++)
+        say("audio: %s output: %s failed (%d)", o->name, what, r);
+}
+
 /* one buffer: wait until the input wants it, fill, hand it over; 0 = nothing done */
 static int pump(struct out* o, void (*fill)(short*, unsigned))
 {
@@ -1077,17 +1095,21 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
     }
     r = g_a2i.buffer(o->h, &b, &size);
     if (r || !b || !size) {
+        if (r)
+            out_failed(o, "buffer", r);
         sleep_ms(2);
         return 0;
     }
     fill((short*)b, (unsigned)(size / 4));
     r = g_a2i.write(o->h, b, size, 0);
     if (r) {
-        say("audio: %s output: write failed (%d)", o->name, r);
+        out_failed(o, "write", r);
         sleep_ms(20);
         return 0;
     }
     ++o->primed;
+    ++o->good;
+    o->failing = 0;
     o->last_write = ms_now();
     return 1;
 }
@@ -1112,7 +1134,7 @@ static void raise_priority(void)
  * The last one pauses the iPhone, and its music stays unheard until it is played again. Three refusals in a row: no more
  * CarPlay sound in this run; the session ends, and the iPhone's next one leaves sound and calls to the car's Bluetooth. */
 #define SOUND_FLAG CP_RAM "sound"   /* a session with CarPlay sound: nbt-aad --id4-bt carplay (by cable: sound) keeps the car's phone link off */
-enum { HEAR_MS = 3000, SIRI_MAX_MS = 20000, SIRI_END_MS = 1000, ANSWER_MS = 2500, REFUSED_MAX = 3 };
+enum { HEAR_MS = 3000, SIRI_MAX_MS = 20000, SIRI_END_MS = 1000, ANSWER_MS = 2500, REFUSED_MAX = 3, OUT_AGAIN_MAX = 3 };
 static volatile int g_link_answer;   /* the latest answer, 0 = none new */
 static volatile int g_link_anew;     /* nbt-aad came (back): it knows nothing of what was asked */
 static int g_asked, g_refused;       /* main thread */
@@ -1193,6 +1215,27 @@ static void silence_drop(long long heard)
     pthread_mutex_unlock(&g_m);
 }
 
+/* An output that gives an error for a second while the car plays it: opened again, or all would be silent until the next pause.
+ * Three times at most without 5 s of sound in between: then opening is no help */
+static void out_again(long long now)
+{
+    static unsigned tries;
+    if (g_main.good > 5000 / 21)
+        tries = 0;
+    if (!g_ready)
+        g_main.failing = 0;
+    if (!g_main.failing || now - g_main.failing <= 1000 || tries >= OUT_AGAIN_MAX)
+        return;
+    ++tries;
+    out_close(&g_main);
+    if (out_open(&g_main)) {   /* the car's sound service is away for a moment: no refusal, asked for anew a little later */
+        link_send(LINK_SOUND, "\0", 1);
+        sound_ready(0);
+        g_asked = 0;
+        g_not_before = now + 5000;
+    }
+}
+
 static void link_pump(void)
 {
     const long long heard = g_loud_ms, now = ms_now();
@@ -1248,9 +1291,10 @@ static void link_pump(void)
         }
     } else if (g_asked && !g_ready && now - g_asked_at > ANSWER_MS)
         sound_refused("no answer about the connection", now);
-    if (g_main.h)
+    if (g_main.h) {
         pump(&g_main, mix_link);
-    else
+        out_again(now);
+    } else
         sleep_ms(10);
 }
 

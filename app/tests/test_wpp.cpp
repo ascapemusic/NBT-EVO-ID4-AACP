@@ -7,6 +7,8 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/socket.h>
+#include <signal.h>
+#include <time.h>
 using namespace nbt;
 
 static ApInfo g_ap;
@@ -36,6 +38,13 @@ static void* phone(void*) {
     return NULL;
 }
 
+static void* talker(void*) {
+    std::vector<uint8_t> m;
+    wpp::putInt(m, 1, 1); m = wpp::frame(99, m);
+    signal(SIGPIPE, SIG_IGN);
+    while (write(g_fd, &m[0], m.size()) > 0) usleep(100000);
+    return NULL;
+}
 int main() {
     // cfg parser
     FILE* c = fopen("t_iap2_wifi.cfg", "w");
@@ -67,6 +76,15 @@ int main() {
     assert(write(sx[1], &a[0], a.size()) == (ssize_t)a.size());
     shutdown(sx[1], SHUT_WR);
     assert(runWirelessHandshake(sx[0], ap, 52770, 2000, 2) && !lastJoinFailed());
+    // one that keeps sending messages without a meaning, and never reads: the same time as a silent one
+    int sy[2]; assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sy) == 0);
+    g_fd = sy[1];
+    assert(wppSpokeWithin(60000));
+    const time_t t0 = time(NULL);
+    pthread_create(&t, NULL, talker, NULL);
+    assert(!runWirelessHandshake(sy[0], ap, 52770, 1500, 0) && time(NULL) - t0 <= 4);
+    close(sy[0]); pthread_join(t, NULL);
+    usleep(20000); assert(!wppSpokeWithin(10));
     printf("test_wpp OK\n");
     return 0;
 }

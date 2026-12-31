@@ -597,6 +597,43 @@ def main():
         eventually("the service is killed: its session process does not stay behind", ended, 10)
         check("without --sound: nothing about sound was asked", not any(x.startswith("sound 1") for x in out))
 
+        # ---- a pairing file lost or cut off by a power cut ----
+        key = d + "/state/pair-root-key.pem"
+
+        def service():
+            nonlocal car
+            phone.unplug()
+            while not phone.iap2.empty():
+                phone.iap2.get()
+            log.clear()
+            car = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=d, env=env)
+            threading.Thread(target=lines, args=(car, log), daemon=True).start()
+
+        def paired_again(name, n):
+            phone.plug(True)
+            iap2(name, 60)
+            check(name + "\"Trust\" is asked for again, and CarPlay comes", phone.pairs > n and os.path.getsize(key) > 1000)
+            car.terminate()
+            check(name + "ends when told", car.wait(12) == 0)
+        n = phone.pairs
+        open(key, "w").close()
+        service()
+        eventually("the root key is empty: a new one before the iPhone is there", lambda: any("made ahead: stored" in x for x in log), 60)
+        paired_again("lost key: ", n)
+        with open(key) as f:
+            old = f.read()
+        with open(key, "w") as f:
+            f.write(old[:900])
+        phone.say_pending = 1000                    # nobody answers "Trust" this time
+        service()
+        phone.plug(True)
+        eventually("the root key is cut off: a new one, \"Trust\" is asked for", lambda: os.path.exists(ram + "trust") and os.path.getsize(key) > 1000, 60)
+        car.terminate()
+        car.wait(12)
+        phone.say_pending, n = 0, phone.pairs
+        service()
+        paired_again("unanswered: ", n)
+
         # ---- sound and calls over the cable ----
         phone.unplug()
         while not phone.iap2.empty():

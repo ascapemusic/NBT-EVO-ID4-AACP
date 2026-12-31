@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <ctype.h>
 #include <sys/time.h>
+#include <time.h>
 #include <sys/types.h>
 #include <sys/select.h>
 
@@ -179,19 +180,21 @@ void fillApNetworkInfo(const char* ifname, ApInfo& ap) {
     printf("[Wireless] %s: ip='%s' bssid='%s'\n", ifname, ap.ip.c_str(), ap.bssid.c_str());
 }
 
+static long nowMs() {   // not the time of day: the car sets that while a phone connects
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long)(t.tv_sec % 1000000) * 1000 + t.tv_nsec / 1000000;
+}
+
 static bool writeAll(int fd, const std::vector<uint8_t>& d) {
     size_t off = 0;
-    {
-        struct timeval tv;
-        gettimeofday(&tv, NULL);
-        if (nbt::logVerbose())
-            printf("[Wireless] RAW TX t=%ld +%u\n", (long)(tv.tv_sec % 100000) * 1000 + tv.tv_usec / 1000, (unsigned)d.size());
-    }
+    const long t0 = nowMs();
+    if (nbt::logVerbose()) printf("[Wireless] RAW TX t=%ld +%u\n", t0, (unsigned)d.size());
     while (off < d.size()) {
         ssize_t n = write(fd, &d[off], d.size() - off);
         if (n < 0) {
             if (errno == EINTR) continue;
-            if (errno == EAGAIN) { usleep(10000); continue; }
+            if (errno == EAGAIN && nowMs() - t0 < 5000) { usleep(10000); continue; }
             return false;
         }
         off += (size_t)n;
@@ -200,12 +203,6 @@ static bool writeAll(int fd, const std::vector<uint8_t>& d) {
 }
 
 static int g_lastReadEnd = 0;   // 0 = ok, 1 = timeout, 2 = closed by peer, 3 = error
-
-static long nowMs() {
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    return (long)(tv.tv_sec % 100000) * 1000 + tv.tv_usec / 1000;
-}
 
 // ---- buffered RFCOMM reader --------------------------------------------------------------------
 // The head unit's btspp device behaves message-oriented: a read() with a buffer smaller than the
@@ -217,6 +214,8 @@ static size_t g_rxLen = 0;
 static bool g_foreign = false;   // the link turned out to be BMW Connected (BCL/Etch), not Android Auto
 
 static bool g_spokeWpp = false;  // a valid Android Auto wireless frame came back on this link
+static volatile bool g_everSpoke = false;
+static volatile long g_spokeAt = 0;   // when the last one came
 static bool g_joinFailed = false;  // the phone reported an error for joining the Wi-Fi on this link
 static void rxReset() { g_rxLen = 0; g_lastReadEnd = 0; g_foreign = false; g_spokeWpp = false; g_joinFailed = false; }
 
@@ -251,6 +250,7 @@ bool looksLikeBmwBcl(const uint8_t* p, size_t n) {
 bool lastLinkForeign() { return g_foreign; }
 bool lastLinkSpokeWpp() { return g_spokeWpp; }
 bool lastJoinFailed() { return g_joinFailed; }
+bool wppSpokeWithin(int ms) { return g_everSpoke && nowMs() - g_spokeAt < ms; }
 
 // 1 = bytes added, 0 = timeout / nothing, -1 = link closed or broken
 static int rxFill(int fd, int timeout_ms) {
@@ -300,6 +300,8 @@ static bool rxNext(uint16_t& id, std::vector<uint8_t>& pl) {
         if (g_rxLen < (size_t)4 + len) return false;
         pl.assign(g_rx + 4, g_rx + 4 + len);
         g_spokeWpp = true;
+        g_spokeAt = nowMs();
+        g_everSpoke = true;
         g_rxLen -= (size_t)4 + len;
         memmove(g_rx, g_rx + 4 + len, g_rxLen);
         return true;
@@ -406,28 +408,7 @@ bool runWirelessHandshake(int fd, const ApInfo& ap, uint16_t port, int timeout_m
             if (sentInfo && tInfo == 0) tInfo = nowMs();
             if (r > 0) return true;
         }
-        int f = rxFill(fd, 1000);
-        if (f < 0 && g_foreign) return false;
-        if (f < 0) {
-            // The phone closes Bluetooth once it is moving to Wi-Fi, but only after it has
-            // accepted the start. Closing right after WifiInfoResponse, with no accept, is the
-            // warm-boot failure: the phone never joins. Treat that as a failed handshake.
-            if (g_joinFailed) {
-                printf("[Wireless] phone closed Bluetooth after failing to join the Wi-Fi\n");
-                return false;
-            }
-            if (startAcked) {
-                // Accepted the start, then closed BT = joining Wi-Fi, not a failure (mode 0 too, where sentInfo is false).
-                printf("[Wireless] phone closed Bluetooth after accepting the Wi-Fi start (joining)\n");
-                return true;
-            }
-            if (sentInfo)
-                printf("[Wireless] phone closed Bluetooth before accepting the Wi-Fi start\n");
-            else
-                printf("[Wireless] phone closed the Bluetooth link before the AP info was exchanged\n");
-            return false;
-        }
-        if (f == 0) {
+        {   // on every pass: a phone that keeps talking without an answer to the point has the same time
             long now = nowMs();
             if (sentInfo) {
                 if (startAcked && now - tInfo > 45000) {
@@ -450,6 +431,27 @@ bool runWirelessHandshake(int fd, const ApInfo& ap, uint16_t port, int timeout_m
                 printf("[Wireless] timeout waiting for the phone\n");
                 return false;
             }
+        }
+        int f = rxFill(fd, 1000);
+        if (f < 0 && g_foreign) return false;
+        if (f < 0) {
+            // The phone closes Bluetooth once it is moving to Wi-Fi, but only after it has
+            // accepted the start. Closing right after WifiInfoResponse, with no accept, is the
+            // warm-boot failure: the phone never joins. Treat that as a failed handshake.
+            if (g_joinFailed) {
+                printf("[Wireless] phone closed Bluetooth after failing to join the Wi-Fi\n");
+                return false;
+            }
+            if (startAcked) {
+                // Accepted the start, then closed BT = joining Wi-Fi, not a failure (mode 0 too, where sentInfo is false).
+                printf("[Wireless] phone closed Bluetooth after accepting the Wi-Fi start (joining)\n");
+                return true;
+            }
+            if (sentInfo)
+                printf("[Wireless] phone closed Bluetooth before accepting the Wi-Fi start\n");
+            else
+                printf("[Wireless] phone closed the Bluetooth link before the AP info was exchanged\n");
+            return false;
         }
     }
 }

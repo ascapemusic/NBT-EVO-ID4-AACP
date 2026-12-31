@@ -68,5 +68,5 @@ application in order, flush persistency (settings), then reset the SoC through t
 1. Two presses within 10 s (`rhmiapp_id4/idrive_reboot.hpp`, tested in `tests/test_idrive_reboot.cpp`).
 2. Not with the car in R or a driving gear. P, N and "not reported yet" are allowed.
 3. Not while a software update runs (`SwdlMaster` / `SwdlSlave`).
-4. Android Auto and CarPlay are stopped first. If that fails, or the car's own hotspot settings are not back, there is no restart.
+4. Android Auto and CarPlay are stopped first. If our Bluetooth and hotspot helper does not end, there is no restart. Another of our programs that hangs does not prevent it: the restart ends it. Nor do hotspot settings that the car did not take back: their copy stays on the disk (`ap.bak`), and the next start tries again.
 5. A restart that was asked for does not count for the restart guard.

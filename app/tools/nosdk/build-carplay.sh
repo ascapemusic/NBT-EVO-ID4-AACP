@@ -51,7 +51,8 @@ for s in src/carplay/cp_net_lwip.c src/carplay/cp_wifi.c src/wifi/wifi_link.c sr
 done
 "$bin-ld.exe" -EL -r -o "$out/obj/stick.o" "$out"/obj/st_*.o
 "$bin-objcopy.exe" -w --keep-global-symbol='stick_*' --keep-global-symbol='wifi_link_*' "$out/obj/stick.o"
-op="$deps/opus" fa="$deps/faad2"
+op="$deps/opus" fa="$deps/faad2"   # CarPlay sends AAC-LC only: the other profiles and SBR stay out (LC_ONLY_DECODER, DISABLE_SBR)
+grep -q "NBT: cut to the window" "$lw/core/tcp_in.c" || { echo "lwIP without our change: python prepare_carplay_deps.py --lwip $deps"; exit 1; }
 for s in "$op"/celt/*.c "$op"/silk/*.c "$op"/silk/float/*.c "$op"/src/*.c; do
     case "$s" in */opus_custom_demo.c|*/opus_compare.c|*/opus_demo.c|*/repacketizer_demo.c) continue ;; esac
     o="$out/obj/op_$(basename "$s" .c).o"
@@ -59,7 +60,7 @@ for s in "$op"/celt/*.c "$op"/silk/*.c "$op"/silk/float/*.c "$op"/src/*.c; do
 done
 for s in "$fa"/libfaad/*.c; do
     o="$out/obj/fa_$(basename "$s" .c).o"
-    [ -s "$o" ] || one "$s" "$o" "$lib -DFIXED_POINT -DHAVE_INTTYPES_H=1 -DHAVE_MEMCPY=1 -DHAVE_STRING_H=1 -DHAVE_STRINGS_H=1 -DHAVE_SYS_STAT_H=1 -DHAVE_SYS_TYPES_H=1 -DHAVE_LRINTF=1 -DPACKAGE_VERSION=\"2.11.2\"" "-I$fa/libfaad"
+    [ -s "$o" ] || one "$s" "$o" "$lib -DFIXED_POINT -DLC_ONLY_DECODER -DDISABLE_SBR -DHAVE_INTTYPES_H=1 -DHAVE_MEMCPY=1 -DHAVE_STRING_H=1 -DHAVE_STRINGS_H=1 -DHAVE_SYS_STAT_H=1 -DHAVE_SYS_TYPES_H=1 -DHAVE_LRINTF=1 -DPACKAGE_VERSION=\"2.11.2\"" "-I$fa/libfaad"
 done
 one tools/nosdk/popen.c "$out/obj/cp_popen.o" -w   # the unit's libc has none (cp_usb.c: pidin)
 for s in src/carplay/nbt_carplay_id4.c src/carplay/cp_*.c; do

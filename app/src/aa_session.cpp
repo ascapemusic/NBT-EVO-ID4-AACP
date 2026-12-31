@@ -43,7 +43,7 @@ static uint32_t monoMs() {
 static const uint32_t kMaxUndecrypted = 16;
 
 AASession::AASession()
-    : external_(NULL), client_fd_(-1),
+    : secure_(false), external_(NULL), client_fd_(-1),
       running_(0),
       thread_(0),
       disconnect_cb_(NULL),
@@ -67,6 +67,8 @@ AASession::AASession()
     cable_ = false;
     memset(av_session_, 0, sizeof(av_session_));
     pending_focus_ = 0;
+    focus_native_ = false;
+    video_ready_ = false;
     night_state_ = -1;
     night_started_ = false;
     pending_night_ = false;
@@ -165,6 +167,7 @@ void AASession::postVideoFocus(bool projected) {
     if (wake_pipe_[1] < 0) { printf("[AASession] video focus %s not sent (no wake pipe)\n", projected ? "PROJECTED" : "NATIVE"); return; }
     pthread_mutex_lock(&queue_mutex_);
     pending_focus_ = projected ? 1 : 2;
+    focus_native_ = !projected;
     pthread_mutex_unlock(&queue_mutex_);
     wakeSessionThread();
 }
@@ -412,6 +415,8 @@ bool AASession::start(int client_fd) {
     input_ready_ = false;
     key_queue_.clear();
     pending_focus_ = 0;
+    focus_native_ = false;
+    video_ready_ = false;
     night_started_ = false;
     pending_night_ = false;
     location_started_ = false;
@@ -440,6 +445,7 @@ bool AASession::start(int client_fd) {
     rx_seq_known_ = false;
     rx_records_ = 0;
     decrypted_any_ = false;
+    secure_ = false;
     undecrypted_ = 0;
     rx_note_count_ = 0;
     rx_start_s_ = monoS();
@@ -705,8 +711,8 @@ void AASession::drainQueue() {
     std::vector<KeyOut> keys;
     pthread_mutex_lock(&queue_mutex_);
     keys.swap(key_queue_);
-    int focus = pending_focus_;
-    pending_focus_ = 0;
+    const int focus = video_ready_ ? pending_focus_ : 0;   // before, the phone has no channel to take it on: its setup is answered with it
+    if (focus) pending_focus_ = 0;
     bool night = pending_night_ && night_started_;
     pending_night_ = false;
     bool location = pending_location_ && location_started_;
@@ -1418,7 +1424,14 @@ void AASession::sessionLoop() {
                 sendAvSetupResponse(channel);
                 if (channel == 6) {
                     nbt::aaStep("");   // the picture is next
-                    sendVideoFocusIndication(channel);
+                    // Not when iDrive has the screen (reverse, "Phone to front"): then the phone sends its picture once it is told
+                    // to, and starts with a keyframe.
+                    pthread_mutex_lock(&queue_mutex_);
+                    const bool native = focus_native_;
+                    video_ready_ = true;
+                    pending_focus_ = 0;
+                    pthread_mutex_unlock(&queue_mutex_);
+                    sendVideoFocusIndication(channel, !native, native);
                 }
             } else if (msg_id == 0x8001) { // AV START_INDICATION
                 uint32_t sess = pbFirstVarint(frame_data, 2, 1);
@@ -1540,6 +1553,7 @@ void AASession::sessionLoop() {
                         printf("[AASession] Ignoring empty SSL handshake message.\n");
                         continue;
                     }
+                    if (cryptor_.isHandshakeComplete()) continue;   // nobody reads it any more: it would only pile up
                     printf("[AASession] >>> Received SSL Handshake from phone (%u bytes)\n",
                            static_cast<unsigned int>(frame_data.size() - 2));
 
@@ -1558,7 +1572,12 @@ void AASession::sessionLoop() {
                                "NBT_AA_ANY_PHONE=1 in the file settings turns the check off\n");
                         break;
                     }
+                    if (cryptor_.failed()) {
+                        printf("[AASession] the TLS handshake has failed (see [AACryptor] above): ending the session\n");
+                        break;
+                    }
                     if (cryptor_.isHandshakeComplete()) {
+                        secure_ = true;
                         printf("[AASession] >>> TLS Handshake Complete! Sending AuthCompleteNotification...\n");
                         sendAuthComplete();
                         printf("[AASession] >>> Awaiting ServiceDiscoveryRequest from phone...\n");

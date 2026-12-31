@@ -227,6 +227,23 @@ int main() {
         assert(only(0x054));
         unlink(g_record.c_str());
     }
+    {   // given back and wanted again before service() looked: still built, and nbt-carplay gets its answer, once
+        Rig r;
+        r.build(1000);
+        r.s.want(false);
+        r.s.want(true);
+        r.s.service(5000);
+        assert(one(CarplaySound::kOn) && asked().empty() && r.s.built());
+        r.s.service(5025);
+        r.s.service(9000);
+        assert(g_told.empty() && asked().empty());
+        r.s.want(false);                            // and the way back works as ever
+        r.s.service(9100);
+        assert(only(0x054));
+        from03(0x054, kOpResultAck, handle());
+        r.s.service(9200);
+        assert(!recorded() && g_told.empty());
+    }
     {   // the client's exception is for these two functions alone
         Rig r;
         Msg m = connmaster::connectionRequest(true, kMaster, 0, 0x4A00, 0xB8);

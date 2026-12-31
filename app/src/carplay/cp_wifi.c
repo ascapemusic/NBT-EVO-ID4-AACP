@@ -228,9 +228,8 @@ static void* run(void* arg)
                             pthread_mutex_lock(&g_m);
                             g_up = up;
                             pthread_mutex_unlock(&g_m);
-                            say("wifi-link: access point \"%s\" on channel %u, BSSID %02x:%02x:%02x:%02x:%02x:%02x, "
-                                "our address %u.%u.%u.%u", up.ssid, up.channel, up.bssid[0], up.bssid[1], up.bssid[2],
-                                up.bssid[3], up.bssid[4], up.bssid[5], up.ip[0], up.ip[1], up.ip[2], up.ip[3]);
+                            say("wifi-link: access point on channel %u, BSSID ..%02x, "
+                                "our address %u.%u.%u.%u", up.channel, up.bssid[5], up.ip[0], up.ip[1], up.ip[2], up.ip[3]);
                             bring_up();
                         }
                     } else if (type == WL_LINK_DOWN)

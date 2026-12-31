@@ -666,7 +666,8 @@ struct urb { struct usb_device* dev; unsigned pipe; int status; unsigned transfe
 #define usb_disable_autosuspend(d) ((void)0)
 #define usb_autopm_get_interface(i) 0
 #define usb_autopm_put_interface(i) ((void)0)
-#define usb_queue_reset_device(i) ((void)0)
+void mt76k_usb_queue_reset(void);
+#define usb_queue_reset_device(i) ((void)(i), mt76k_usb_queue_reset())
 #define usb_unlink_urb(u) 0
 struct urb* mt76k_usb_alloc_urb(void);
 void mt76k_usb_free_urb(struct urb* u);

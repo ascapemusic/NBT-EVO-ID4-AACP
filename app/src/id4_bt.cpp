@@ -332,15 +332,21 @@ bool startHotspot(GcfClient& g, int channel) {
         return false;
     }
     Id4Ap was, check;
+    bool whole = true;   // a text cut off at its own ' would be put back wrong
     const std::string name = nws(g, "IEEE80211_getSSID");
-    if (gcfResult(name) == 0) gcfField(name, "ssid", was.ssid);
+    if (gcfResult(name) == 0 && gcfField(name, "ssid", was.ssid)) whole = gcfWhole(name, "ssid");
     was.broadcast = id4Int(nws(g, "IEEE80211_getSSIDBroadcast"), "broadcast_on");
     was.channel = id4Int(nws(g, "IEEE80211_getChannel"), "channel");
     was.encryption = id4Int(nws(g, "IEEE80211_getEncryptionMode"), "encryption");
     was.dhcp = id4Int(nws(g, "DHCP_getMode"), "mode");
     if (was.encryption > 0) {
         const std::string keys = nws(g, "IEEE80211_getKeylist");
-        if (gcfResult(keys) == 0) gcfField(keys, "keylist", was.keylist);
+        if (gcfField(keys, "keylist", was.keylist)) whole = gcfWhole(keys, "keylist") && whole;
+        if (gcfResult(keys) != 0) was.keylist.clear();
+    }
+    if (!whole) {
+        printf("[Id4Bt] the car's own hotspot has a name or password with an apostrophe, which could not be put back: nothing changed\n");
+        return false;
     }
     if (!id4ApFromText(id4ApText(was), check)) {
         printf("[Id4Bt] the car's hotspot answers are not what this build expects: nothing changed\n");
@@ -413,7 +419,7 @@ bool stickUp() {
         return false;
     }
     if (g_stickCfg && !writePrivate(kStickCfg, cfg)) { printf("[Id4Bt] cannot write %s\n", kStickCfg); last.clear(); return false; }
-    printf("[Id4Bt] [%9.3f] the USB Wi-Fi stick's network '%s' is up, channel %s\n", up(), cfgLine(text, "ssid").c_str(), cfgLine(text, "channel").c_str());
+    printf("[Id4Bt] [%9.3f] the USB Wi-Fi stick's network '%s' is up, channel %s\n", up(), logName(cfgLine(text, "ssid")).c_str(), cfgLine(text, "channel").c_str());
     return true;
 }
 bool envOn(const char* name) { const char* e = getenv(name); return e && *e == '1'; }
@@ -578,18 +584,21 @@ int run(GcfClient& g, int channel) {
     // more often would only take it away under a phone that asks every 5 s.
     bool afterLink = false;                 // no refusal since the last link ended
     double renew = 0;                       // when to do that, 0: not
+    std::string lateFor;                    // a phone whose link was accepted without an answer so far
+    const char* lateCall = "BSS_USPP_Connect";
     bool events = true;                     // the car tells us of a phone that asks (false: after a lost connection, not yet)
     while (ok && !g_stop) {
         ramlog::startAgain();
         std::string m;
         const bool got = g.event(m, 0.5);
         if (g.dead()) {
-            if (connectionBack(g)) { registered = events = false; retry = 0; }
+            if (connectionBack(g)) { registered = events = false; retry = 0; lateFor.clear(); }
             continue;
         }
         if (!events && up() >= retry && !(events = registerService(g))) { retry = up() + 10; continue; }
         if (registered && !aaWanted()) {
             dropLink(g, linked, handle);
+            lateFor.clear();
             registered = !withdraw(g);
             printf("[Id4Bt] [%9.3f] Android Auto switched off: %s\n", up(), registered ? "the car did NOT take the service back" : "not announced any more");
             if (registered) { next = up() + 10; usleep(500000); }
@@ -604,6 +613,23 @@ int run(GcfClient& g, int channel) {
             round = 0;
             next = up() + base;
             continue;
+        }
+        // The car's yes came after our wait for it: the link is there all the same. Not known here, the service would be
+        // taken away under the phone, and the link never closed.
+        std::string lateReply;
+        if (!lateFor.empty() && linked.empty() && g.late(lateCall, lateReply)) {
+            const bool yes = id4BtOk(lateReply);
+            printf("[Id4Bt] [%9.3f] the car's late answer: %s\n", up(), answerText(lateReply, lateFor).c_str());
+            if (yes) {
+                linked = lateFor;
+                grace = up() + 10;
+                handle.clear();
+                if (!strcmp(lateCall, "BSS_USPP_Connect")) gcfField(lateReply, "handle", handle);
+                tries = 0;
+                afterLink = false;
+                renew = 0;
+                lateFor.clear();
+            }
         }
         // The link, checked on every pass: with a busy car a quiet half second may never come.
         if (!linked.empty()) {
@@ -672,9 +698,15 @@ int run(GcfClient& g, int channel) {
             tries = 0;
             afterLink = false;
             renew = 0;
+            lateFor.clear();
+            for (std::string old; g.late(lateCall, old);) {}   // of the tries before this one
         } else if (afterLink) {
             afterLink = false;
-            renew = up() + 1;
+            renew = up() + (r.empty() ? 10 : 1);   // no answer yet: it may still come
+        }
+        if (r.empty()) {
+            lateFor = ev.address;
+            lateCall = direct ? "BSS_USPP_Connect" : "BSS_GAP_ServiceConnect";
         }
         printf("[Id4Bt] [%9.3f] accepting the phone's link (%s, %.1f ms): %s; /dev/%s %s\n", answered,
                direct ? "direct" : "gap", (answered - seen) * 1000, e.c_str(), NBT_ID4_INSTANCE,
@@ -1096,6 +1128,7 @@ int runSound(GcfClient& g) {
     while (!g_stop) {
         ramlog::startAgain();
         usleep(looks ? (useconds_t)(kLookS * 1e6) : 500000);
+        for (std::string m; g.event(m, 0.001); ) {}   // nothing here is for us, but unread it would pile up, and hide a lost connection
         if (g.dead() && !connectionBack(g)) continue;
         const bool session = sessionUp() == 1, own = session && access(kSoundFlag, F_OK) == 0;
         if (!session) { phone.clear(); next = 0; }

@@ -985,6 +985,11 @@ void UsbDirectLink::close() {
     }
     bool drained = !rx_out_ && !tx_busy_;
     unsigned left = rx_out_;
+    if (!drained) {   // the link stays, whoever read from it does not: the unplug must not call them
+        ended_ = true;
+        cb_ = NULL;
+        user_ = NULL;
+    }
     pthread_mutex_unlock(&mu_);
     if (!drained) {
         // io-usb still owns some transfers: freeing them could crash in a late callback. Keep it all, and keep the

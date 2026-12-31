@@ -115,7 +115,8 @@ static void* watch(void* arg)
             say("nbt-carplay: the service is gone: this session ends");
             g_stop = 1;
         }
-        if (airplay_ended_at() && ms_now() - airplay_ended_at() >= 15000 && !g_stop) {
+        const long long ended = airplay_ended_at();   /* once: a new session may set it to 0 at any moment */
+        if (ended && ms_now() - ended >= 15000 && !airplay_connected() && !g_stop) {
             say("nbt-carplay: no CarPlay session for 15 s after the iPhone ended one: this run ends");
             g_stop = 1;
         }

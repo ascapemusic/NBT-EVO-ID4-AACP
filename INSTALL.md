@@ -18,10 +18,11 @@ Nothing of BMW's is changed (one exception, only after your yes: [a full disk](#
 
 ## A. With the Windows installer
 
-1. Download the installer from the **Releases** page. Compare its SHA-256 with the one on that page:
+1. Download the installer from the **Releases** page. Its name begins with `NBT-Evo-ID4-Installer-` and ends with the version. Compare its SHA-256 with the one on that page,
+   in the folder with the download:
 
    ```powershell
-   Get-FileHash .\NBT-Evo-ID4-Installer-1.7.6-beta.exe
+   Get-FileHash .\NBT-Evo-ID4-Installer-*.exe | Format-List
    ```
 
 2. Start it. It is not signed, so Windows warns you: *More info*, then *Run anyway*.
@@ -45,7 +46,7 @@ they are there already. The row *Connection* then offers no Wi-Fi adapter. The n
 
 For people who are at home on a command line. There are two sources for the files:
 
-- **The zip from the Releases page**, `NBT-Evo-ID4-1.7.6-beta-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
+- **The zip from the Releases page**, the one whose name ends in `-manual.zip`. Unpack it and follow its `README.txt`: the same steps as here, with the paths
   in the zip.
 - **Your own build.** First [build the programs](BUILDING.md); they are then in `out`. The easiest way from there is to run the
   [installer from its source](installer/README.md). Without it, follow the steps below.
@@ -106,19 +107,19 @@ python ../../firmware/make_pack.py ../../../out/wifi/firmware
 | Start with the car | Starts by itself after iDrive |
 | Connection | Wireless, Wired (USB) or [Wi-Fi adapter (USB)](#usb-wi-fi-adapters). Counts from the next Restart of this entry |
 | Sound and calls | Apple CarPlay only: over CarPlay itself, or over the car's Bluetooth. Counts from the next Restart, with and without a cable |
-| Cluster | Directions in the instrument cluster: Off, Automatic, 6WA or 6WB |
+| Cluster | Directions in the instrument cluster and head-up display: Off, Automatic, 6WA or 6WB. Off after a new installation, so choose Automatic to see them |
 | MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu; or iDrive's menu at the first press, see Settings. RADIO always opens iDrive's radio (since 1.8). **Phone counts only with the HMI version in `NBTevo_D15252I`**, and since 1.7.4 also in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` (each of the three has been seen working in a car). 1.8 adds `NBTevo_C14484J`, not in a car yet; on others the buttons stay iDrive's |
 | Settings | One page for both entries, see below |
-| Reboot head unit | Press twice. Refused while a gear is engaged |
+| Reboot head unit | Press twice. Refused while a gear is engaged or a software update runs. Since 1.8.1 this is looked at once more right before the restart, and the menu says so if it did not happen |
 
 **Keys 1 to 8** (since 1.7.6, no report from a car yet): highlight Android Auto or Apple CarPlay in the Multimedia menu and hold a key until iDrive has stored it. With the phone connected the key should go
 straight to its picture, otherwise it opens this menu.
 
 **Settings:** day or night look, whether a phone that connects takes the screen, who gets the held voice button, speed limit sign, arrival time and song in the
 cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen), MINI screen (a narrower picture for a MINI's round frame), the volume bar over the phone's picture, the picture size of Android Auto and, since 1.8, the double press of MENU (Off: MENU opens iDrive's menu at the first press). Some count only after Restart.
-The song shows in a 6WB cluster and in a 6WA with the newer fields. In a 6WA with only the older ones it is tried since 1.7.3: in an F36 the head-up display shows it by cable. Without a cable it may be missing there.
+The song shows in a 6WB cluster and in a 6WA with the newer fields. In a 6WA with only the older ones it is tried since 1.7.3: in an F36 the head-up display shows it by cable. Without a cable it may be missing there. Since 1.8.1 a third kind of 6WA is known too, not in a car yet; there the song can take about 2 minutes to appear after the first start.
 
-While it runs, the car's hotspot has settings of its own. Stop gives the car its settings back.
+While it runs, the car's hotspot has settings of its own. Stop gives the car its settings back. If the car's own hotspot name or password has an apostrophe (') in it, they could not be put back, so since 1.8.1 the hotspot is then left alone, see [below](#if-something-does-not-work).
 
 ## USB Wi-Fi adapters
 
@@ -172,11 +173,16 @@ try again.
 |---|---|
 | The installer finds no head unit | Cable and ignition. Is SSH open? It is searched only on a wired connection where Windows gave the PC an address 169.254.x.x. On any other network, or if you know the address, type it |
 | "The head unit did not accept the password" | The root password is not right |
+| The installer asks about "another head unit" | Since 1.8.1 it remembers the head units on which it has installed something or found this project. Another car, a changed head unit, or SSH opened anew: say yes. If none of this is so, say no and look what else is on that cable |
+| The installer says "No answer" and asks whether to try it in another way | It tried the network adapter that it names. If the cable to the car goes into that one, say no and check the cable, the ignition and SSH. Say yes only if the laptop reaches the car without this cable, for example with a wireless ENET adapter. The root password then goes out over whatever network leads to that address, so disconnect everything else first, such as a VPN or another Wi-Fi |
+| "Not installed yet" | The recorded trips were moved. Wait until the head unit is back, open SSH again if it is closed, and press Install once more |
 | "The head unit's data disk (/fs/sda1) is full", or "No space left on device" | The trips that the navigation records can fill it. The installer offers to move them, see [a full disk](#a-full-disk). Please ask before you delete anything there |
 | No menu entry after the restart | Save the logs, then install again: an entry that failed to start switches itself off, and installing gives it a new try. On software nobody has tried, the entries may not appear at all |
 | The phone does not connect | Restart in the menu entry. If that does not help, delete the phone in the car and the car on the phone, and pair again |
 | "Android Auto: this phone is not accepted" | The phone did not show the certificate that Android Auto phones have. Connect it by cable, save the logs and [tell us](https://github.com/cars-done/NBT-EVO-ID4-AACP/issues), please |
 | CarPlay without a cable stands still (1.7.5 beta and older) | Look whether the iPhone's Wi-Fi is on. Then press **Restart** once and wait 20 seconds. Pressing it again and again makes it worse |
+| By cable nothing starts any more, only "Starting..." and then off again, and *Reboot head unit* does nothing (1.7.6 and older) | It can happen after a try without a cable. Install 1.8 or newer over it, no need to remove anything. Without a PC: set **Connection** to *Wireless*, press **Restart**, wait until it runs, press **Stop**, then set it back to *Wired (USB)* and press **Restart** |
+| Wireless over the car's hotspot: the entry switches itself off again right after Open (1.8.1 and newer) | The car's own hotspot name or password may have an apostrophe (') in it. Take it out if iDrive lets you change it, or use a cable or a USB Wi-Fi adapter |
 | Android Auto does not connect over the Wi-Fi adapter | Delete the pairing on the phone and in the car, set **Connection** to *Wi-Fi adapter (USB)*, press **Restart**, and only then pair again. That helped an owner ([report](https://github.com/cars-done/NBT-EVO-ID4-AACP/discussions/25)) |
 | "Waiting for the Wi-Fi adapter" does not go away | Pull the adapter out, wait 5 seconds and plug it in again. If that does not help, save the logs: `nbt-aad-id4-wifi.log` says whether the adapter is known and what it lacks |
 | The iPhone's "Telephone" and "Audio" are off in the car's Bluetooth settings | Normal while CarPlay runs with its own sound. They come back a few seconds after it. Still off with no CarPlay running: tick them there yourself |
@@ -213,7 +219,7 @@ Best **before you restart the head unit**. **SSH has to be open.** Some programs
 save the logs after that. The logs of `nbt-aad`, `nbt-carplay` and their helpers are also kept in the folder `NbtAad4/logs`: `now`, and `1` and `2` for
 the two starts before. They are plain copies: the programs write no passwords, positions or street names into them, but there can be Bluetooth addresses. A file `logs.off` in `NbtAad4` switches that off.
 
-**With the installer:** press **Save logs**. It takes out passwords, addresses and the VIN as far as it knows them, since 1.8 also the iPhone's name and numbers, street names and song titles, and lists what is chosen in the menu. It also looks in iDrive's program file for the places that
+**With the installer:** press **Save logs**. It takes out passwords, addresses and the VIN as far as it knows them, since 1.8 also the iPhone's name and numbers, street names and song titles, since 1.8.1 also a name you gave the hotspot, and lists what is chosen in the menu. It also looks in iDrive's program file for the places that
 MEDIA, NAV, TEL and MENU need. That only reads, takes a few seconds, and writes addresses and checksums into `overview.txt`, nothing of BMW's program.
 
 **By hand:**

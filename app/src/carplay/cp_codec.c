@@ -83,7 +83,7 @@ struct decoder* decoder_open(int codec, int rate, int channels)
                                              * off every negative sample (host test test_codec_host.c) */
         c->downMatrix = 0;
         NeAACDecSetConfiguration(d->aac, c);
-        if (NeAACDecInit2(d->aac, asc, 2, &r, &ch) < 0)
+        if (NeAACDecInit2(d->aac, asc, 2, &r, &ch) != 0)   /* a plain char: never below 0 on the unit */
             goto fail;
         d->rate = (int)r;
         d->channels = ch;

@@ -220,6 +220,9 @@ class Base(unittest.TestCase):
         self.addCleanup(self.check_commands)
         self.addCleanup(self.car.close)
         self.report = Quiet()
+        patch = mock.patch.object(headunit, 'SEEN', self.folder / 'pc' / 'head-units.txt')     # not this PC's own list
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def new_package(self, version, name='package'):
         folder = self.folder / name
@@ -236,8 +239,8 @@ class Base(unittest.TestCase):
             for path in re.findall(r"(?:>|rm -f|rm -rf|mkdir|mv -f \S+|cp \S+|chmod \d+) '?(/\S+)", command):
                 self.assertTrue(path.startswith((inside, PLUGINS, *self.moved)), command)
 
-    def connect(self, password=PASSWORD):
-        unit = headunit.HeadUnit('127.0.0.1', password, self.car.port)
+    def connect(self, password=PASSWORD, **more):
+        unit = headunit.HeadUnit('127.0.0.1', password, self.car.port, **more)
         self.addCleanup(unit.close)
         return unit
 
@@ -331,6 +334,104 @@ class Install(Base):
         self.car.pull = lambda command: False
         self.install(newer)
         self.assert_installed(newer)
+
+    def test_cable_pulled_while_switching(self):
+        self.install()
+        newer = self.new_package('1.1 test', 'newer')
+        self.car.pull = lambda command: ' mv -f ' in command and 'nbt-carplay' in command
+        self.stops('Do not restart the head unit', lambda: self.install(newer))
+        self.car.pull = lambda command: False
+        self.install(newer)
+        self.assert_installed(newer)
+
+    def small_disk(self, spare):
+        """a disk that shows what our files take: this many KB more than a first installation needs"""
+        room = sum(map(len, self.package[1].values())) // 1024 + 1 + headunit.SPARE + spare
+        run = self.car.run
+
+        def with_disk(channel, command):
+            self.car.free(room - sum(path.stat().st_size for path in self.car.path(DATA).rglob('*') if path.is_file()) // 1024)
+            run(channel, command)
+        self.car.run = with_disk
+
+    def test_cut_off_copy_takes_no_room(self):
+        """What a copy that was cut off left there does not fill the disk for the next try"""
+        self.small_disk(50)
+        self.car.pull = lambda command: 'cat > ' in command and 'NbtCarPlay4.manifest.new' in command
+        self.stops('connection', self.install)
+        left = [path for path in self.car.files() if path.endswith('.new')]
+        self.assertEqual(len(left), len(FILES) - 1)
+        self.car.plugin('NbtAad4/somebody.new').write_text('not ours')
+        self.car.pull = lambda command: False
+        self.install()
+        self.assertEqual(self.car.plugin('NbtAad4/somebody.new').read_text(), 'not ours')
+        self.car.plugin('NbtAad4/somebody.new').unlink()
+        self.assert_installed(self.package)
+
+    def test_cable_pulled_at_the_end(self):
+        """All files are switched over, only the last notes are missing: it says so, and the next try writes them"""
+        self.install()
+        newer = self.new_package('1.1 test', 'newer')
+        for place in ('no-wifi-files', 'crashed', '/VERSION'):
+            self.car.plugin('NbtAad4/crashed').write_text('x')
+            self.car.pull = lambda command: place in command and ('rm -f' in command or 'cat >' in command)
+            self.stops('All files are in place.*press Install once more', lambda: self.install(newer))
+        self.car.pull = lambda command: False
+        self.install(newer)
+        self.assert_installed(newer)
+        self.assertFalse(self.car.plugin('NbtAad4/crashed').exists())
+
+    def test_key_of_the_head_unit(self):
+        """A key that was never seen: asked before the password goes out, once this PC knows a head unit"""
+        asked = []
+        trust = lambda answer: lambda: asked.append(1) or answer
+        self.connect(trust=trust(False))      # the first of all: nothing to compare with
+        self.assertEqual((asked, headunit.seen()), ([], []))                 # and not known before it has shown what it is
+        headunit.check(self.connect(), self.report)
+        self.assertEqual(len(headunit.seen()), 1)
+        self.connect(trust=trust(False))
+        self.assertEqual(asked, [])
+        headunit.SEEN.write_text('ssh-rsa another\n', encoding='utf-8')
+        with mock.patch.object(Server, 'check_auth_password', side_effect=AssertionError('the password was sent')) as password:
+            self.refused('password was not sent', lambda: self.connect(trust=trust(False)))
+            self.assertFalse(password.called)
+        self.assertEqual(len(asked), 1)
+        headunit.check(self.connect(trust=trust(True)), self.report)
+        self.assertEqual(len(headunit.seen()), 2)                           # both are known now
+        self.connect(trust=trust(False))
+        self.assertEqual(len(asked), 2)
+        self.install()                          # the other jobs know it too, once something of ours is on it
+        for job in ('logs', 'restart', 'uninstall'):
+            headunit.SEEN.write_text('ssh-rsa another\n', encoding='utf-8')
+            app.do(job, self.connect(trust=trust(True)), self.report, self.folder / 'logs.zip')
+            self.assertEqual(len(headunit.seen()), 2, job)
+        headunit.SEEN.write_text('ssh-rsa another\n', encoding='utf-8')
+        headunit.save_logs(self.connect(trust=trust(True)), self.report, self.folder / 'logs.zip')
+        self.assertEqual(len(headunit.seen()), 1)                           # nothing of ours there any more
+
+    def test_from_the_cable(self):
+        """The connection leaves from this PC's address on the cable, as the search does"""
+        unit = self.connect(own='127.0.0.5')
+        self.assertEqual(unit.client.get_transport().sock.getsockname()[0], '127.0.0.5')
+        self.stops('No connection', lambda: self.connect(own='203.0.113.9'))        # the cable is out: not over another network
+        for here, ways in (([('169.254.7.7', 3)], [('169.254.7.7', 3), ('', 0), ('', 0)]), ([], [('', 0)] * 3),
+                           ([('169.254.7.7', 3), ('169.254.8.8', 4)], [('', 0)] * 3)):
+            with mock.patch.object(finder, 'cables', lambda: here):
+                self.assertEqual([finder.way(host) for host in ('169.254.199.99', '192.168.1.5', 'car.local')], ways)
+
+    def test_another_way(self):
+        """An adapter that was only a guess and leads nowhere: asked before it is tried without it"""
+        asked = []
+        answer = lambda yes: lambda: asked.append(1) or yes
+        self.stops('No connection', lambda: self.connect(own='203.0.113.9', other_way=answer(False)))
+        self.assertFalse(self.car.transports)                               # nobody was called without a yes
+        self.connect(own='203.0.113.9', other_way=answer(True))
+        self.connect(own='127.0.0.1', other_way=answer(True))               # it answers: no question
+        self.assertEqual(len(asked), 2)
+        self.car.close()                                                    # there, but SSH is closed
+        with mock.patch.object(socket, 'create_connection', side_effect=ConnectionRefusedError):
+            self.stops('No connection', lambda: self.connect(own='127.0.0.1', other_way=answer(True)))
+        self.assertEqual(len(asked), 2)
 
     def test_wrong_password(self):
         self.refused('did not accept the password', lambda: self.connect('wrong'))
@@ -520,6 +621,7 @@ class Install(Base):
     def test_folder_of_somebody_else(self):
         self.car.plugin('NbtCarPlay4').mkdir(parents=True)
         self.car.plugin('NbtCarPlay4/theirs').write_text('x')
+        self.car.plugin('NbtCarPlay4/NbtCarPlay4.xml.new').write_text('x')
         self.refused('not from this project', self.install)
 
 
@@ -550,6 +652,23 @@ class Others(Base):
         headunit.uninstall(self.connect(), self.report)
         self.assertEqual(self.car.calls(), ['stop-all', 'restore'])
         self.assertFalse(self.car.path(PLUGINS).exists())
+
+    def test_uninstall_cut_off(self):
+        """The folder keeps its marker to the end, so that a second try still knows it"""
+        self.install()
+        self.car.pull = lambda command: 'rm -rf ' in command and '/*' not in command
+        self.stops('connection', lambda: headunit.uninstall(self.connect(), self.report))
+        self.assertEqual([path.name for path in self.car.plugin('NbtAad4').iterdir()], [headunit.MARKER])
+        self.car.pull = lambda command: False
+        headunit.uninstall(self.connect(), self.report)
+        self.assertFalse(self.car.path(PLUGINS).exists())
+
+    def test_uninstall_ticks(self):
+        """An iPhone whose Telephone and Audio are still off in the car: the owner is told, since our program can no longer do it"""
+        self.install()
+        self.car.plugin('NbtAad4/phone-ticks.off').write_text('x')
+        headunit.uninstall(self.connect(), self.report)
+        self.assertIn('Telephone and Audio', ''.join(self.report.lines))
 
     def test_uninstall_leaves_other_entries(self):
         self.install()
@@ -586,6 +705,25 @@ class Others(Base):
         for private in ('secret', '00:11:22', vin, '1A2B3'):
             self.assertNotIn(private, text)
 
+    def test_logs_cut_off(self):
+        """Half a zip is not left behind as if it were a whole one, and one that is there already stays"""
+        self.install()
+        for name in ('nbt-a.log', 'nbt-b.log'):
+            (self.car.path('/dev/shmem') / name).write_text('x')
+        target = self.folder / 'zips' / 'logs.zip'
+        target.parent.mkdir()
+        self.car.pull = lambda command: 'nbt-b.log' in command
+        self.stops('connection', lambda: headunit.save_logs(self.connect(), self.report, str(target)))
+        self.assertEqual(list(target.parent.iterdir()), [])
+        target.write_text('an older one')
+        self.stops('connection', lambda: headunit.save_logs(self.connect(), self.report, str(target)))
+        self.assertEqual(target.read_text(), 'an older one')
+        self.car.pull = lambda command: False
+        headunit.save_logs(self.connect(), self.report, str(target))
+        self.assertEqual([path.name for path in target.parent.iterdir()], ['logs.zip'])
+        with zipfile.ZipFile(target) as archive:
+            self.assertIn('overview.txt', archive.namelist())
+
     def test_logs_settings(self):
         """What the owner has chosen is in the overview, by name; the passwords in the same folder are not."""
         self.install()
@@ -610,6 +748,29 @@ class Others(Base):
         self.assertEqual(headunit.without_private(line), b'4099: /bin/dhcp.client -idwc0 -anbH -hDIAGADR63BMWMAC**********55\n')
         plain = b'machine 1.7.5 at 0x00112233445566, uuid 0000-0000-0000-001122334455\n'
         self.assertEqual(headunit.without_private(plain), plain)
+
+    def test_logs_names_and_keys(self):
+        """A name the owner gave the hotspot or a phone, the hotspot's key, and VINs that begin with LBV. All made up here."""
+        log = (b"[Id4Bt] hotspot 'Eve's car' is on (uap0)\nresult=0 ssid='Eve's car' bssid='02:11:22:33:44:55' channel=36\n"
+               b"keyindex=0 keylist={ 'abcd1234' }\nNBT_HOTSPOT_KEY=abcd1234\nkey='abcd1234' x\nname='Eve's iPhone' type=DevB\n"
+               b"wifi: access point \"Eve's car\" up on channel 36, BSSID\nx LBV" + b'3A' * 7 + b" y\nname='AndroidAuto' uuidReg='1'\nkey=21 pressed\nssid='' x\n")
+        clean = headunit.without_private(log)
+        for private in (b'Eve', b'abcd1234', b'LBV'):
+            self.assertNotIn(private, clean)
+        for useful in (b"hotspot '***' is on (uap0)", b'channel=36', b'type=DevB', b'up on channel 36', b"name='AndroidAuto' uuidReg='1'", b'key=21 pressed', b"ssid='' x"):
+            self.assertIn(useful, clean)
+
+    def test_logs_network_name_of_the_adapter(self):
+        """The name in wifi.conf, as CarPlay's log and nbt-wifi until 1.8 write it. Lines without a name stay as they are."""
+        names = (b'  12.345 iap2: hotspot "%s" (channel 36) and its password for the iPhone\n   1.000 wifi: "%s", channel 6, country DE (./wifi.conf)\n'
+                 b'   2.000 nbt-carplay: hotspot "%s" channel 36, 172.16.222.1:8082, up\n   3.000 wifi-link: access point "%s" on channel 36, BSSID\n')
+        for name in (b"Eve's net", b'Eve "E" net', b'Eve channel 7'):
+            self.assertEqual(headunit.without_private(names.replace(b'%s', name)), names.replace(b'%s', b'***'))
+        plain = (b'wifi: channel 36, country DE (./wifi.conf)\nwifi: access point up on channel 36, BSSID ..55, WPA2-PSK (CCMP)\nnbt-carplay: waiting for the hotspot (./cp.cfg, uap0)\n'
+                 b'[Id4Bt] ready: the hotspot is on, Android Auto is off\nwifi: radio on, channel 36 (5180 MHz) set; receiving\nwifi: line 2: unknown key "chanel"\n'
+                 b'pair: asking the iPhone (answer "Trust" on it, with the passcode if it asks)\n[Id4Bt] the car\'s hotspot is in use: nothing changed\n')
+        self.assertEqual(headunit.without_private(plain), plain)
+        self.assertEqual(headunit.without_private(b'x X4X' + b'3A' * 7 + b' y'), b'x ***VIN*** y')
 
     def test_logs_iphone(self):
         """Versions up to 1.7.6 wrote an iPhone's address, device number and name into CarPlay's log. All made up here."""
@@ -901,6 +1062,15 @@ class Search(unittest.TestCase):
                 self.assertTrue(set(found[0][1]) <= set(map(chr, range(32, 127))) and len(found[0][1]) <= 80)
             door.door.close()
 
+    @unittest.skipUnless(sys.platform == 'win32', 'asks Windows')
+    def test_name_of_an_adapter(self):
+        own = {socket.inet_ntoa(row[0]): row[1] for row in finder.rows(finder.windows_table('GetIpAddrTable'), '<4sIIIIHH')}
+        name = finder.adapter_name(own['127.0.0.1'])
+        self.assertTrue(name and name.isprintable(), name)
+        self.assertEqual(finder.adapter_name(0x7ffffff0), '')
+        self.assertIn('\n\n%s\n\n' % name, app.no_answer('169.254.199.99', '169.254.7.7', own['127.0.0.1']))
+        self.assertIn('\n\n169.254.7.7\n\n', app.no_answer('169.254.199.99', '169.254.7.7', 0x7ffffff0))     # better than nothing
+
     @unittest.skipUnless(sys.platform == 'win32', 'reads the tables of Windows')
     def test_tables_of_windows(self):
         """only a wired network without a router, with its cable in; and on it only what really answered"""
@@ -949,7 +1119,7 @@ class WindowTest(Base):
                 mock.patch.object(finder, 'PORT', car.port), mock.patch.object(finder, 'cables', lambda: cables), \
                 mock.patch.object(finder, 'neighbours', lambda index: close), \
                 mock.patch.object(app, 'PACKAGE', self.folder / 'package'), \
-                mock.patch.object(headunit, 'HeadUnit', lambda host, password: real(host, password, car.port)):
+                mock.patch.object(headunit, 'HeadUnit', lambda host, password, **more: real(host, password, car.port, **more)):
             window = self.window()
             window.boxes = mock.Mock()
 
@@ -977,6 +1147,13 @@ class WindowTest(Base):
             window.search()
             until(lambda: window.host.get() == '127.0.3.9')
 
+            window.host.delete(0, 'end')                            # typed, and the search finds the same one
+            window.host.insert(0, '127.0.3.9')
+            window.filled = app.HOST
+            window.search()
+            until(lambda: 'found at' in window.hint['text'])
+            self.assertNotIn('another address', window.hint['text'])
+
             window.password.insert(0, 'wrong')
             window.known = False
             window.search()
@@ -992,6 +1169,32 @@ class WindowTest(Base):
             self.assertEqual(window.status['text'], 'Done', window.text.get('1.0', 'end'))
             self.assertTrue(window.halt.is_set())
             self.assertEqual(car.calls(), ['reboot'])
+            self.assertEqual(window.ways, {'127.0.3.9': '127.0.0.1'})
+
+            calls = len(car.transports)                             # the cable comes out: the password goes nowhere else
+            window.ways['127.0.3.9'] = '203.0.113.9'                # an address this PC does not have any more
+            window.known = True
+            with mock.patch.object(app.Window, 'seek', lambda window, halt: None):
+                window.start('check')
+                until(lambda: not window.busy)
+            self.assertIn('No connection', window.text.get('1.0', 'end'))
+            self.assertEqual(len(car.transports), calls)
+            self.assertFalse(window.boxes.askyesno.call_args[0][0] == 'No answer')
+            self.assertIn('Looking for', window.hint['text'])       # and the search starts again
+            window.search()
+            until(lambda: 'found at' in window.hint['text'])
+            self.assertEqual(window.ways, {'127.0.3.9': '127.0.0.1'})
+
+            window.ways.clear()                                     # only typed, and the only adapter is not the car's
+            cables[:] = [('203.0.113.9', 7)]
+            for yes, status in ((False, 'Stopped'), (True, 'Done')):
+                window.boxes.askyesno.reset_mock()
+                window.boxes.askyesno.side_effect = lambda title, *_, **__: yes if title == 'No answer' else True
+                with mock.patch.object(app.Window, 'seek', lambda window, halt: None):
+                    window.start('uninstall')
+                    until(lambda: not window.busy)
+                self.assertEqual(window.status['text'], status)
+                self.assertEqual([call[0][0] for call in window.boxes.askyesno.call_args_list if 'root password' in call[0][1]], ['No answer'])
             with mock.patch.object(finder, 'cables', mock.Mock(side_effect=OSError)):
                 window.search()
                 until(lambda: 'Please type the address' in window.hint['text'])
@@ -1000,10 +1203,10 @@ class WindowTest(Base):
     def test_command_line_finds_it(self):
         with mock.patch.object(finder, 'cables', lambda: [('127.0.0.1', 7)]), mock.patch('builtins.print'):
             with mock.patch.object(finder, 'near', lambda cable: [('169.254.8.8', QNX)]):
-                self.assertEqual(app.find(), '169.254.8.8')
+                self.assertEqual(app.find(), ('169.254.8.8', '127.0.0.1'))
             with mock.patch.object(finder, 'near', lambda cable: [('169.254.8.8', 'SSH-2.0-other')]):
-                self.assertEqual(app.find(), app.HOST)
-        self.assertEqual(app.find(), app.HOST)
+                self.assertEqual(app.find(), (app.HOST, ''))
+        self.assertEqual(app.find(), (app.HOST, ''))
 
     def test_whole_installation(self):
         try:
@@ -1013,7 +1216,7 @@ class WindowTest(Base):
             self.skipTest('no screen: %s' % error)
         real, port = headunit.HeadUnit, self.car.port
         with mock.patch.object(app, 'PACKAGE', self.folder / 'package'), \
-                mock.patch.object(headunit, 'HeadUnit', lambda host, password: real(host, password, port)):
+                mock.patch.object(headunit, 'HeadUnit', lambda host, password, **more: real(host, password, port, **more)):
             window = self.window()
             questions = []
             window.boxes = mock.Mock()
@@ -1059,6 +1262,33 @@ class WindowTest(Base):
             self.assertEqual(job('uninstall')[1], 'Done')
             self.assertFalse(self.car.path(PLUGINS).exists())
             window.root.destroy()
+
+    def test_trips_moved_is_not_done(self):
+        """After moving the trips nothing is installed: the window does not say Done"""
+        window = self.window()
+        with mock.patch.object(headunit, 'HeadUnit', mock.MagicMock()), mock.patch.object(headunit, 'load_package', lambda folder: self.package), \
+                mock.patch.object(headunit, 'install', lambda *_: False), mock.patch.object(headunit, 'restart', lambda *_: None):
+            window.work('install', '10.0.0.1', PASSWORD, None, False)
+        while not window.inbox.empty():
+            window.inbox.get()()
+        self.assertEqual(window.status['text'], 'Not installed yet')
+        lines = window.text.get('1.0', 'end').strip().splitlines()
+        self.assertEqual(lines[-1], 'Not installed yet')
+        window.root.destroy()
+
+    def test_close(self):
+        """Closed in the middle of an installation: the question says what not to do"""
+        window = self.window()
+        window.boxes = mock.Mock()
+        window.boxes.askyesno.return_value = False
+        for job, warned in (('install', True), ('logs', False)):
+            window.busy = job
+            window.close()
+            self.assertEqual('do not restart the head unit' in window.boxes.askyesno.call_args[0][1], warned, job)
+        window.busy = ''
+        window.boxes.askyesno.reset_mock()
+        window.close()                                              # nothing runs: no question
+        self.assertFalse(window.boxes.askyesno.called)
 
     def test_switch(self):
         """It slides to the right for on and back for off, turns round on the way, and does nothing while a job runs."""

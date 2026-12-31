@@ -55,6 +55,9 @@ public:
     void setMediaStatusCallback(NavStatusCallback cb, void* user_data = NULL);   // channel 12: what the phone plays
     void setMicRequestCallback(MicRequestCallback cb, void* user_data = NULL);
     bool isActive() const { return isRunning() || external() != NULL; }   // true from start() until the session ended or stop()
+    // The same once a phone's TLS handshake is done. Until then it is just something that has connected, and that alone must not
+    // change what is on the screen or whose session it is.
+    bool isEstablished() const { return (isRunning() && secure_) || external() != NULL; }
     // How the phone behaved in the session. Written by the session thread: read it in the session-ended callback.
     enum Outcome {
         kEstablished,   // a frame from the phone was decrypted
@@ -121,6 +124,7 @@ private:
     bool readExact(uint8_t* buffer, size_t length);
     uint32_t rxTimeoutMs() const;
     bool cable_;
+    volatile bool secure_;   // the handshake of this session is done
     bool isRunning() const;
     void setRunning(bool v);
     bool exchangeRunningOff();   // clear the flag, return the previous value
@@ -132,6 +136,8 @@ private:
     bool sendKeyEvent(const KeyOut& k);            // session thread only
     std::vector<KeyOut> key_queue_;                // guarded by queue_mutex_
     int pending_focus_;                            // guarded by queue_mutex_: 0 none, 1 projected, 2 native
+    bool focus_native_;                            // guarded by queue_mutex_: what postVideoFocus() said last, native = iDrive has the screen
+    bool video_ready_;                             // guarded by queue_mutex_: the phone has set its video channel up
     int night_state_;                              // guarded by queue_mutex_: -1 unknown, 0 day, 1 night (car)
     bool night_started_;                           // guarded by queue_mutex_: phone started sensor 10 this session
     bool pending_night_;                           // guarded by queue_mutex_: send a NIGHT_MODE event on next drain

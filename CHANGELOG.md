@@ -1,10 +1,11 @@
 # Changelog
 
-Every version up to 1.7.6 has run in cars. Where no owner has reported on a single point yet, its entry says so.
+Every version up to 1.8 has run in cars. Where no owner has reported on a single point yet, its entry says so.
 
 | Version | State |
 |---|---|
-| 1.8 beta | Tested on a PC, not in a car yet |
+| 1.8.1 beta | Tested on a PC, not in a car yet |
+| 1.8 beta | Tested in a car |
 | 1.7.6 beta | Tested in a car |
 | 1.7.5 beta | Tested in a car |
 | 1.7.4 beta | Tested in a car |
@@ -15,7 +16,57 @@ Every version up to 1.7.6 has run in cars. Where no owner has reported on a sing
 | 1.6 pre-release | Tested in a car |
 | 1.0 to 1.5 beta | Tested in a car |
 
+## 1.8.1 beta
+
+This version closes security gaps and corrects faults from three new checks of the whole code. We know of nobody who has used one of the gaps. All of it is tested on a PC only.
+
+**The song in more 6WA clusters** ([discussion 17](../../discussions/17), [discussion 46](../../discussions/46))
+
+- Some 6WA clusters give other sizes for their fields than the ones we knew, so our program never dared to show the song there. Logs from two cars showed it. Now it knows this third kind, also with **Cluster** on
+  Automatic. After the first start the song can take about 2 minutes to appear, and while a route is running the directions use that place
+- The 420d F32 without a cable needs a second correction, because the song does not arrive over Bluetooth there. That one is not in this version
+
+**Security**
+
+- CarPlay without a cable: another device that knows the hotspot's password could disturb a session, take a part of it, or ask for things that only the iPhone in use may have. Now only the iPhone of the session
+  gets them, and only from its own address
+- Android Auto without a cable: a device that is not a phone could fill the memory during the first messages. There is a limit now, and a connection that fails there ends at once
+- The network library for the cable and for USB Wi-Fi adapters has the correction of a published fault, and a limit for packets that arrive in the wrong order
+- USB Wi-Fi adapter: a device without the password could keep phones out by asking again and again. This is much harder now: one device can hold the place for 6 seconds at most
+- The installer connects only over the car's cable when it found the head unit there, and it remembers the head units that have this project on them. If another one answers, it asks before it sends the password
+- "Save logs" also takes out a name you gave the hotspot or a phone, the hotspot's key, the network name of a USB Wi-Fi adapter, and VINs that begin with LB or X4. Three lines of our logs no longer have such details
+
+**Faults**
+
+- When the program behind the picture hung so deep that it needed more than a second to end, nobody started it again. Now it is started when it is gone, also after Stop or Restart, and never a second one beside it
+- CarPlay by cable could stop about 15 seconds after it had come back by itself, and several new connections in a row could disturb each other
+- When a second iPhone took over, the first one's Telephone and Audio could stay off in the car. They are also put back after a power cut
+- Music could start by itself on the next iPhone, after a call on the one before
+- An Android phone that connected while iDrive had the screen (reversing camera, parking view, "Phone to front: Never") was told the wrong thing about who has the screen. What phones do then is not known
+- An Android phone that is connected but shows no picture yet, for example a locked one: the controller stays with iDrive now
+- When an Android phone left while an iPhone was waiting, CarPlay could stay behind iDrive until Open
+- Cluster: after a short dropout nothing was drawn until the next turn. It is drawn again now. The street of the turn before no longer stays, and no "straight on" shows before the first turn
+- CarPlay's sound: when the car's sound output was away for some seconds, it could stay silent. Now it is asked for again
+- A menu entry could switch itself off after one power cut while iDrive was starting. Now only two failed starts in a row do that. After a failed start you can press Open again at once
+- "Reboot head unit" also works when the car does not take its own hotspot settings back. Before, it was refused, though a restart can help then
+- "Reboot head unit" looks at the gear and at a running software update once more right before the restart, and the menu says if it did not happen
+- The phone's picture could go 2 seconds late for the reversing camera when CarPlay's program hung
+- CarPlay by cable did not start any more after its pairing file was damaged, for example by a power cut. Now it pairs again
+- The wireless start of Android Auto could be held for ever by a phone that kept talking without an answer. The time limits no longer depend on the car's clock
+- Stop within the first 20 seconds after the start did not stop "Start with the car"
+- A controller button could stay pressed in the next CarPlay session, and the next route could begin with the last arrow of the one before
+- With two cameras open one after the other, choosing the phone's picture over the first one also hid the second
+- A USB Wi-Fi adapter of any kind that hangs is noticed after about 10 seconds and started again, also while no phone is connected. A single lost request no longer ends the connection
+- A wireless connection over a USB Wi-Fi adapter could fail when the last message of its start got lost
+- Without a cable over the car's own hotspot: if the car's own hotspot name or password has an apostrophe in it, our program cannot put it back later. So it leaves the hotspot alone now and does not start. Use a cable or a
+  USB Wi-Fi adapter there, or take the apostrophe out if iDrive lets you change it
+- German menu texts: eight of them corrected by ascapemusic ([pull request 49](../../pull/49)). Thank you!
+- The installer: after a copy that was cut off, the disk looked full at every new try
+- The installer says clearly not to restart when the connection is lost while the files are switched over. An uninstall that was cut off can be done again, and it says if the iPhone's Telephone and Audio are still off in the car
+
 ## 1.8 beta
+
+One owner has run it in a BMW 420d F32 with CarPlay without a cable: the connection works as before ([report](../../discussions/45)), and the cluster shows the number of the exit at a roundabout and the smaller speed limit sign ([photo](../../discussions/46)). In a 420d F33, RADIO opens iDrive's radio again ([report](../../discussions/17)). The other points have no report yet.
 
 - The controller, MENU, MEDIA, TEL and NAV work the phone in cars with `NBTevo_C14484J` too, and iDrive's menu should no longer move behind the phone's picture. This is a third HMI version,
   `3D1503-490-1440H Build 32`. The places come from an owner's "Save logs" ([report](../../discussions/41)). Tested on a PC only, not in a car yet
@@ -23,18 +74,20 @@ Every version up to 1.7.6 has run in cars. Where no owner has reported on a sing
   logs of older versions that are still on the head unit. If you have posted logs with CarPlay in them, you may want to delete the file from your post
 - CarPlay refuses a session to a device that has not paired. Before, only its picture and sound were refused, but the session still opened ports and started threads ([issue 42](../../issues/42), found by vodaaak). Tested on a PC only
 - **Roundabouts in the cluster** ([discussion 46](../../discussions/46)): when the phone gives only the exit's number, as Waze on CarPlay does with a number in a circle, the cluster now shows the circle with that
-  number. Before, it guessed the direction from the number, which was wrong at many roundabouts and mirrored where they drive on the left. Where the phone gives the direction, the arrow stays. Tested on a PC only
+  number. Before, it guessed the direction from the number, which was wrong at many roundabouts and mirrored where they drive on the left. Where the phone gives the direction, the arrow stays. Seen in a 420d F32
 - **The RADIO button** opens iDrive's radio again while a phone is on the screen. Before, it opened the phone app, as TEL does ([issue 7](../../issues/7), [discussion 17](../../discussions/17)). NAV, or MEDIA pressed
-  twice, brings the phone's picture back. Tested on a PC only
+  twice, brings the phone's picture back. Seen in a 420d F33
 - Settings: "MENU double press: On / Off" in both menus. On, as before: MENU once is the phone's start screen, twice iDrive's menu. Off: MENU opens iDrive's menu at the first press, and MEDIA, TEL and NAV
   still work the phone. It counts at once, for both phones. Tested on a PC only
-- **Smaller speed limit sign** beside the arrow on 6WA clusters, about a quarter less wide and high, and a little more room for the arrow ([discussion 46](../../discussions/46)). Tested on a PC only
+- **Smaller speed limit sign** beside the arrow on 6WA clusters, about a quarter less wide and high, and a little more room for the arrow ([discussion 46](../../discussions/46)). Seen in a 420d F32
 - **Faults found when we went through the whole code again.** None of them was reported from a car, and the fixes are tested on a PC only:
   - Android Auto: after one refused wireless connection every later one was refused too, until Restart
   - Android Auto without a cable: a phone that left while its microphone was open could keep the session for minutes. A connection that never becomes a phone ends too
   - The hotspot went off under a phone that was using it when the car refused to announce Android Auto anew. Now it stays on, and we ask again
   - When the car's own connection service ended, our Bluetooth helper took a whole processor and no phone could connect any more. Now it connects again by itself
   - A power cut while the car's hotspot settings were being saved could stop every later start, also by cable
+  - After Android Auto or CarPlay without a cable, when the car was switched off without Stop, a later start by cable could fail every time, and "Reboot head unit" too. An owner's log with 1.7.4 shows it. Now the car's
+    hotspot settings are put back first, and the cable does not wait for that
   - CarPlay: when a new session broke off early, the last picture of the one before stayed on the screen
   - CarPlay without a cable: when a new session took over from an old one, the old one could take a connection that the new one needs, and the new one then failed
   - CarPlay's own sound came up to 2 seconds late by cable and 4 seconds late without one, after some seconds of silence in the music

@@ -31,6 +31,7 @@ static pthread_t g_thread;
 static int g_on, g_listen = -1, g_conn = -1;
 static volatile int g_closing;
 static unsigned char g_key[32];
+static struct net_addr g_who;
 static int g_fifo = -1;
 static FILE* g_dump;
 static unsigned char g_params[4096];   /* SPS and PPS in Annex B */
@@ -141,11 +142,10 @@ static int read_all(int s, unsigned char* b, unsigned n)
 {
     while (n) {
         const int r = net_recv(s, b, (int)n, 1000);
-        if (r == -2) {
-            if (g_closing || g_stop)
-                return -1;
+        if (g_closing || g_stop)   /* also when something came: one that sends a byte now and then held screen_close for good */
+            return -1;
+        if (r == -2)
             continue;
-        }
         if (r <= 0)
             return -1;
         cp_heard();
@@ -168,7 +168,7 @@ static void* screen_thread(void* arg)
     static const unsigned char aud[6] = {0, 0, 0, 1, 0x09, 0xf0};
     (void)arg;
     while (!g_closing && !g_stop) {
-        c = net_accept(g_listen, &peer, 1000);
+        c = net_accept_from(g_listen, &g_who, &peer, 1000);
         if (c >= 0 || c == -1)
             break;
     }
@@ -210,20 +210,24 @@ static void* screen_thread(void* arg)
                 say("screen: message type %u (%u bytes) ignored%s", op, size, op == 2 ? " (comes every second)" : "");
             continue;
         }
+        if (!size)
+            continue;
+        if (size < 16) {   /* without its tag: nobody has vouched for it */
+            say("screen: frame of %u bytes: stopping", size);
+            break;
+        }
         last_frame = ms_now();
         {
             unsigned char nonce[12];
             unsigned char* annexb;
-            unsigned fn = size, on;
+            unsigned fn, on;
             int key;
-            if (size >= 16) {
-                nonce_counter(nonce, counter++);
-                if (aead_open(g_key, nonce, head, sizeof(head), body, size, body)) {
-                    say("screen: frame %llu not authentic: stopping", counter - 1);
-                    break;
-                }
-                fn = size - 16;
+            nonce_counter(nonce, counter++);
+            if (aead_open(g_key, nonce, head, sizeof(head), body, size, body)) {
+                say("screen: frame %llu not authentic: stopping", counter - 1);
+                break;
             }
+            fn = size - 16;
             if (g_nal_len == 4) {   /* what the iPhone sends: decrypted and converted in place (valinet's PR 215) */
                 annexb = body;
                 on = annexb_convert(body, fn, 4, body, fn, &key);
@@ -295,15 +299,17 @@ static void close_locked(void)
         fflush(g_dump);
 }
 
-static int open_locked(const unsigned char key[32], unsigned short* port)
+static int open_locked(const unsigned char key[32], const struct net_addr* who, unsigned short* port)
 {
     close_locked();
     memcpy(g_key, key, 32);
+    g_who = *who;
     g_listen = net_tcp_listen(0, port);
     if (g_listen < 0) {
         say("screen: no port");
         return -1;
     }
+    net_listen_only(g_listen, who);
     if (g_opt.dump && !g_dump) {
         g_dump = fopen(g_opt.dump, "wb");
         if (!g_dump)
@@ -323,11 +329,11 @@ static int open_locked(const unsigned char key[32], unsigned short* port)
     return 0;
 }
 
-int screen_open(const unsigned char key[32], unsigned short* port)
+int screen_open(const unsigned char key[32], const struct net_addr* who, unsigned short* port)
 {
     int r;
     pthread_mutex_lock(&g_op);
-    r = open_locked(key, port);
+    r = open_locked(key, who, port);
     pthread_mutex_unlock(&g_op);
     return r;
 }

@@ -7,8 +7,10 @@ a command there. Everything goes into two folders in iDrive's writable data. Not
 after a yes: the navigation's recorded trips are moved to the hard disk if they fill the disk our files go to (move_trips)."""
 import hashlib
 import json
+import os
 import re
 import shlex
+import socket
 import time
 import zipfile
 from pathlib import Path
@@ -21,6 +23,7 @@ PLUGINS = DATA + '/Plugins'
 FOLDERS = ('NbtAad4', 'NbtCarPlay4')
 SCRIPT = PLUGINS + '/NbtAad4/aa.sh'
 HOTSPOT_COPY = PLUGINS + '/NbtAad4/ap.bak'  # there while the car's own hotspot settings are not back
+TICKS = PLUGINS + '/NbtAad4/phone-ticks.off'  # there while an iPhone's Telephone and Audio are off for CarPlay's own sound
 MARKER = '.installed-by-nbt-aad'            # the same as menu.sh's: only folders with it are ours
 RAM = '/dev/shmem'
 KEPT = PLUGINS + '/NbtAad4/logs'            # logs on the disk, of this start of the head unit and the two before
@@ -84,16 +87,58 @@ class Report:
         pass
 
 
+# the SSH keys of the head units that passed check() from this PC, one line each
+SEEN = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'NBT-EVO-ID4-AACP' / 'head-units.txt'
+
+
+def seen():
+    try:
+        return SEEN.read_text(encoding='utf-8').splitlines()
+    except (OSError, ValueError):
+        return []
+
+
+def key_name(key):
+    return '%s %s' % (key.get_name(), hashlib.sha256(key.asbytes()).hexdigest())
+
+
+class KeyCheck(paramiko.MissingHostKeyPolicy):
+    """Asked before the password goes out. The first head unit is taken as it is: there is nothing to compare with. After that a key that
+    was never seen needs a yes"""
+
+    def __init__(self, trust):
+        self.trust = trust
+
+    def missing_host_key(self, client, hostname, key):
+        known = seen()
+        if known and key_name(key) not in known and not self.trust():
+            raise Problem('Stopped: this head unit was not used from this PC before. The password was not sent, and nothing was changed.')
+
+
 class HeadUnit:
-    def __init__(self, host, password, port=22, user='root'):
+    def __init__(self, host, password, port=22, user='root', own='', trust=lambda: False, other_way=lambda: False):
+        """own: this PC's address on the car's cable, so that nothing on another network (Wi-Fi, a VPN) gets the password instead.
+        trust(): go on although this SSH key was never seen here?
+        other_way(): own was only a guess and nobody answers there. Try without it, over whatever network leads to host?"""
         self.client = paramiko.SSHClient()
-        # a cable to one's own car: there is no key to compare with yet. The log shows it
-        self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        self.client.set_missing_host_key_policy(KeyCheck(trust))
         # its OpenSSH is from 2009: of the checks that paramiko offers, only hmac-sha1 worked in the car
         other_macs = [mac for mac in paramiko.Transport._preferred_macs if mac != 'hmac-sha1']
         try:
-            self.client.connect(host, port=port, username=user, password=password, look_for_keys=False, allow_agent=False,
+            line = None
+            if own:
+                try:
+                    line = socket.create_connection((host, port), 15, (own, 0))
+                except ConnectionRefusedError:      # it is there, only SSH is closed: another way does not help
+                    raise
+                except OSError:
+                    if not other_way():
+                        raise
+            self.client.connect(host, port=port, username=user, password=password, look_for_keys=False, allow_agent=False, sock=line,
                                 timeout=15, banner_timeout=60, auth_timeout=60, disabled_algorithms={'macs': other_macs})
+        except Problem:
+            self.close()
+            raise
         except paramiko.AuthenticationException as error:
             self.close()
             raise Problem('The head unit did not accept the password.') from error
@@ -113,8 +158,17 @@ class HeadUnit:
         self.client.close()
 
     def fingerprint(self):
-        key = self.client.get_transport().get_remote_server_key()
-        return '%s %s' % (key.get_name(), hashlib.sha256(key.asbytes()).hexdigest()[:32])
+        return key_name(self.client.get_transport().get_remote_server_key())
+
+    def remember(self):
+        """it is a head unit: its key is known from now on"""
+        known, name = seen(), self.fingerprint()
+        if name not in known:
+            try:
+                SEEN.parent.mkdir(parents=True, exist_ok=True)
+                SEEN.write_text('\n'.join(known + [name]) + '\n', encoding='utf-8')
+            except OSError:
+                pass                        # then the next one is a first one again
 
     def run(self, command, data=b'', timeout=120, check=True, last_word=None):
         """(exit status, output, errors). The status is None if the connection ended first.
@@ -185,8 +239,8 @@ class HeadUnit:
     def write(self, path, data):
         self.run('cat > ' + shlex.quote(OMAP + path), data=data)
 
-    def remove(self, *paths):
-        self.run('rm -f ' + ' '.join(shlex.quote(OMAP + path) for path in paths))
+    def remove(self, *paths, check=True):
+        self.run('rm -f ' + ' '.join(shlex.quote(OMAP + path) for path in paths), check=check)
 
 
 def words(data):
@@ -200,7 +254,7 @@ def software(unit):
 
 def check(unit, report):
     """Only reads. Returns the head unit's software version, or raises Problem if this is another head unit."""
-    report.log('Connected. SSH key %s' % unit.fingerprint())
+    report.log('Connected. SSH key %s' % unit.fingerprint()[:40])
     if not words(unit.run('uname -a', check=False)[1]).startswith('QNX'):
         raise Problem('This is not a BMW head unit. Nothing was changed.')
     if not unit.has('/fs/sda0', 'd'):
@@ -209,6 +263,7 @@ def check(unit, report):
         raise Problem('This NBT Evo does not run iDrive 4. Nothing was changed.')
     if not unit.has(DATA, 'd') or not unit.has('/fs/sda0/lib/libdce.so.1'):
         raise Problem("This head unit lacks iDrive 4's data folder or the video decoder. Nothing was changed.")
+    unit.remember()
     if unit.on_omap('ls /dev/i2c/i2c_1/acp', check=False)[0] != 0:
         report.log('Note: the Apple chip was not seen. Apple CarPlay needs it.')
     version = software(unit)
@@ -338,6 +393,8 @@ def install(unit, report, package, accept_software=lambda version: False, accept
     names = [name for name in FILES if not (leave and name in WIFI)]
     new = [name for name in names if unit.read(PLUGINS + '/' + name) != files[name]]
     if new:
+        # what a copy that was cut off has left would count as used, and the disk could look full at every try
+        unit.remove(*(PLUGINS + '/' + name + '.new' for name in FILES), check=False)     # the first time there are no folders yet
         size = lambda some: sum(len(files[name]) for name in some)
         extra = [] if unit.has(PLUGINS + '/' + WIFI[0]) else [name for name in new if name in WIFI]     # an old one must not stay
         try:
@@ -379,31 +436,37 @@ def install(unit, report, package, accept_software=lambda version: False, accept
 
     # iDrive keeps the old library open, so it cannot be written over ("Resource busy"). Renaming works
     report.progress(0.78, 'Switching over')
-    for name in new:
-        path = shlex.quote(PLUGINS + '/' + name)
-        unit.on_omap('mv -f %s %s' % (shlex.quote(PLUGINS + '/' + name + '.new'), path))
-
     wrong = []
-    for number, name in enumerate(names):
-        report.progress(0.8 + 0.18 * number / len(names), 'Comparing')
-        path = PLUGINS + '/' + name
-        if is_program(name):
-            unit.on_omap('chmod 755 ' + shlex.quote(path))
-        if unit.read(path) != files[name]:
-            wrong.append(name)
+    try:
+        for name in new:
+            path = shlex.quote(PLUGINS + '/' + name)
+            unit.on_omap('mv -f %s %s' % (shlex.quote(PLUGINS + '/' + name + '.new'), path))
+        for number, name in enumerate(names):
+            report.progress(0.8 + 0.18 * number / len(names), 'Comparing')
+            path = PLUGINS + '/' + name
+            if is_program(name):
+                unit.on_omap('chmod 755 ' + shlex.quote(path))
+            if unit.read(path) != files[name]:
+                wrong.append(name)
+    except Problem as problem:              # some files may be new and some old
+        raise Problem('Stopped while the files were switched over, so the installation may be incomplete.\nDo not restart the head unit. Connect '
+                      'again and press Install once more.\n(%s)' % problem) from problem
     if wrong:
         raise Problem('Not the same as the original: %s.\nDo not restart the head unit. Press Install again.' % ', '.join(wrong))
-    if leave:
-        remove_wifi(unit)
-        unit.write(NO_WIFI, b'left out in the installer\n')
-        report.log('Left out, as you chose: the files for USB Wi-Fi adapters.')
-    else:
-        unit.remove(NO_WIFI)
-    if WIFI[0] in names:                    # only now: until here the old nbt-wifi may still have needed them
-        unit.remove(*('%s/NbtAad4/wifi/%s' % (PLUGINS, name) for name in OLD_FIRMWARE))
-    # an entry that once failed to start has switched itself off with these files. Now it gets a new try
-    unit.remove(*('%s/%s/%s' % (PLUGINS, folder, name) for folder in FOLDERS for name in ('loading', 'crashed')))
-    unit.write(PLUGINS + '/NbtAad4/VERSION', (version + '\n').encode())
+    try:
+        if leave:
+            remove_wifi(unit)
+            unit.write(NO_WIFI, b'left out in the installer\n')
+            report.log('Left out, as you chose: the files for USB Wi-Fi adapters.')
+        else:
+            unit.remove(NO_WIFI)
+        if WIFI[0] in names:                # only now: until here the old nbt-wifi may still have needed them
+            unit.remove(*('%s/NbtAad4/wifi/%s' % (PLUGINS, name) for name in OLD_FIRMWARE))
+        # an entry that once failed to start has switched itself off with these files. Now it gets a new try
+        unit.remove(*('%s/%s/%s' % (PLUGINS, folder, name) for folder in FOLDERS for name in ('loading', 'crashed')))
+        unit.write(PLUGINS + '/NbtAad4/VERSION', (version + '\n').encode())
+    except Problem as problem:
+        raise Problem('All files are in place, but the last step did not finish. Connect again and press Install once more.\n(%s)' % problem) from problem
     report.log('Installed. All %d files were read back and are the same as in the package.' % len(names))
     return True
 
@@ -416,6 +479,7 @@ def restart(unit, report):
         script = RAM + '/aa.sh'             # from move_trips
         if not unit.has(script):
             raise Problem('The restart needs the programs on the head unit. Install first, or restart it the way you normally do.')
+    unit.remember()                         # with our files on it: it is a head unit
     report.progress(None, 'Restarting the head unit')
     status, out, errors = unit.on_omap('sh %s reboot' % shlex.quote(script), timeout=300, check=False, last_word=b'ecureset')
     text = words(out + errors)
@@ -428,6 +492,7 @@ def uninstall(unit, report):
     ours = [folder for folder in FOLDERS if unit.has('%s/%s/%s' % (PLUGINS, folder, MARKER))]
     if not ours:
         raise Problem('Nothing of this project is on the head unit.')
+    unit.remember()
     if unit.has(SCRIPT):
         report.progress(None, 'Stopping Android Auto and Apple CarPlay')
         script = 'sh ' + shlex.quote(SCRIPT)
@@ -437,10 +502,13 @@ def uninstall(unit, report):
     if unit.has(HOTSPOT_COPY):
         raise Problem("Not removed: the car's own hotspot settings could not be put back. Restart the head unit and press Uninstall "
                       'again.')
+    ticks = unit.has(TICKS)
     report.progress(0.6, 'Removing the files')
     # first both .manifest files: without them iDrive ignores the folders, whatever happens to the rest
     unit.remove(*('%s/%s/%s.manifest' % (PLUGINS, folder, folder) for folder in ours))
     for folder in ours:
+        # the marker, a hidden file, goes last: if this is cut off, Install and Uninstall still know the folder
+        unit.run('rm -rf %s/*' % shlex.quote(OMAP + PLUGINS + '/' + folder), check=False)
         unit.on_omap('rm -rf ' + shlex.quote(PLUGINS + '/' + folder), check=False)
         if unit.has(PLUGINS + '/' + folder):
             raise Problem('The menu entries are switched off, but the folder %s could not be removed. Restart the head unit and press '
@@ -449,14 +517,21 @@ def uninstall(unit, report):
     if left == [MARKER]:                    # made by us, and nobody else uses it
         unit.on_omap('rm -rf ' + shlex.quote(PLUGINS), check=False)
     report.log('Removed. The menu entries are gone after the next restart of the head unit.')
+    if ticks:
+        report.log("Note: Telephone and Audio of your iPhone may still be off in the car. Tick them again in the car's Bluetooth settings.")
 
 
 PRIVATE = [
     (re.compile(rb'(?i)((?:pass(?:word|phrase)?|psk|wpa_passphrase)["\']?\s*[=:]\s*)("[^"]*"|\'[^\']*\'|[^\s,;]+)'), rb'\1***'),
     (re.compile(rb'\b(?:[0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\b'), rb'xx:xx:xx:xx:xx:\1'),     # network and Bluetooth addresses
+    (re.compile(rb'(?i)(\b\w*key(?:list)?\s*=\s*)(\{[^}\r\n]*\}|"[^"\r\n]*"|\'[^\'\r\n]*\'|[^\s,;]{8,})'), rb'\1***'),      # the hotspot's key
+    (re.compile(rb"(?i)(\b(?:ssid|hotspot|network)\s*=?\s*)'(?!')[^\r\n]*?'(?=[\s,;}]|$)", re.M), rb"\1'***'"),        # a name the owner gave the hotspot
+    (re.compile(rb'(?i)(\b(?:hotspot|wifi:) )"[^\r\n]*"(?=,? \(?channel )'), rb'\1"***"'),      # the same, as CarPlay and nbt-wifi write it
+    (re.compile(rb'(access point )"[^\r\n]*"(?= (?:up )?on channel )'), rb'\1"***"'),
+    (re.compile(rb"(\bname=)'(?!(?:AndroidAuto|CarPlay)[^'\r\n]*')[^\r\n]*?'(?=[\s,;}]|$)", re.M), rb"\1'***'"),        # a phone's
     (re.compile(rb'(?i)(MAC)[0-9a-f]{10}([0-9a-f]{2})(?![0-9a-f])'), rb'\1**********\2'),    # the same in the name the head unit gives itself on the network
     (re.compile(rb'(BMW|MINI|Rolls-Royce)( ?)(?=[A-Z]*[0-9])[A-Z0-9]{5}(?![A-Za-z0-9])'), rb'\1\2*****'),      # the end of the VIN in the car's and the hotspot's name
-    (re.compile(rb'\b(?:WB|WM|SC|NM|4U|5U|5Y|3M)[A-HJ-NPR-Z0-9]{15}\b'), rb'***VIN***'),
+    (re.compile(rb'\b(?:WB|WM|SC|NM|4U|5U|5Y|3M|LB|X4)[A-HJ-NPR-Z0-9]{15}\b'), rb'***VIN***'),
     (re.compile(rb"(\[cluster\] (?:street|big arrow: [^'\r\n]*) ?')(?!'(?:, distance '|\r?$))[^\r\n]+?('(?:, distance '|\r?$))", re.M), rb'\1***\2'),         # street names (until 1.6)
     # what versions up to 1.7.6 wrote about an iPhone: its device number and addresses in three dumps, its pairing name, its owner's name
     (re.compile(rb'((?:iap2: wireless CarPlay|iap2: CarPlay availability|iap2: route guidance 5201|iap2: manoeuvre 5202|iap2: lanes|ncm: transfer in) \(\d+ bytes\):)(?:\r?\n {8}[0-9a-f ]+)+'), rb'\1 (left out)'),
@@ -557,6 +632,21 @@ def idrive_places(unit):
 def save_logs(unit, report, target):
     """One zip with what our programs wrote. Files that hold the hotspot's password are never read."""
     report.progress(None, 'Collecting the logs')
+    if unit.has(SCRIPT):
+        unit.remember()
+    part = Path('%s.part' % target)         # half a zip would look like a whole one
+    try:
+        saved = write_logs(unit, part)
+        os.replace(part, target)
+    finally:
+        part.unlink(missing_ok=True)
+    report.log('Saved %d logs: %s' % (saved, target))
+    report.log('Passwords, addresses and the VIN are taken out as far as the installer knows them. Look through the logs before you post '
+               'them.')
+
+
+def write_logs(unit, target):
+    """The zip itself. Returns how many logs are in it."""
     lines = ['Head unit software: ' + software(unit),
              'Installed: ' + (words(unit.read(PLUGINS + '/NbtAad4/VERSION')).strip() or 'unknown')]
     names = words(unit.run('ls ' + OMAP + RAM, check=False)[1]).split()
@@ -585,6 +675,4 @@ def save_logs(unit, report, target):
         lines += ['', '--- USB program'] + usb_program(unit)
         lines += ['', '--- Places for the buttons in iDrive'] + idrive_places(unit)
         archive.writestr('overview.txt', without_private('\n'.join(lines).encode('utf-8')))
-    report.log('Saved %d logs: %s' % (saved, target))
-    report.log('Passwords, addresses and the VIN are taken out as far as the installer knows them. Look through the logs before you post '
-               'them.')
+    return saved

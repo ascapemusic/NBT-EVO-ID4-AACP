@@ -5,7 +5,8 @@
 
     prepare_carplay_deps.py MBEDTLS-3.6.7 MONOCYPHER-4.0.2 LWIP-2.2.1 OPUS-1.5.2 FAAD2-2.11.2 OUTPUT-FOLDER     (all folders)
 
-Mbed TLS gets two changes in x509.c and its processor-specific code is switched off; the others are copied as they are.
+Mbed TLS gets two changes in x509.c and its processor-specific code is switched off, lwIP gets one in tcp_in.c; the others are copied
+as they are. With --lwip OUTPUT-FOLDER alone, a folder made before gets the change in lwIP.
 """
 import re
 import shutil
@@ -83,7 +84,43 @@ def patch_x509(source):
     return source.replace(anchor, extension + anchor)
 
 
+# A segment that comes out of order and reaches past the receive window was kept whole when it was the first of its kind
+# (CVE-2026-147166). It is cut to the window here, as lwIP does with those that come in order; later an assertion ended the program.
+def patch_tcp_in(source):
+    if 'NBT: cut to the window' in source:
+        return source
+    if '\r\n' in source:
+        return patch_tcp_in(source.replace('\r\n', '\n')).replace('\n', '\r\n')
+    anchor = """#if TCP_QUEUE_OOSEQ
+        /* We queue the segment on the ->ooseq queue. */
+"""
+    if source.count(anchor) != 1:
+        raise ValueError('lwIP tcp_receive changed')
+    return source.replace(anchor, """#if TCP_QUEUE_OOSEQ
+        /* NBT: cut to the window before it is queued */
+        if (TCP_SEQ_GT((u32_t)tcplen + seqno, pcb->rcv_nxt + (u32_t)pcb->rcv_wnd)) {
+          if (TCPH_FLAGS(inseg.tcphdr) & TCP_FIN) {
+            TCPH_FLAGS_SET(inseg.tcphdr, TCPH_FLAGS(inseg.tcphdr) & ~(unsigned int)TCP_FIN);
+          }
+          inseg.len = (u16_t)(pcb->rcv_nxt + pcb->rcv_wnd - seqno);
+          if (TCPH_FLAGS(inseg.tcphdr) & TCP_SYN) {
+            inseg.len -= 1;
+          }
+          pbuf_realloc(inseg.p, inseg.len);
+          tcplen = TCP_TCPLEN(&inseg);
+        }
+        /* We queue the segment on the ->ooseq queue. */
+""")
+
+
+def patch_lwip(out):
+    path = out / 'lwip/core/tcp_in.c'
+    path.write_bytes(patch_tcp_in(path.read_bytes().decode('utf-8')).encode('utf-8'))
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--lwip':
+        return patch_lwip(Path(sys.argv[2]))
     if len(sys.argv) != 7:
         raise SystemExit(__doc__)
     tls, mono, lwip, opus, faad, out = map(Path, sys.argv[1:])
@@ -112,6 +149,7 @@ def main():
 
     x509 = out / 'mbedtls/library/x509.c'
     x509.write_bytes(patch_x509(patch_x509_empty_name(x509.read_bytes().decode('utf-8'))).encode('utf-8'))
+    patch_lwip(out)
     config = out / 'mbedtls/include/mbedtls/mbedtls_config.h'
     text = config.read_bytes().decode('utf-8')
     for name in ('HAVE_ASM', 'AESNI_C', 'AESCE_C', 'PADLOCK_C'):

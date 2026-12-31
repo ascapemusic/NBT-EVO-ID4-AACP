@@ -37,7 +37,8 @@
 #define APPLE 0x05ac
 
 static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
-static usbd_device_instance_t g_inst[64];
+enum { INSTS = 64 };
+static usbd_device_instance_t g_inst[INSTS];   /* arrival number n is in g_inst[n % INSTS]: the newest ones */
 static unsigned g_count;
 static unsigned g_devno = 0xffff, g_path = 0xffff;
 static volatile int g_gone;
@@ -50,8 +51,7 @@ static void inserted(struct usbd_connection* c, usbd_device_instance_t* d)
 {
     (void)c;
     pthread_mutex_lock(&g_m);
-    if (g_count < sizeof(g_inst) / sizeof(g_inst[0]))
-        g_inst[g_count++] = *d;
+    g_inst[g_count++ % INSTS] = *d;
     g_arrived = ms_now();
     pthread_mutex_unlock(&g_m);
     say("usb: %04x:%04x device %u configuration %u interface %u", (unsigned)d->ident.vendor,
@@ -81,6 +81,12 @@ static unsigned count(void)
     n = g_count;
     pthread_mutex_unlock(&g_m);
     return n;
+}
+
+/* the oldest arrival still kept, of n */
+static unsigned oldest(unsigned n)
+{
+    return n > INSTS ? n - INSTS : 0;
 }
 
 static long long arrived(void)
@@ -145,8 +151,8 @@ static int wait_iface(unsigned cfg, unsigned ifc, unsigned ms)
     while (!g_stop) {
         unsigned i, found = 0;
         pthread_mutex_lock(&g_m);
-        for (i = 0; i < g_count && !found; ++i)
-            found = g_inst[i].config == cfg && g_inst[i].iface == ifc;
+        for (i = oldest(g_count); i < g_count && !found; ++i)
+            found = g_inst[i % INSTS].config == cfg && g_inst[i % INSTS].iface == ifc;
         pthread_mutex_unlock(&g_m);
         if (found)
             return 0;
@@ -163,12 +169,12 @@ static struct usbd_device* attach(struct usb* u, unsigned first, unsigned cfg, u
     unsigned i;
     const unsigned n = count();
     power_guard_release();   /* held for us since its arrival */
-    for (i = first; i < n; ++i) {
+    for (i = first > oldest(n) ? first : oldest(n); i < n; ++i) {
         struct usbd_device* dev = 0;
         usbd_device_instance_t inst;
         int rc;
         pthread_mutex_lock(&g_m);
-        inst = g_inst[i];
+        inst = g_inst[i % INSTS];
         pthread_mutex_unlock(&g_m);
         if ((cfg != ~0u && inst.config != cfg) || (ifc != ~0u && inst.iface != ifc))
             continue;
@@ -522,7 +528,7 @@ static struct usbd_device* settle(struct usb* u, usbd_device_instance_t* used, i
             if (!(dev = attach(u, from, ~0u, ~0u, used))) {   /* held by the car's iPod handlers? */
                 usbd_device_instance_t last;
                 pthread_mutex_lock(&g_m);
-                last = g_inst[n - 1];
+                last = g_inst[(n - 1) % INSTS];
                 pthread_mutex_unlock(&g_m);
                 g_quiet = 1;
                 if (end_ipod_handlers(last.path, last.devno))   /* until the attachment or the next instance */
@@ -720,6 +726,8 @@ static int xfer_once(struct usb_pipe* p, void* data, unsigned n, unsigned ms, un
     *actual = p->actual;
     if (p->in && p->actual)
         memcpy(data, p->buf, p->actual);
+    if (rc == EOK && !p->in && (p->status & 0x0a000000u) && p->actual < n)
+        rc = EIO;   /* a write that ended with an error or aborted has not gone out */
     if (rc == EOK && p->status && !p->actual && p->in) {
         rc = ETIMEDOUT;   /* a read that ends with a status and nothing in it: as "nothing came" */
         if (p->status & 0x0a000000u)   /* ended with an error or aborted: the callers try again at once */

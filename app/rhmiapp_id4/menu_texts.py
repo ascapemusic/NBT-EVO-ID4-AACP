@@ -109,6 +109,7 @@ STATUS = [
     T("Android Auto: this phone is not accepted", "Android Auto: Telefon nicht akzeptiert", "Android Auto: teléfono no aceptado", "Android Auto : téléphone non accepté", "Android Auto: telefono non accettato", "Android Auto: telefone não aceite", "Android Auto: телефон не принят", "Android Auto: telefon nieakceptowany", "Android Auto: telefon nem elfogadott", "Android Auto: telefon kabul edilmedi"),
     T("Android Auto: setting up", "Android Auto: wird eingerichtet", "Android Auto: configurando", "Android Auto : configuration", "Android Auto: configurazione", "Android Auto: a configurar", "Android Auto: настройка", "Android Auto: konfiguracja", "Android Auto: beállítás", "Android Auto: ayarlanıyor"),
     T("Waiting for the Wi-Fi adapter", "Wartet auf den WLAN-Adapter", "Esperando el adaptador Wi-Fi", "En attente de l'adaptateur Wi-Fi", "In attesa dell'adattatore Wi-Fi", "À espera do adaptador Wi-Fi", "Ожидание Wi-Fi адаптера", "Oczekiwanie na adapter Wi-Fi", "Várakozás a Wi-Fi adapterre", "Wi-Fi adaptörü bekleniyor"),
+    T("No reboot now: try again later", "Kein Neustart: später erneut versuchen", "Sin reinicio: inténtelo más tarde", "Pas de redémarrage : réessayez plus tard", "Nessun riavvio: riprova più tardi", "Sem reinício: tente mais tarde", "Сейчас нельзя: попробуйте позже", "Brak restartu: spróbuj później", "Most nem: próbálja később", "Şimdi olmaz: sonra tekrar deneyin"),
 ]
 FIRST_STATUS, FIRST_ROW, PER_ROW = 100, 200, 10
 

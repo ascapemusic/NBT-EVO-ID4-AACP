@@ -28,6 +28,8 @@ public:
     std::string call(const std::string& method, const std::string& params, int timeoutSec);
     // The next "EVNT ..." message (also one that came in during a call()), false after `sec` without one.
     bool event(std::string& msg, double sec);
+    // An answer to `method` that came after its call() had given up. Seen by call() and event(), each given out once.
+    bool late(const std::string& method, std::string& reply);
     const std::string& me() const { return me_; }
     // The car's router has ended the connection: call() and event() bring nothing any more. reopen() makes a new one; what was
     // registered over the old one has to be registered again.
@@ -39,6 +41,8 @@ private:
     std::string me_;
     unsigned seq_;
     std::vector<std::string> events_;   // came in while call() waited for its reply
+    std::vector<std::string> late_;     // answers to calls given up before
+    void keepLate(const std::string& m);
 };
 
 // ---- reply parsing (pure, host-tested) ----------------------------------------------------------------------
@@ -46,6 +50,11 @@ private:
 bool gcfField(const std::string& msg, const std::string& key, std::string& value);
 // `result=N` of a reply, -9999 when absent.
 int gcfResult(const std::string& msg);
+// The message answers our call number `seq`. One without a number counts when it names us and the method; one with the number
+// of another call never does.
+bool gcfAnswers(const std::string& msg, const std::string& me, const std::string& seq, const std::string& method);
+// False: the text in `key` has a ' of its own, so gcfField() has cut it off or run past its end.
+bool gcfWhole(const std::string& msg, const std::string& key);
 // '...' -> ... (unchanged when not quoted).
 std::string gcfUnquote(const std::string& v);
 

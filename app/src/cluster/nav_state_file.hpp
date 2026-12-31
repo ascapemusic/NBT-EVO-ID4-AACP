@@ -45,7 +45,8 @@ struct NavInfo {
     long long dest_m, eta_s; // metres / seconds to the destination (-1 = unknown)
     long long dest_at;       // CLOCK_MONOTONIC in ms of the message that gave eta_s (0 = none): the cluster ages the seconds
     unsigned seq;       // incremented on every write
-    NavInfo() : status(0), type(0), unit(0), type2(-1), dist_m(-1), exit_angle(0), exit_number(0), has_angle(false),
+    // type -1: a route that has not named a turn yet draws no arrow (0 would be straight on)
+    NavInfo() : status(0), type(-1), unit(0), type2(-1), dist_m(-1), exit_angle(0), exit_number(0), has_angle(false),
                 dest_m(-1), eta_s(-1), dest_at(0), seq(0) {}
 };
 static NavInfo g_nav;
@@ -209,8 +210,14 @@ inline void nav_status(uint16_t id, const uint8_t* b, size_t len)
     const uint8_t* d;
     size_t n;
     if (id == kNavStatus) {
-        if (pb_int(b, len, 1, &x))
+        if (pb_int(b, len, 1, &x)) {
+            if (x != 1 && x != 3) {   // over: the next route does not start with this one's last arrow
+                const unsigned seq = g_nav.seq;
+                g_nav = NavInfo();
+                g_nav.seq = seq;
+            }
             g_nav.status = (int)x;
+        }
     } else if (id == kNavState) {
         // first step = the next maneuver
         const uint8_t* st;
@@ -232,6 +239,8 @@ inline void nav_status(uint16_t id, const uint8_t* b, size_t len)
         }
         if (pb_sub(st, sn, 2, &d, &n)) // road
             g_nav.road = pb_str(d, n, 1);
+        else
+            g_nav.road.clear(); // not the street of the step before
         // lanes of this step: field 3 repeated {1 repeated LaneDirection {1 shape, 2 highlighted}} -> "4h,1o,1o" (left to
         // right; per lane the highlighted direction, else the first; shape 1 straight, 2/3 slight, 4/5 normal, 6/7 sharp,
         // 8/9 u-turn left/right; h = highlighted, o = other)

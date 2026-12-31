@@ -206,10 +206,11 @@ static int g_ctlFd = -1;
 //   g_pdc       - park distance control / park assist state from the menu app (CDS "sensors.PDCStatus", message
 //                 "pdc <n>", /dev/shmem/nbt-aad-pdc at start). While it is active iDrive gets the screen for the parking
 //                 view. NBT_PDC_ACTIVE lists the active values (default 1).
-//   g_inputToPhone - the controller's events reach the phone only while the picture is up.
+//   g_inputToPhone - the controller's events reach the phone only while the picture is up: from a session's first picture on.
 static volatile sig_atomic_t g_userExit = 0;
 static volatile sig_atomic_t g_carExit = 0;   // left with a car key: only the menu's Open or a new session undoes it
 static volatile sig_atomic_t g_inputToPhone = 0;
+static volatile uint32_t g_keyDown = 0;       // the button the phone knows as pressed, 0 = none
 static volatile int g_gear = -1;
 static volatile int g_idriveGear = -1;
 static volatile int g_pdc = -1;                    // -1 = unknown (no report yet)
@@ -634,10 +635,11 @@ static void* wirelessThread(void*) {
         // Keep the Bluetooth link open and serviced (ping replies, repeated requests) for as long as the phone wants it:
         // closing it early makes the phone abort the wireless setup.
         bool everActive = false;
-        int tick = 0;
+        const uint32_t since = monoSecs();   // each message from the phone ends a wait: the rounds are no seconds
+        uint32_t nextLook = 5;
         while (g_running) {
             bool alive = nbt::wppService(fd, 1000, ap, g_aaPort);
-            ++tick;
+            const uint32_t waited = monoSecs() - since;
             if (wirelessSessionActive()) everActive = true;
             if (!alive) {
                 printf("[Wireless] [%9.3f] Bluetooth link closed by the phone\n", upSec());
@@ -645,8 +647,8 @@ static void* wirelessThread(void*) {
                     printf("[Wireless] the other end never sent an Android Auto reply (no WifiStartResponse)\n");
                 break;
             }
-            if (!g_sessionActive && (tick % 10) == 5) logStations("waiting for phone TCP connect");
-            if (!everActive && tick > 90) { printf("[Wireless] phone did not connect within 90 s\n"); break; }
+            if (!g_sessionActive && waited >= nextLook) { nextLook = waited + 10; logStations("waiting for phone TCP connect"); }
+            if (!everActive && waited > 90) { printf("[Wireless] phone did not connect within 90 s\n"); break; }
             if (everActive && !wirelessSessionActive()) { printf("[Wireless] session ended, releasing the Bluetooth link\n"); break; }
         }
         g_btLink = 0;
@@ -758,7 +760,8 @@ static nbt::Transport sessionOwner(void*) { return g_owner.get(); }
 // The one way a session starts, for both transports (the TCP accept / connector threads and the USB watch thread
 // may call it at the same time): mayStart() decides whether `t` may take the session from its current owner.
 static void startSession(int client_fd, nbt::TcpServer* server, nbt::Transport t) {
-    if (t == nbt::kTransportTcp && !nbt::usbEnabled() && carplayGivesWay()) {   // before the lock: CarPlay's end takes it too
+    if (t == nbt::kTransportTcp && !nbt::usbEnabled() && carplayGivesWay() &&
+        nbt::wppSpokeWithin(180000)) {   // before the lock: CarPlay's end takes it too. Only a phone that has just asked for the Wi-Fi over Bluetooth
         printf("[CarPlay] [%9.3f] an Android phone has connected and the iPhone is off the car's Bluetooth: Android Auto takes over\n", upSec());
         endCarplay();
     }
@@ -1107,7 +1110,13 @@ static void onKnobEvent(const nbt::car::CcsEvent& ev, void* user) {
         }
         if (k != nbt::KeysBack::kPass) return;
     }
-    if (!g_inputToPhone) return;   // the controller drives iDrive while it owns the screen
+    if (!g_inputToPhone) {   // the controller drives iDrive while it owns the screen
+        if (ev.kind == 1 && !ev.down && g_keyDown && ev.keycode == g_keyDown) {   // held while the picture left: the phone still has it pressed
+            g_keyDown = 0;
+            s->postKeyEvent(ev.keycode, false);
+        }
+        return;
+    }
     if (ev.kind == 2 || ev.down) g_backHome.other();
     if (ev.kind == 1 && keyIsIdrives(ev)) {
         if (ev.down) {
@@ -1125,7 +1134,10 @@ static void onKnobEvent(const nbt::car::CcsEvent& ev, void* user) {
         return;
     }
     if (ev.kind == 2) s->postRelativeEvent(ev.keycode, ev.delta);
-    else s->postKeyEvent(ev.keycode, ev.down != 0);
+    else {
+        g_keyDown = ev.down ? ev.keycode : 0;
+        s->postKeyEvent(ev.keycode, ev.down != 0);
+    }
 }
 
 #define NBT_AAD_BUILD "v1.9.132"
@@ -1320,7 +1332,8 @@ int main(int argc, char* argv[]) {
     readGearFile();
     readDayNightFile();
     bool was_park = false;
-    bool was_camera = false, camera_dismissed = false;   // side view or night vision, the same way
+    bool was_camera = false;    // side view or night vision, the same way
+    int camera_dismissed = 0;   // those that were open when the driver chose the phone's picture
     bool park_dismissed = false;   // the menu's Open chosen while park assist is active: the phone until it ends
     // Reverse -> neutral: NBT_NEUTRAL_RESUME_S=<s> (default 5, 0 = off) puts the picture up once more after that many seconds, in
     // case iDrive's camera page came over it. Never over the parking view: with a manual gearbox park assist stays on in
@@ -1329,7 +1342,9 @@ int main(int argc, char* argv[]) {
     nbt::NeutralResume neutral_resume;
     bool neutral_wait_logged = false;
     bool overlay_on = false;              // video.init() leaves the window hidden
-    bool was_active = false;
+    bool was_active = false, was_running = false;
+    bool was_external = false;            // the session was CarPlay's
+    bool picture_seen = false;            // this session's picture has been on screen
     bool was_reverse = false;
     bool force_show = false;
     int reassert_ticks = -1;     // >= 0: ticks since the picture came back (Open, park assist, reverse)
@@ -1359,7 +1374,10 @@ int main(int argc, char* argv[]) {
         for (uint32_t t0 = monoMs(); monoMs() - t0 < (g_carCalls.busy() ? 40u : 250u) && !g_mainWake && g_running;) {
             const bool pending = video.showPending();   // on screen with the first picture
             usleep(pending ? 10000 : 25000);
-            if (pending) video.service();
+            if (pending) {
+                video.service();
+                if (!picture_seen && video.onScreen()) g_mainWake = 1;   // the controller goes over with it
+            }
         }
         g_mainWake = 0;
         if (monoMs() - most_health_ms >= 60000u) {
@@ -1370,7 +1388,18 @@ int main(int argc, char* argv[]) {
         if (g_carplayOn) g_carFile.service();
         g_carSound.service(monoMs());
         if (g_carplayOn) carCallsService();
-        bool act = g_session.isActive();
+        const bool running = g_session.isActive();
+        const bool external = g_session.external() != NULL;   // before act: one that ends in between must not look like a new one
+        bool act = g_session.isEstablished();   // a connection alone, before its handshake, changes nothing on the screen
+        if (act && was_active && external != was_external) {   // the other phone's session began before this loop saw the first one's end
+            g_phoneFront.ended(overlay_on, monoMs());
+            video.setVisible(false);
+            g_volumeOsd.setShown(false);
+            overlay_on = false;
+            was_active = false;
+        }
+        was_external = external;
+        if (!was_active) { g_focusParked = false; picture_seen = false; g_keyDown = 0; }   // the next phone knows nothing of it
         backHomePoll(act);
         {
             const int n = dayNightToNight(g_dayNight);   // -1: no choice, keep what the phone has
@@ -1435,7 +1464,7 @@ int main(int argc, char* argv[]) {
             printf("[Focus] Open: back to the phone's picture%s\n", act ? "" : " (no phone session yet)");
             force_show = true;                           // re-assert even if we think it is up (iDrive may have reordered layers)
             if (was_park) { park_dismissed = true; printf("[Park] Android Auto chosen during park assist: kept until it ends\n"); }
-            if (was_camera) { camera_dismissed = true; printf("[Camera] the phone's picture chosen: kept until the camera closes\n"); }
+            if (was_camera) { camera_dismissed = g_cameras.open(); printf("[Camera] the phone's picture chosen: kept until the camera closes\n"); }
         }
         const int gear = nbt::car::gearKnown(g_gear, g_idriveGear);
         bool reverse = gear_action && gear == gear_reverse;
@@ -1475,8 +1504,8 @@ int main(int argc, char* argv[]) {
             was_park = park;
         }
         const int camera_open = g_cameras.open();
-        if (!camera_open) camera_dismissed = false;
-        const bool camera = camera_open != 0 && !camera_dismissed;
+        camera_dismissed &= camera_open;
+        const bool camera = (camera_open & ~camera_dismissed) != 0;
         if (camera != was_camera) {
             printf("[Camera] %s\n", camera ? "iDrive gets the screen for the camera" : "restoring the phone's picture");
             was_camera = camera;
@@ -1489,6 +1518,7 @@ int main(int argc, char* argv[]) {
             uint32_t w = monoMs() - g_idrWaitMs;
             if (!video.waitingForKeyframe()) {
                 printf("[Main] picture back after the decoder rebuild (%u ms)\n", w);
+                if ((g_idrAsks & 1) && overlay_on) g_session.postVideoFocus(true);   // it came between our "off" and "on"
                 g_idrWaitMs = 0;
                 g_focusParked = false;
             } else if (!act || w >= 6000u) {
@@ -1542,10 +1572,17 @@ int main(int argc, char* argv[]) {
                 g_session.postVideoFocus(true);
             }
         }
-        g_inputToPhone = want ? 1 : 0;
+        if (act && !picture_seen && video.onScreen()) {
+            picture_seen = true;
+            g_mainWake = 1;        // the menu hears of it at once: it parks iDrive,
+            reassert_ticks = 0;    // which can bring iDrive's own surface over the picture
+        }
+        // Not before the first picture (a phone that waits for its owner sends none), and not without a decoder: iDrive is on
+        // the screen then, and nothing else could be operated.
+        g_inputToPhone = want && picture_seen && !video.gaveUp() ? 1 : 0;
         if (g_homeLater.due(monoMs(), g_inputToPhone != 0)) phoneHome(" (its picture is back)");
         keysBackMay(act && !want && g_userExit && !reverse && !park && !camera && access(kKeysPhone, F_OK) == 0);
-        g_carplay.shown(want);
+        if (want) g_carplay.shown(true);
         if (want != overlay_on || (force_show && want)) {
             // The bar's surface leaves with the picture (the hide order holds neither). setShown: no bar drawn while iDrive
             // has the screen.
@@ -1554,6 +1591,7 @@ int main(int argc, char* argv[]) {
             overlay_on = want;
             reassert_ticks = want ? 0 : -1;
         }
+        if (!want) g_carplay.shown(false);   // the picture goes first: the camera waits for it, the iPhone does not
         if (blocked) {
             video.setScreenBlocked(true);
             if (act && !g_focusParked) {   // the phone pauses its picture; on the way back it starts with a keyframe
@@ -1562,15 +1600,15 @@ int main(int argc, char* argv[]) {
                 printf("[Main] iDrive has the screen: phone told (video focus off), it starts with a full picture on return\n");
             }
         }
-        else if (was_active && !act) video.parkDecoder();   // no phone: nothing holds the pipeline
+        else if (was_running && !running) video.parkDecoder();   // no phone: nothing holds the pipeline
         force_show = false;
         // Coming back mid-session (Open, end of park assist / reverse), iDrive can raise its own surface over ours on the
         // state change that follows. Re-assert ~2 s and ~5 s later, the same thing the session start does.
         if (reassert_ticks >= 0) {
             ++reassert_ticks;
             if (!want || !overlay_on) reassert_ticks = -1;
-            else if (reassert_ticks == 8 || reassert_ticks == 20) {
-                printf("[Main] Re-asserting the picture (%d s after it came back).\n", reassert_ticks / 4);
+            else if (reassert_ticks == 2 || reassert_ticks == 4 || reassert_ticks == 8 || reassert_ticks == 20) {
+                printf("[Main] Re-asserting the picture (%d ms after it came back).\n", reassert_ticks * 250);
                 video.setVisible(true);
                 if (reassert_ticks == 20) reassert_ticks = -1;
             }
@@ -1589,13 +1627,14 @@ int main(int argc, char* argv[]) {
             if (active_ticks == 20 && want) {   // ~5 s in: again, in case iDrive reacted to the new source
                 printf("[Main] Re-asserting the picture (5 s into the session).\n");
                 video.setVisible(true);
-            } else if (active_ticks == 20 && blocked) {   // "Phone to front": the first one may have gone out before its video channel was there
+            } else if (active_ticks == 20 && blocked) {   // once more: the session says yes to a phone that asks for the screen itself when it starts
                 g_session.postVideoFocus(false);
             }
         } else {
             active_ticks = 0;
         }
         was_active = act;
+        was_running = running;
     }
 
     // Every step is timed: aa.sh kills us when this takes too long, so the slow step has to show in the log.

@@ -58,6 +58,7 @@
 #define TCP_SND_BUF 65535
 #define TCP_SND_QUEUELEN 128
 #define TCP_QUEUE_OOSEQ 1
+#define TCP_OOSEQ_MAX_PBUFS 64   /* for each connection; a whole window is 46. Without a limit one connection took 100 MB */
 /* 50 ms (2.3, valinet/nbt-aacp a1211788): a lost segment goes out again after 0.3, 0.9, 2.1, 4.5 and 9.3 s. With lwIP's 250
  * it was 1.5, 4.5 and 10.5 s, and the iPhone ends a session whose keep-alive had no answer for 10 s (their car
  * 2026-12-24, over Wi-Fi). The cable's lwIP keeps 250: nothing is lost there. */

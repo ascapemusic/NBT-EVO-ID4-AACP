@@ -42,6 +42,16 @@ ROOM = ("The head unit's data disk is full. The trips that the navigation has re
         'The map stays as it is. The navigation starts again with empty files, so it no longer knows the trips it recorded.\n\n'
         'This has worked in two cars so far. Afterwards the head unit restarts. When it is back, open SSH again if it is closed, and '
         'press Install once more.\n\nMove the files?')
+OTHER = ('This PC has not been connected to this head unit before: its SSH key is new.\n\nThat is normal with another car, after a change of the head '
+         'unit, or if SSH was opened anew on it. If none of this is so, something else may be answering at this address, and it would get the '
+         'root password.\n\nGo on?')
+NO_ANSWER = ('No answer at %s. The installer tried it through this network adapter of the PC:\n\n%s\n\nDoes the cable to the car go into this adapter? Then '
+             'press No, and check the cable, the ignition and that SSH is open.\n\nPress Yes only if the laptop is connected to the car in another way, for '
+             'example with a wireless ENET adapter. The root password then goes out over whatever network leads to this address, so first '
+             'disconnect everything else, such as a VPN or another Wi-Fi.\n\nTry it in another way?')
+CLOSE = 'The installer is still working. Close it anyway?'
+CLOSE_INSTALL = ('The installation is not finished. If you close it now, do not restart the head unit: start the installer again and press '
+                 'Install.\n\nClose it anyway?')
 AGAIN = ('Last time you left out the files for USB Wi-Fi adapters.\n\nLeave them out again? With No they are installed, about 5 MB.')
 WELCOME = '''Before you start:
   -  Park the car, gear in P, ignition on, with a battery charger if you have one.
@@ -84,7 +94,13 @@ def can_open(link):
         return False
 
 
+def no_answer(host, own, index):
+    """the question when nobody answered through an adapter that was only a guess"""
+    return NO_ANSWER % (host, finder.adapter_name(index) or own)
+
+
 def do(job, unit, report, target=None, package=None, accept=None, move=None, leave=lambda before: False):
+    """Returns the last word for the window if that is not Done."""
     if job == 'check':
         headunit.check(unit, report)
     elif job == 'install':
@@ -95,7 +111,7 @@ def do(job, unit, report, target=None, package=None, accept=None, move=None, lea
                 raise Problem('The recorded trips are moved, but the head unit was not restarted. Restart it the way you normally do, then press '
                               'Install again.\n%s' % problem) from problem
             report.log('NOT installed yet. When the head unit is back, open SSH again if it is closed, then press Install once more.')
-            return
+            return 'Not installed yet'
         try:
             headunit.restart(unit, report)
         except Problem as problem:
@@ -209,9 +225,10 @@ class Window(headunit.Report):
         self.scale = max(1.0, root.winfo_fpixels('1i') / 96)
         self.version = package_version()
         self.inbox = queue.Queue()          # the worker never touches the window: it puts functions in here
-        self.busy = False
+        self.busy = ''                      # the job that runs
         self.halt = threading.Event()       # set: the search for the head unit that has it stops
         self.known = False                  # a head unit was found
+        self.ways = {}                      # head unit's address: this PC's on that cable
         self.filled = HOST                  # the address that we put in, not the person
         self.build()
         root.protocol('WM_DELETE_WINDOW', self.close)
@@ -406,6 +423,7 @@ class Window(headunit.Report):
                         rested = time.monotonic() + 60
                     address, text = finder.choose(found)
                     if address:
+                        self.ways[address] = cable[0]
                         tell(text, address)
                         return
                     tell(text or 'No head unit found on the cable yet. Is SSH open on it?')
@@ -415,7 +433,7 @@ class Window(headunit.Report):
 
     def found(self, text, address):
         self.known = bool(address)
-        if address and self.host.get().strip() not in ('', self.filled):
+        if address and self.host.get().strip() not in ('', self.filled, address):
             text, address = text + ', but you typed another address', ''
         if address:
             self.host.delete(0, 'end')
@@ -443,7 +461,7 @@ class Window(headunit.Report):
                                                   filetypes=[('Zip file', '*.zip')])
             if not target:
                 return
-        self.busy = True
+        self.busy = job
         self.halt.set()
         if not self.known:
             self.hint.configure(text='')
@@ -459,11 +477,17 @@ class Window(headunit.Report):
     def work(self, job, host, password, target, leave):
         try:
             package = headunit.load_package(PACKAGE) if job == 'install' else None
-            with headunit.HeadUnit(host, password) as unit:
-                do(job, unit, self, target, package, lambda version: self.ask('New software version', UNTRIED % version),
-                   lambda size: self.ask('The disk is full', ROOM % size),
-                   lambda before: leave or before and self.ask('USB Wi-Fi adapters', AGAIN, 'question', 'yes'))
-            self.inbox.put(lambda: self.finish(True, 'Done'))
+            own, index = self.ways.get(host, ''), None
+            if not own:
+                own, index = finder.way(host)
+            elif own not in [address for address, _ in finder.cables()]:
+                self.known = False          # the cable is out or has a new address: this try fails, and then the search starts again
+            with headunit.HeadUnit(host, password, own=own, trust=lambda: self.ask('Another head unit', OTHER),
+                                   other_way=lambda: index is not None and self.ask('No answer', no_answer(host, own, index))) as unit:
+                last = do(job, unit, self, target, package, lambda version: self.ask('New software version', UNTRIED % version),
+                          lambda size: self.ask('The disk is full', ROOM % size),
+                          lambda before: leave or before and self.ask('USB Wi-Fi adapters', AGAIN, 'question', 'yes'))
+            self.inbox.put(lambda: self.finish(True, last or 'Done'))
         except Problem as problem:
             text = str(problem)
             self.inbox.put(lambda: self.finish(False, text))
@@ -472,9 +496,9 @@ class Window(headunit.Report):
             self.inbox.put(lambda: self.finish(False, text))
 
     def finish(self, good, text):
-        self.busy = False
-        self.show(1 if good else 0, 'Done' if good else 'Stopped')
-        self.write(text, 'good' if good else 'bad')
+        self.busy = ''
+        self.show(1 if good else 0, text if good else 'Stopped')
+        self.write(text, 'good' if text == 'Done' else 'bad')
         for button in (*self.buttons[0 if self.version else 1:], self.switch):
             button.configure(state='normal')
         self.buttons[0].configure(bg=self.BLUE if self.version else self.LINE)
@@ -494,7 +518,7 @@ class Window(headunit.Report):
             os.startfile(LICENCES) if sys.platform == 'win32' else webbrowser.open(LICENCES.as_uri())
 
     def close(self):
-        if self.busy and not self.boxes.askyesno(NAME, 'The installer is still working. Close it anyway?', icon='warning', default='no',
+        if self.busy and not self.boxes.askyesno(NAME, CLOSE_INSTALL if self.busy == 'install' else CLOSE, icon='warning', default='no',
                                                  parent=self.root):
             return
         self.halt.set()
@@ -503,28 +527,35 @@ class Window(headunit.Report):
 
 # ----------------------------------------------------------------------------------------------------------------------------------
 def find():
-    """the head unit's address for the command line: a quick look on the cable, else the usual one"""
+    """(the head unit's address, this PC's on that cable) for the command line: a quick look on the cable, else the usual one and ''"""
     for cable in finder.cables():
         address, text = finder.choose(finder.near(cable))
         if text:
             print(text)
         if address:
-            return address
-    return HOST
+            return address, cable[0]
+    return HOST, ''
 
 
 def command_line(options):
     def yes(text):
-        return options.yes or input(text + ' [y/N] ').strip().lower() in ('y', 'yes')
+        return options.yes or sure(text)
+
+    def sure(text):                         # --yes does not answer these
+        return input(text + ' [y/N] ').strip().lower() in ('y', 'yes')
 
     package = headunit.load_package(PACKAGE) if options.job == 'install' else None
     if options.job in ('install', 'restart') and not yes(PARKED % (' at the end' if options.job == 'install' else '')):
         return
-    host = options.host or find()
+    host, own = (options.host, '') if options.host else find()
+    index = None
+    if not own:
+        own, index = finder.way(host)
     password = getpass.getpass('Root password of %s: ' % host)
-    with headunit.HeadUnit(host, password, options.port) as unit:
+    with headunit.HeadUnit(host, password, options.port, own=own, trust=lambda: sure(OTHER),
+                           other_way=lambda: index is not None and sure(no_answer(host, own, index))) as unit:
         do(options.job, unit, headunit.Report(), log_name(), package, lambda version: yes(UNTRIED % version),
-           lambda size: input(ROOM % size + ' [y/N] ').strip().lower() in ('y', 'yes'),       # --yes does not answer this one
+           lambda size: sure(ROOM % size),
            lambda before: options.no_wifi_adapter or before and yes(AGAIN))
 
 

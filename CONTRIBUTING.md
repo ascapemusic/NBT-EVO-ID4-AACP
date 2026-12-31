@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for wanting to help. So far this project knows a handful of software versions, so every other car, phone and pair of hands makes it better. Please write in English.
+Thank you for wanting to help. Every car, phone and pair of hands makes this project better. Please write in English.
 
 ## Report how it works in your car
 
@@ -19,11 +19,12 @@ If something is broken, use the form **Bug report**.
 
 | What | Why |
 |---|---|
-| Other iDrive 4 software versions | Seven are tested (see the [README](README.md#is-it-for-my-car)). The key hold, which keeps the controller out of iDrive's menu, knows one HMI version. Another one needs its own addresses in `app/rhmiapp_id4/idrive_key_hold.hpp` |
+| Other iDrive 4 software versions | The ones that work are in the [README](README.md#is-it-for-my-car). A report about any other one helps |
+| MEDIA, TEL, NAV and MENU as buttons for the phone | They need places in iDrive's program that differ from version to version. Still missing: `NBTevo_D15182I`, `NBTevo_E15351B`, `NBTevo_E15413A` and `NBTevo_E15501A`. "Save logs" from such a car shows what is needed; it goes into `app/rhmiapp_id4/idrive_key_hold.hpp` |
+| What is new in 1.8.1 beta and 1.8 beta | 1.8.1 has only been tested on a PC so far. 1.8 runs in a car, and its roundabouts and smaller speed limit sign have been seen there, and RADIO works again in another one; its other new functions have no report yet. The steps are in [TESTING.md](TESTING.md), J1 to J12 and L1 to L9 |
 | 6WB instrument cluster | Nobody has reported from one yet |
-| Day / night, Automatic | The values of the car's lights are not known. They are in the menu entry's log |
-| What is new in 1.7 beta | Tested in one MINI, with CarPlay without a cable. Android Auto and the rest need reports: [TESTING.md](TESTING.md) |
-| CarPlay's own sound and calls by cable | New in 1.7, nobody has heard them in a car yet |
+| The song in a 6WA cluster | It is missing in some cars, and the cause is not known yet. Play a song in CarPlay for a minute, then "Save logs" |
+| Google Assistant with the car's microphone, and iPhone calls in the cluster | Nobody has reported on them yet |
 | The menu's languages | Nobody who speaks them has read the translations yet. They are one table: `app/rhmiapp_id4/menu_texts.py`. Correct a text there and run the file once |
 
 [How it works](app/docs/how-it-works.md) marks everything that is still **(open)**.
@@ -33,7 +34,7 @@ If something is broken, use the form **Bug report**.
 1. For anything bigger than a small fix, open an issue first, so that two people do not do the same work.
 2. Fork the repository and make a branch.
 3. Make the change. One topic for each pull request.
-4. Run the tests ([BUILDING.md](BUILDING.md), part 5). Add one if you can: most parts have a test that needs no car.
+4. Run the tests ([BUILDING.md](BUILDING.md), part 5). Add one if you can: most parts have a test that needs no car. A change to the Windows installer has tests of its own, in the same place.
 5. Open the pull request. Say what you changed, why, and **how it was tested**. "Built and tested on a PC, not in a car" is fine, as long as it says so.
 
 **Style**

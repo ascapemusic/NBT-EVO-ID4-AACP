@@ -61,6 +61,7 @@ SRC_test_session_control   := src/aa_cryptor.cpp src/aa_session.cpp src/crash_ha
 SRC_test_session_fragments := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_lifecycle := src/aa_cryptor.cpp src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_bye       := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
+SRC_test_session_focus     := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
 SRC_test_session_owner     :=
 SRC_test_spp_rereg         :=
 SRC_test_bt_pairing        := src/aa_session.cpp src/crash_handler.cpp src/sdr_builder.cpp
@@ -81,12 +82,14 @@ SRC_test_phone_front       :=
 SRC_test_cluster_arrows    :=
 SRC_test_keys_back         :=
 SRC_test_quick_keys        := src/car/input_activity.cpp src/car/ccs_input.cpp src/car/volume_input.cpp src/most/client.cpp tests/fake_dsi_client.cpp
+SRC_test_usb_direct_unplug :=
 SRC_test_usb_sticks        :=
 SRC_test_wheel_songs       :=
 SRC_test_rhmiapp_cp4       :=
 SRC_test_aa_volume_bar     :=
 SRC_test_rebuild_hold      :=
 SRC_test_id4_cluster       :=
+SRC_test_id4_cluster_kinds :=
 SRC_test_screen_nav        :=
 SRC_test_screen_nav_unit   :=
 SRC_test_log_keep          :=
@@ -126,6 +129,7 @@ $(foreach t,$(TESTS),$(eval $(call TEST_RULES,$(t))))
 
 run-test_rhmiapp_cp4: run-test_rhmiapp_id4   # the same port and files in /tmp
 $(OUT)/test_own_video: CXXFLAGS += -I$(ROOT)/tests/qnx_stub
+$(OUT)/test_usb_direct_unplug: CXXFLAGS += -I$(ROOT)/tests/qnx_aoap
 
 # These #include aa_session.cpp or aa_session.hpp, and with several sources -MF keeps only the last one's dependencies:
 # without these lines, a change to the session or a header it pulls in would not rebuild them.
@@ -133,13 +137,13 @@ SESSION_DEPS := $(ROOT)/src/aa_session.cpp $(ROOT)/src/aa_session.hpp $(ROOT)/sr
 $(OUT)/test_quick_keys: $(addprefix $(ROOT)/src/,quick_open.hpp car/quick_keys.hpp car/cameras.hpp most/client.hpp)
 $(OUT)/test_session_sensors: $(SESSION_DEPS) stub_cryptor.hpp
 $(OUT)/test_session_rx_timeout: $(SESSION_DEPS) stub_cryptor.hpp
-$(OUT)/test_session_bye: $(SESSION_DEPS) stub_cryptor.hpp
+$(OUT)/test_session_bye $(OUT)/test_session_focus: $(SESSION_DEPS) stub_cryptor.hpp
 $(OUT)/test_aa_certificate: $(ROOT)/src/aa_cryptor.cpp $(ROOT)/src/aa_cryptor.hpp
 $(OUT)/test_session_phone $(OUT)/test_session_control $(OUT)/test_session_fragments $(OUT)/test_session_lifecycle: $(SESSION_DEPS)
 $(OUT)/test_session_lifecycle.tsan: $(SESSION_DEPS)
 
 # Frames are not really encrypted in this one, so it can script the phone without a TLS handshake.
-$(OUT)/test_session_bye: CXXFLAGS += -include stub_cryptor.hpp
+$(OUT)/test_session_bye $(OUT)/test_session_focus: CXXFLAGS += -include stub_cryptor.hpp
 $(OUT)/test_bt_pairing: CXXFLAGS += -include stub_cryptor.hpp
 $(OUT)/test_session_fragments: CXXFLAGS += -include stub_cryptor.hpp
 $(OUT)/test_session_fragments $(OUT)/test_bt_pairing: stub_cryptor.hpp

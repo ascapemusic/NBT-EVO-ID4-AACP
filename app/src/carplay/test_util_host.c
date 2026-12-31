@@ -118,6 +118,27 @@ int ftruncate(int fd, off_t n)
     return (int)syscall(SYS_ftruncate, fd, n);
 }
 
+/* the same for file_write: all of the new file has to be on the disk before it takes the old one's place */
+static long long g_synced = -1;
+static unsigned g_renamed;
+int fsync(int fd)
+{
+    struct stat st;
+    g_synced = fstat(fd, &st) ? -1 : (long long)st.st_size;
+    return (int)syscall(SYS_fsync, fd);
+}
+int rename(const char* from, const char* to)
+{
+    struct stat st;
+    ++g_renamed;
+    if (stat(from, &st) || g_synced != (long long)st.st_size) {
+        fprintf(stderr, "WRONG: a power cut now would leave %lld bytes\n", g_synced);
+        bad = 1;
+    }
+    g_synced = -1;
+    return (int)syscall(SYS_renameat, AT_FDCWD, from, AT_FDCWD, to);
+}
+
 int main(int argc, char** argv)
 {
     struct srp s, s2;
@@ -172,6 +193,10 @@ int main(int argc, char** argv)
     CHECK(!stat(p, &st) && st.st_size == 0);
     flag_clear(p);
     CHECK(stat(p, &st));
+    /* on the disk */
+    snprintf(p, sizeof(p), "%s/disk-file", argv[1]);
+    CHECK(!file_write(p, "first\n", 6) && !file_write(p, b, 1000) && g_renamed == 2);
+    CHECK(file_read(p, c, sizeof(c)) == 1000 && !memcmp(b, c, 1000));
     /* a reader between the write and the cut: never an empty file, and nothing old behind the last line */
     snprintf(g_file, sizeof(g_file), "%s/ram-nav", argv[1]);
     for (i = 0; i < 20; ++i) {   /* long and short in turn */

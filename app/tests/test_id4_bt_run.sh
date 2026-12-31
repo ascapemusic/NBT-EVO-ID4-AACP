@@ -232,6 +232,15 @@ for i in $(seq 600); do grep -q "): BSS_GAP_ERROR_NONE" "$t/log" && break; sleep
 kill -TERM $p; wait $p; rc=$?
 check "no answer to the accept: logged, and it goes on" '[ $rc = 0 ] && same && grep -q "(direct, .*): no reply" "$t/log" && grep -q "(gap, .*): BSS_GAP_ERROR_NONE" "$t/log"'
 
+# the car says yes only after our wait for it: the link is known all the same, and closed at the end
+rm -f "$t/calls"*; NBT_SPP_REREG_S=1 FAKE_SLOW=BSS_USPP_Connect FAKE_SLOW_MS=6500 "$t/app" --id4-bt run > "$t/log" 2>&1 & p=$!
+for i in $(seq 120); do grep -q "late answer" "$t/log" && break; sleep 0.1; done; sleep 3
+check "a late yes: taken, the service stays announced" 'grep -q "(direct, .*): no reply" "$t/log" && grep -q "late answer: RESP.*BSS_USPP_OK" "$t/log" && [ "$(grep -c "SppUuidRegister" "$t/calls")" = 1 ] && ! grep -q "00:11:22:33:44:55" "$t/log"'
+kill -TERM $p; wait $p; rc=$?
+check "a late yes: the link closed at the end" '[ $rc = 0 ] && same && grep -q "^BSS_USPP_Disconnect handle=3" "$t/calls"'
+rm -f "$t/calls"*; FAKE_SSID="Tom's BMW" timeout 20 "$t/app" --id4-bt run > "$t/log" 2>&1; rc=$?
+check "a name of the car's own hotspot that could not be put back: nothing changed" '[ $rc = 1 ] && ! grep -q -E "_set|SppUuid" "$t/calls" && grep -q "with an apostrophe" "$t/log"'
+
 for m in NWS_IEEE80211_setSSID NWS_IEEE80211_setEncryptionMode NWS_IEEE80211_setKeylist NWS_IEEE80211_setRF NWS_DHCP_setMode BSS_GAP_RegisterEvents BSS_GAP_SppUuidRegister; do
     rm -f "$t/calls"* "$t"/nbt-aad-id4-ap.*
     FAKE_FAIL=$m timeout 20 "$t/app" --id4-bt run > "$t/log" 2>&1; rc=$?

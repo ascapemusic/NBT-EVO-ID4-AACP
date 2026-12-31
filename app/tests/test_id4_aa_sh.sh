@@ -198,7 +198,7 @@ cp "$t/many/out" "$t/out"; check "12 at the lock: one at a time" '[ ! -s "$t/man
 touch "$t/crash"; rm "$t/order"; aa start bt; aa cp-start
 check "CarPlay ends at once: Android Auto runs" '[ $rc = 1 ] && grep -q "Android Auto is not affected" "$t/out" && up "$MAIN" && up "$HOT" && announced && ! up "$CPB" && [ ! -e "$t/ram/nbt-aad-id4.cp-on" ]'
 aa stop; aa cp-start; check "alone: nothing is left running" '[ $rc = 1 ] && ! up "$MAIN" && ! up "$HOT"'
-rm "$t/crash" "$t/plug/nbt-carplay"; rm "$t/order"
+rm "$t/crash"; mv "$t/plug/nbt-carplay" "$t/carplay-program"; rm "$t/order"
 aa cp-start; check "not installed" '[ $rc = 1 ] && [ ! -e "$t/order" ]'
 aa start bt; check "without nbt-carplay: Android Auto as before" '[ $rc = 0 ] && grep -q "^start main carplay=$" "$t/order"'
 aa stop; aa clean
@@ -214,9 +214,39 @@ aa cp-later 0; check "guard: the other entry too" '[ $rc = 0 ] && ! up "$MAIN"'
 aa start bt; check "guard: Open starts it" '[ $rc = 0 ] && up "$MAIN" && [ "$(cat "$t/ram/nbt-aad-id4.guard")" = lifted ]'
 boot; aa later 0; check "guard: the next start of the unit tries again" '[ $rc = 0 ] && up "$MAIN"'
 touch "$G.off"; echo 3 > "$G"; boot; aa later 0; check "guard: switched off" '[ $rc = 0 ] && up "$MAIN"'
+# Stop while "Start with the car" still waits: it does not start
+aa stop-all; mv "$t/carplay-program" "$t/plug/nbt-carplay"; sh "$t/plug/aa.sh" later 2 > "$t/o1" 2>&1 & a=$!; sh "$t/plug/aa.sh" cp-later 2 > "$t/o2" 2>&1 & b=$!
+sleep 1; aa stop; wait $a; wait $b
+check "Stop while it waits: Android Auto stays off, CarPlay comes" '[ ! -e "$t/ram/nbt-aad-id4.aa-on" ] && grep -q "switched off meanwhile" "$t/o1" && [ -e "$t/ram/nbt-aad-id4.cp-on" ] && ! grep -q "switched off" "$t/o2"'
+aa stop-all; sh "$t/plug/aa.sh" cp-later 2 > "$t/o2" 2>&1 & b=$!
+sleep 1; aa stop-all; wait $b; check "everything off while it waits" '! up "$MAIN" && grep -q "switched off meanwhile" "$t/o2"'
+# the restart: not in a gear and not during a software update, looked at again after everything is off
+WHY="$t/ram/nbt-aad-id4.no-reboot"; gear() { echo "gear $1" > "$t/ram/nbt-aad-gear"; }
+aa start bt; for g in 2 4 5 14; do gear $g; aa reboot; check "reboot in gear $g: refused, all goes on" '[ $rc = 1 ] && [ "$(cat "$WHY")" = gear ] && grep -q "no reboot" "$t/out" && up "$MAIN"'; done
+gear 3; aa reboot; check "reboot in P: as far as the car's own program, which is not here" '[ $rc = 1 ] && [ "$(cat "$WHY")" = failed ] && grep -q "OnOffDSICommander not found" "$t/out" && ! up "$MAIN"'
+aa start bt; gear 3; sh "$t/plug/aa.sh" reboot > "$t/out" 2>&1 & a=$!; sleep 0.2; gear 5; wait $a; rc=$?
+check "into D while it stops: refused at the end" '[ $rc = 1 ] && [ "$(cat "$WHY")" = gear ] && ! up "$MAIN"'
+gear 3; cp "$t/bin/pidin" "$t/pidin-was"; printf '#!/bin/sh\necho "123 1 swdl-main"\n' > "$t/bin/pidin"
+aa reboot; check "reboot during a software update: refused" '[ $rc = 1 ] && [ "$(cat "$WHY")" = update ]'
+cp "$t/pidin-was" "$t/bin/pidin"; rm -f "$WHY" "$t/ram/nbt-aad-gear"
 phone idle -; rm -f "$G" "$G.off"; pkill -f "aa.sh later" ; boot; aa start bt
 aa clean; check "clean refuses while it runs" '[ $rc = 1 ]'; aa stop; aa clean; rm -f "$t/ram/nbt-aad-id4.announced"
 check "clean" '[ $rc = 0 ] && [ -z "$(ls "$t/ram")" ]'
+# the car's own program says no, or another aa.sh does not let go: the menu gets a reason. Taken: none, and the word the installer waits for
+{ echo "NOBOOT=$WHY; LOCK=$t/ram/l"; sed -n -e '/^lock() {/,/^}/s/ -lt 150 / -lt 2 /' -e '/^lock() {/,/^}/p' -e '/^no_reboot() {/p' tools/id4_test/aa.sh; echo 'lock $1'; } > "$t/many/aa.sh"
+echo 1 > "$t/ram/l"; printf '#!/bin/sh\necho aa.sh\n' > "$t/many/pidin"
+PATH="$t/many:$PATH" sh "$t/many/aa.sh" > "$t/out" 2>&1; rc=$?; check "no lock for Restart: only ended" '[ $rc = 1 ] && [ ! -e "$WHY" ]'
+PATH="$t/many:$PATH" sh "$t/many/aa.sh" reboot > "$t/out" 2>&1; rc=$?; check "no lock for the reboot: failed" '[ $rc = 1 ] && [ "$(cat "$WHY")" = failed ]'; rm -f "$t/ram/l" "$WHY"
+sed -i "s#/opt/car/bin/OnOff#$t/OnOff#g" "$t/plug/aa.sh"; printf '#!/bin/sh\necho "asked: $1"; exit $(cat %s)\n' "$t/answer" > "$t/OnOffDSICommander"; chmod 755 "$t/OnOffDSICommander"
+echo 3 > "$t/answer"; aa reboot; check "reboot: the car's program says no" '[ $rc = 1 ] && [ "$(cat "$WHY")" = failed ] && grep -q "asked: ecureset" "$t/out" && [ ! -e "$t/ram/nbt-aad-id4.lock" ]'
+echo 0 > "$t/answer"; aa reboot; check "reboot: taken" '[ $rc = 0 ] && [ ! -e "$WHY" ] && grep -q "ecureset" "$t/out" && ! grep -q "no reboot" "$t/out"'; rm -f "$t/ram/nbt-aad-id4.lock"
+# Stop in the first half of Restart: nothing is started that Stop would have to wait for
+for x in "restart stop bt" "cp-restart cp-stop cp"; do set -- $x
+    [ $3 = bt ] && aa start bt || aa cp-start
+    rm "$t/order"; sed "s#^ *rm -f \$[AC][AP]ON\$#&; [ -e $t/slow ] \&\& sleep 3#" "$t/plug/aa.sh" > "$t/plug/slow-aa.sh"; touch "$t/slow"
+    sh "$t/plug/slow-aa.sh" $1 > "$t/o1" 2>&1 & a=$!; sleep 1; rm "$t/slow"; aa $2; wait $a
+    check "$2 during $1: not started again" '[ $rc = 0 ] && grep -q "switched off meanwhile" "$t/o1" && [ $(n "start [mrn].*") = 0 ] && ! up "$MAIN"'
+done; set -- start
 fi
 if [ $1 = watch ]; then
 export NBT_WATCH_S=0.3; L="$t/ram/nbt-aad-id4-watch.log"
@@ -234,11 +264,52 @@ check "its beat goes on: left alone" '[ "$(main)" = $a ] && [ $(n "start main.*"
 starts 2; check "its beat stands still: ended and started again" '[ "$(main)" != $a ] && up "$MAIN" && grep -q "(pid $a) hangs" "$L" && [ $(n "start main.*") = 2 ]'
 printf 'idle        %10d 0 0 0 0 -\n' "$(main)" > "$t/ram/nbt-aad-state"; sleep 3; check "one that does not count: left alone" '[ $(n "start main.*") = 2 ]'
 aa stop-all
+# one that hangs so deep that KILL does not end it at once: no second one beside it, and the next once it is gone
+sed -i "s#kill -KILL \$1\$#[ -e $t/deep ] || kill -KILL \$1#" "$t/plug/aa.sh"; grep -q "$t/deep" "$t/plug/aa.sh" || { echo "FAIL: aa.sh has no KILL to hold back"; fails=1; }
+rm "$t/order" "$L"; touch "$t/deep" "$t/ram/nbt-aad-nav.state"; export NBT_GONE_S=2; aa start bt; a=$(main); beat 7; beat 8; sleep 7
+check "still there after the KILL: watched on, no second one" '[ "$(main)" = $a ] && [ $(n "start main.*") = 1 ] && [ $(grep -c "is still there" "$L") = 1 ]'
+rm "$t/deep"; starts 2; check "gone at last: started again, without the old arrow" '[ "$(main)" != $a ] && up "$MAIN" && [ $(n "start main.*") = 2 ] && [ ! -e "$t/ram/nbt-aad-nav.state" ]'
+unset NBT_GONE_S; aa stop-all
+# the same at Stop and Restart: its pid file stays, nothing is started beside it, and once it has gone all is as before
+cp "$t/plug/aa.sh" "$t/aa-was"; sed -i -e "s#kill -KILL \$pid#{ [ -e $t/deep ] || & ; }#" -e "s#kill -TERM \$pid#{ [ -e $t/deep ] || & ; }#" -e 's# -lt \(15\|30\|60\) \]# -lt 1 ]#' "$t/plug/aa.sh"
+export NBT_GONE_S=1; phone idle -; rm "$t/order"; aa start bt; a=$(main); touch "$t/deep"; aa restart
+check "Restart, and the old one does not go: no second one" '[ $rc = 1 ] && [ "$(main)" = $a ] && [ $(n "start main.*") = 1 ] && [ ! -e "$t/ram/nbt-aad-id4.aa-on" ]'
+aa start bt; check "Open: not taken for running" '[ $rc = 1 ] && [ "$(main)" = $a ] && [ $(n "start main.*") = 1 ] && [ ! -e "$t/ram/nbt-aad-id4.aa-on" ]'
+aa clean; check "clean refuses" '[ $rc = 1 ] && up "$MAIN"'
+aa stop; check "Stop says so" '[ $rc = 1 ] && grep -q "is still there" "$t/out"'
+rm "$t/deep"; aa start bt; check "gone: Open starts the next one" '[ $rc = 0 ] && [ "$(main)" != $a ] && [ $(n "start main.*") = 2 ] && up "$MAIN"'
+# CarPlay's program by cable, where one process is all there is
+mkdir -p "$t/NbtCarPlay4"; echo wired > "$conn"; touch "$t/NbtCarPlay4/sound-bluetooth"; aa cp-start; a=$(cat "$t/ram/nbt-aad-id4-cp.pid"); touch "$t/deep"; aa cp-restart
+check "CarPlay's Restart: no second one, Android Auto goes on" '[ $rc = 1 ] && [ $(n "start nbt-carplay.*") = 1 ] && [ "$(cat "$t/ram/nbt-aad-id4-cp.pid")" = $a ] && up "$MAIN" && [ ! -e "$t/ram/nbt-aad-id4.cp-on" ]'
+aa cp-start; check "CarPlay's Open: not taken for running" '[ $rc = 1 ] && [ $(n "start nbt-carplay.*") = 1 ]'
+rm "$t/deep"; kill -KILL $a; aa cp-start; check "gone: CarPlay starts" '[ $rc = 0 ] && [ $(n "start nbt-carplay.*") = 2 ] && up "$CP --usb"'
+# Android Auto off while nbt-aad hangs and CarPlay is on: CarPlay gets its new nbt-aad once the old one has gone
+aa stop-all; rm "$conn"; aa start bt; aa cp-start; phone connected aa; a=$(main); touch "$t/deep"; aa stop; check "Stop with CarPlay on, and the old one does not go: watched" '[ "$(main)" = $a ] && [ -e "$t/ram/nbt-aad-id4.cp-on" ] && [ "$(cat "$t/ram/nbt-aad-id4.watch")" = $a ]'
+phone idle -; rm "$t/deep"; kill -KILL $a; for i in $(seq 1 60); do [ "$(main)" != $a ] && up "$MAIN" && break; sleep 0.2; done
+check "gone: a new one for CarPlay by itself" '[ "$(main)" != $a ] && up "$MAIN" && up "$CP --cfg"'
+# an nbt-wifi that does not go is waited for once, and does not keep the next one from starting
+aa stop-all; cp "$t/plug/aa.sh" "$t/aa-deep"; sed -i -e '/^stop_wifi/,/^}/s#kill -TERM $pid#:#' -e 's#kill -KILL $pid#{ [ $1 = $WFPID ] || & ; }#' "$t/plug/aa.sh"
+cp "$t/wifi-program" "$t/plug/nbt-wifi"; echo stick > "$t/plug/connection"; rm "$t/order"; aa start bt; a=$(cat "$t/ram/nbt-aad-id4-wifi.pid"); aa stop
+check "nbt-wifi does not go: kept in mind" 'kill -0 $a && [ "$(cat "$t/ram/nbt-aad-id4-wifi.old")" = $a ]'
+aa stop; check "the next Stop does not wait for it" '! grep -q "USB Wi-Fi adapter: no answer" "$t/out"'
+aa start bt; check "the next start gets one of its own" '[ $rc = 0 ] && [ $(n "start nbt-wifi.*") = 2 ] && [ "$(cat "$t/ram/nbt-aad-id4-wifi.pid")" != $a ]'
+kill -KILL $a; cp "$t/aa-deep" "$t/plug/aa.sh"; aa stop-all; check "all gone" '[ $rc = 0 ] && ! up "/nbt-wifi --dir" && [ ! -e "$t/ram/nbt-aad-id4-wifi.old" ]'
+rm "$t/plug/nbt-wifi" "$t/plug/connection"; aa start bt
+# one that hangs is no reason against the restart of the head unit
+touch "$t/deep"; pkill -f -- "$t/.*--id4-bt" ; aa reboot; check "reboot with one that hangs: as far as the car's own program" '[ $rc = 1 ] && grep -q "OnOffDSICommander not found" "$t/out"'
+rm "$t/deep"; pkill -KILL -f "$t/plug/nbt-"; unset NBT_GONE_S; cp "$t/aa-was" "$t/plug/aa.sh"; aa stop-all; rm -r "$t/NbtCarPlay4"
+# NBT_WIRELESS in the file settings is ours: left out, and the rest of the file counts
+rm "$t/order"; printf 'NBT_WIRELESS=0\nNBT_VID_DPI=145\n' > "$t/plug/settings"; aa start bt
+check "NBT_WIRELESS in the file settings: left out" '[ $rc = 0 ] && up "$MAIN" && [ "$(cut -d" " -f1 "$t/way-main")" = 1 ] && [ "$(cat "$t/looks-main")" = "left bmw 145" ]'
+aa stop-all; aa cp-start; check "and for CarPlay" '[ $rc = 0 ] && up "$CP"'; aa stop-all; rm "$t/plug/settings"
+aa start bt NBT_WIRELESS=0; check "by hand: refused" '[ $rc = 2 ]'
 # a power cut left the car's own hotspot settings behind: put back first; the cable does not have to wait for that
 rm "$t/order"; touch "$t/plug/ap.bak"; aa start usb
 check "the settings are put back before a start by cable" '[ $rc = 0 ] && [ $(n "start restore.*") = 1 ] && [ ! -e "$t/plug/ap.bak" ] && up "$MAIN"'
 aa stop-all; touch "$t/plug/ap.bak" "$t/deaf"; aa start usb
 check "the car does not take them: by cable it runs, with a warning" '[ $rc = 0 ] && grep -q "WARNING: the hotspot settings" "$t/out" && up "$MAIN" && [ -e "$t/plug/ap.bak" ]'
+aa reboot; check "and it is no reason against a restart of the head unit" '[ $rc = 1 ] && grep -q "OnOffDSICommander not found" "$t/out" && [ -e "$t/plug/ap.bak" ]'
+mkdir -p "$t/NbtCarPlay4"; echo wired > "$conn"; aa cp-start; check "CarPlay by cable too" '[ $rc = 0 ] && up "$CP --usb" && up "$MAIN"'; aa stop-all; rm -r "$t/NbtCarPlay4"
 rm "$t/deaf"; aa stop-all; check "off: tried again" '[ $rc = 0 ] && [ ! -e "$t/plug/ap.bak" ] && ! up "$MAIN"'
 fi
 [ $fails = 0 ] && echo "$1: OK" || { echo "test_id4_aa_sh, $1: $fails FAILED"; exit 1; }

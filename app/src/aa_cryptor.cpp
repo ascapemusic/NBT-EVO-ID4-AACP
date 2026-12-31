@@ -116,7 +116,9 @@ AACryptor::AACryptor()
       wbio_(NULL),
       is_handshake_complete_(false),
       any_peer_(false),
-      refused_(false) {
+      refused_(false),
+      failed_(false),
+      handshake_in_(0) {
     last_error_[0] = 0;
 }
 
@@ -211,6 +213,8 @@ void AACryptor::cleanup() {
     }
     is_handshake_complete_ = false;
     refused_ = false;
+    failed_ = false;
+    handshake_in_ = 0;
 }
 
 bool AACryptor::readPendingBio(std::vector<uint8_t>& out_data) {
@@ -241,10 +245,19 @@ bool AACryptor::startHandshake(std::vector<uint8_t>& out_handshake_bytes) {
 }
 
 bool AACryptor::processHandshakeData(const uint8_t* in_data, size_t in_len, std::vector<uint8_t>& out_handshake_bytes) {
-    if (!ssl_ || in_len == 0) return false;
+    enum { kHandshakeMax = 65536 };   // a phone's is about 4 KB
+    if (!ssl_ || in_len == 0 || failed_) return false;
 
+    if (in_len > kHandshakeMax - handshake_in_) {
+        printf("[AACryptor] more than %d KB of TLS handshake: giving up\n", kHandshakeMax / 1024);
+        failed_ = true;
+        return false;
+    }
+    handshake_in_ += in_len;
+    ERR_clear_error();
     BIO_write(rbio_, in_data, in_len);
-    SSL_do_handshake(ssl_);
+    const int r = SSL_do_handshake(ssl_);
+    const int e = r == 1 ? SSL_ERROR_NONE : SSL_get_error(ssl_, r);
 
     readPendingBio(out_handshake_bytes);   // after a refusal: the alert that tells the phone
 
@@ -260,6 +273,15 @@ bool AACryptor::processHandshakeData(const uint8_t* in_data, size_t in_len, std:
             ERR_clear_error();
             return false;
         }
+    }
+
+    if (e != SSL_ERROR_NONE && e != SSL_ERROR_WANT_READ && e != SSL_ERROR_WANT_WRITE) {
+        char why[120];
+        ERR_error_string_n(ERR_get_error(), why, sizeof(why));
+        printf("[AACryptor] the TLS handshake failed: SSL_get_error %d, %s\n", e, why);
+        ERR_clear_error();
+        failed_ = true;
+        return false;
     }
 
     if (SSL_is_init_finished(ssl_)) {

@@ -27,7 +27,7 @@ case "$1" in
 install)
     src=${2:?the NbtAad4 folder}
     for f in $FILES; do [ -f "$src/$f" ] || { echo "missing: $src/$f"; exit 1; }; done
-    car "[ -d $P ] || { mkdir $P && echo nbt-aad > $P/.installed-by-nbt-aad; }; mkdir -p $D && echo nbt-aad > $D/.installed-by-nbt-aad && rm -f $D/loading" < /dev/null
+    car "[ -d $P ] || { mkdir $P && echo nbt-aad > $P/.installed-by-nbt-aad; }; mkdir -p $D && echo nbt-aad > $D/.installed-by-nbt-aad && rm -f $D/loading $D/loading2 $D/crashed" < /dev/null
     for f in $FILES; do
         # a new name first: the running iDrive keeps the old library open (Resource busy), the swap still works
         car "cat > $D/$f.new" < "$src/$f"

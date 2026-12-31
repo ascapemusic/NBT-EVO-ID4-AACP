@@ -65,6 +65,7 @@ const struct wusb_id* wusb_present(void)
 struct wusb* wusb_open(void) { g_open = 1; return (struct wusb*)&g_open; }
 int wusb_gone(const struct wusb* u) { (void)u; return !is("plugged"); }
 int wusb_wedged(const struct wusb* u) { (void)u; return 0; }
+void wusb_stopping(void) { }
 unsigned wusb_nout(const struct wusb* u) { (void)u; return 3; }
 int wusb_reg(struct wusb* u, int in, unsigned a, void* b, unsigned n) { (void)u; (void)in; (void)a; (void)b; (void)n; return ENXIO; }
 int wusb_out(struct wusb* u, unsigned i, const void* b, unsigned n, unsigned ms) { (void)u; (void)i; (void)b; (void)n; (void)ms; return ENXIO; }

@@ -86,6 +86,7 @@ static struct {
 } g_pairings[MAX_PAIRINGS];
 static unsigned g_npairings;
 static int g_pairings_loaded;
+static pthread_mutex_t g_pair_m = PTHREAD_MUTEX_INITIALIZER;   /* the three above: each connection has a thread */
 
 static void pairings_load(void)
 {
@@ -110,21 +111,27 @@ static void pairings_load(void)
     }
 }
 
-static const unsigned char* pairing_key(const char* id)
+static int pairing_key(const char* id, unsigned char key[32])   /* 0 = known */
 {
     unsigned i;
+    int r = -1;
+    pthread_mutex_lock(&g_pair_m);
     if (!g_pairings_loaded)
         pairings_load();
-    for (i = 0; i < g_npairings; ++i)
-        if (!strcmp(g_pairings[i].id, id))
-            return g_pairings[i].key;
-    return 0;
+    for (i = 0; i < g_npairings && r; ++i)
+        if (!strcmp(g_pairings[i].id, id)) {
+            memcpy(key, g_pairings[i].key, 32);
+            r = 0;
+        }
+    pthread_mutex_unlock(&g_pair_m);
+    return r;
 }
 
 static void pairing_save(const char* id, const unsigned char key[32])
 {
     char b[4096], hex[65];
     unsigned i, at = 0, slot;
+    pthread_mutex_lock(&g_pair_m);
     if (!g_pairings_loaded)
         pairings_load();
     for (slot = 0; slot < g_npairings && strcmp(g_pairings[slot].id, id); ++slot) {
@@ -143,6 +150,7 @@ static void pairing_save(const char* id, const unsigned char key[32])
         at += (unsigned)snprintf(b + at, sizeof(b) - at, "%s %s\n", g_pairings[i].id, hex);
     }
     state_write("airplay-pairings", b, at);
+    pthread_mutex_unlock(&g_pair_m);
 }
 
 /* ---- TLV8 ---- */
@@ -838,6 +846,7 @@ static void pair_setup(struct session* s, const struct request* q, struct respon
             tlv_error(a, 6);
             return;
         }
+        s->have_K = 0;   /* one proof, one pairing */
         hkdf512(s->K, 64, "Pair-Setup-Encrypt-Salt", "Pair-Setup-Encrypt-Info", key, 32);
         nonce_label(nonce, "PS-Msg05");
         if (aead_open(key, nonce, 0, 0, data, (unsigned)k, plain)) {
@@ -923,7 +932,7 @@ static void pair_verify(struct session* s, const struct request* q, struct respo
     } else if (st[0] == 3) {   /* M3 -> M4: the iPhone proves it is the paired one; control keys */
         char id[64];
         int idn;
-        const unsigned char* ltpk;
+        unsigned char ltpk[32];
         const int k = tlv_get(q->body, q->body_n, T_DATA, data, sizeof(data));
         nonce_label(nonce, "PV-Msg03");
         /* data (300) holds more than sub (200), and mbedtls_chachapoly_auth_decrypt writes all k - 16 bytes before it
@@ -940,8 +949,7 @@ static void pair_verify(struct session* s, const struct request* q, struct respo
             return;
         }
         id[idn] = 0;
-        ltpk = pairing_key(id);
-        if (!ltpk) {
+        if (pairing_key(id, ltpk)) {
             say("airplay: pair-verify: iPhone ..%s is not paired with us (it pairs again)", log_end(id));
             tlv_error(a, 4);
             return;
@@ -1110,6 +1118,7 @@ static int event_send(struct bp* command)
 }
 
 static void handle_command(struct session* s, const struct bp* body);
+static int is_current(const struct session* s);
 
 /* nbt-aad is told that a session is there, and that none is there any more. A session that takes over is told as new; when it
  * ends before its event connection is there, the one before it is what nbt-aad still shows: so what was told counts here, not
@@ -1155,7 +1164,7 @@ static void* event_thread(void* arg)
     struct net_addr peer;
     int c = -1;
     while (!s->closing && !g_stop) {
-        c = net_accept(s->ev_listen, &peer, 1000);
+        c = net_accept_from(s->ev_listen, &s->peer, &peer, 1000);
         if (c >= 0)
             break;
         if (c == -1)
@@ -1206,7 +1215,8 @@ static void* event_thread(void* arg)
                 a.status = 200;
                 if (!strcmp(q.method, "POST") && strstr(q.path, "/command")) {
                     struct bp* body = bp_decode(q.body, q.body_n);
-                    handle_command(s, body);
+                    if (is_current(s))   /* one taken over a moment ago must not move the new one's screen */
+                        handle_command(s, body);
                     bp_free(body);
                 }
                 wire = build_response(&q, &a, &wn);
@@ -1381,7 +1391,7 @@ static void timing_answer(const unsigned char* m)
 {
     const unsigned long long t4 = ntp_now(), t1 = get_ntp(m + 8), t2 = get_ntp(m + 16), t3 = get_ntp(m + 24);
     double offset, rtt;
-    if (t1 != g_pending_t1)
+    if (!t1 || t1 != g_pending_t1)   /* 0: nothing is asked just now */
         return;
     g_pending_t1 = 0;
     offset = (ntp_seconds((long long)(t2 - t1)) + ntp_seconds((long long)(t3 - t4))) / 2;
@@ -1418,7 +1428,7 @@ static void* timing_rx(void* arg)
             continue;
         if (n < 0)
             break;
-        if (n < 32)
+        if (n < 32 || !net_same_ip(&from, &s->peer))   /* others in the network do not set our clock */
             continue;
         cp_heard();
         if (m[1] == 210) {   /* a request: answered */
@@ -1472,14 +1482,35 @@ static int g_had_screen;          /* the iPhone had the screen in this session *
 static int g_given_back;          /* it gave it back: waiting for the page to be left and opened again */
 static int g_left;                /* since then, the page was left (picture hidden) */
 
+/* Held while the picture, the sound or the microphone of THE session is opened or closed: an iPhone that is back at once found
+ * the end of its old session still at it, and lost its sound or its event connection to that. Taken before every other lock. */
+static pthread_mutex_t g_use = PTHREAD_MUTEX_INITIALIZER;
+
+static int is_current(const struct session* s)
+{
+    int r;
+    pthread_mutex_lock(&g_m);
+    r = g_cur == s && !s->drop;
+    pthread_mutex_unlock(&g_m);
+    return r;
+}
+
 /* A connection is THE session from its SETUP on, not from connecting: the iPhone may open others next to it (and on
- * iDrive 4 anything in the hotspot can), and those must neither take the keys away nor close the picture. */
-static void session_claim(struct session* s)
+ * iDrive 4 anything in the hotspot can), and those must neither take the keys away nor close the picture.
+ * -1: this connection has been told to end already. It would end the session in use and then itself. */
+static int session_claim(struct session* s)
 {
     struct session* before;
+    pthread_mutex_lock(&g_use);   /* the end of the one before may still be closing its things (session_end) */
     pthread_mutex_lock(&g_m);
+    if (s->drop) {
+        pthread_mutex_unlock(&g_m);
+        pthread_mutex_unlock(&g_use);
+        return -1;
+    }
     before = g_cur;
     g_cur = s;
+    g_ended_at = 0;   /* the one before may have ended after this one connected */
     if (before != s)
         s->claimed = ms_now();
     if (before && before != s) {
@@ -1487,34 +1518,47 @@ static void session_claim(struct session* s)
         before->drop = 1;   /* nothing of it is used any more: its connection is closed too, not only its picture (issue 42) */
     }
     pthread_mutex_unlock(&g_m);
-    if (before == s)
-        return;
+    if (before == s) {
+        pthread_mutex_unlock(&g_use);
+        return 0;
+    }
+    input_session();
+    g_in_call = g_in_speech = 0;   /* the one before may have ended in a call or with Siri at work */
+    flag_clear(CP_RAM "voice");
     if (before) {   /* its own end no longer touches these (session_end) */
         say("airplay: a new session takes over");
         mic_stop();
         screen_close();
         audio_stream_close(-1);
     }
+    pthread_mutex_unlock(&g_use);
     pthread_mutex_lock(&g_home_m);   /* a new session starts with the screen at the car: not the BMW icon */
     g_screen_owner = g_had_screen = g_given_back = g_left = 0;
     pthread_mutex_unlock(&g_home_m);
+    return 0;
 }
 
 static void setup_session(struct session* s, const struct bp* d, struct response* a)
 {
-    struct bp *answer = bp_dict(), *features;
+    struct bp *answer, *features;
     const struct bp* asked = bp_get(d, "features");
     unsigned short ev_port = 0, ntp_port = 0;
     unsigned i;
     const char* name = bp_text(d, "name");
     const char* model = bp_text(d, "model");
-    session_claim(s);
+    if (session_claim(s)) {
+        say("airplay: SETUP on a connection that is about to be closed: refused");
+        a->status = 403;
+        return;
+    }
+    answer = bp_dict();
     if (name || model)
         say("airplay: iPhone \"%s\" (%s, ..%s)", !name ? "?" : log_verbose() ? name : "***", model ? model : "?",
             log_end(bp_text(d, "deviceID") ? bp_text(d, "deviceID") : "?"));
     s->ntp_peer_port = (unsigned short)bp_num_or(d, "timingPort", 0);
     if (s->ev_listen < 0) {
         const int l = net_tcp_listen(0, &ev_port);
+        net_listen_only(l, &s->peer);
         pthread_mutex_lock(&g_m);
         s->ev_listen = l;
         if (g_cur != s)   /* the next one has taken over already */
@@ -1547,11 +1591,14 @@ static void setup_session(struct session* s, const struct bp* d, struct response
     plist_answer(a, answer);
 }
 
-static void setup_streams(struct session* s, const struct bp* list, struct response* a)
+enum { STREAMS_MAX = 8 };   /* in one SETUP; the iPhone asks for one or two */
+static void setup_streams(struct session* s, const struct bp* list, struct response* a)   /* g_use is held */
 {
     struct bp *answer = bp_dict(), *streams = bp_set(answer, "streams", bp_array());
     unsigned i;
-    for (i = 0; i < list->n; ++i) {
+    if (list->n > STREAMS_MAX)
+        say("airplay: SETUP with %u streams: only the first %d count", list->n, STREAMS_MAX);
+    for (i = 0; i < list->n && i < STREAMS_MAX && is_current(s); ++i) {
         const struct bp* st = list->items[i];
         const long long type = bp_num_or(st, "type", -1);
         const struct bp* idv = bp_get(st, "streamConnectionID");
@@ -1560,7 +1607,7 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
         stream_key(s, connection, "DataStream-Output-Encryption-Key", key);
         if (type == 110) {
             unsigned short port = 0;
-            if (screen_open(key, &port))
+            if (screen_open(key, &s->peer, &port))
                 continue;
             s->screen = 1;
             cp_step(STEP_PICTURE, "CarPlay: waiting for the picture");
@@ -1800,9 +1847,18 @@ static void handle(struct session* s, const struct request* q, struct response* 
             return;
         }
         log_plist("SETUP", d);
-        if (streams && streams->type == BP_ARRAY)
-            setup_streams(s, streams, a);
-        else
+        if (streams && streams->type == BP_ARRAY) {
+            /* The microphone, the sound and the picture belong to THE session: asked for by another connection, they came on
+             * without a word on the screen, and stayed on when it had gone. */
+            pthread_mutex_lock(&g_use);
+            if (is_current(s))
+                setup_streams(s, streams, a);
+            else {
+                say("airplay: SETUP of streams without a session: refused");
+                a->status = 403;
+            }
+            pthread_mutex_unlock(&g_use);
+        } else
             setup_session(s, d, a);
         bp_free(d);
         return;
@@ -1813,8 +1869,10 @@ static void handle(struct session* s, const struct request* q, struct response* 
     }
     if (!strcmp(q->method, "TEARDOWN")) {
         struct bp* d = bp_decode(q->body, q->body_n);
-        if (g_cur == s)   /* another connection's streams are not its to close */
+        pthread_mutex_lock(&g_use);
+        if (is_current(s))   /* another connection's streams are not its to close */
             teardown(s, d);
+        pthread_mutex_unlock(&g_use);
         bp_free(d);
         return;
     }
@@ -1827,6 +1885,11 @@ static void handle(struct session* s, const struct request* q, struct response* 
         return;
     }
     if (strstr(q->path, "/auth-setup")) {
+        if (!s->have_shared) {   /* the car's chip signs for nobody else; an iPhone asks after pair-verify */
+            say("airplay: auth-setup before pair-verify: refused");
+            a->status = 403;
+            return;
+        }
         auth_setup(q, a);
         return;
     }
@@ -1883,6 +1946,7 @@ static void session_end(struct session* s)
 {
     int current = 0;
     s->closing = 1;
+    pthread_mutex_lock(&g_use);   /* the next session waits until all this is closed (session_claim) */
     pthread_mutex_lock(&g_m);
     net_listen_stop(s->ev_listen);
     if (g_cur == s) {
@@ -1900,7 +1964,9 @@ static void session_end(struct session* s)
         audio_stream_close(-1);
         audio_session(0);
         g_in_speech = 0;
+        flag_clear(CP_RAM "voice");
     }
+    pthread_mutex_unlock(&g_use);
     if (s->ev_thread_on)
         pthread_join(s->ev_thread, 0);
     net_close(s->ev_listen);
@@ -1912,8 +1978,13 @@ static void session_end(struct session* s)
     net_close(s->ntp_s);
     net_close(s->keepalive_s);
     net_close(s->s);
-    if (current)
+    pthread_mutex_lock(&g_use);
+    pthread_mutex_lock(&g_m);
+    current = current && !g_cur;
+    pthread_mutex_unlock(&g_m);
+    if (current)   /* the event thread may have set it once more; not when the next session is there */
         flag_clear(CP_RAM "voice");
+    pthread_mutex_unlock(&g_use);
 }
 
 /* Room for one more connection? Each has a thread and 0.5 MB. A phone that left the hotspot leaves its connection open
@@ -2057,7 +2128,10 @@ static void* session_thread(void* arg)
             }
             if (s->mic_pending) {   /* after the SETUP answer, as xcertplay */
                 s->mic_pending = 0;
-                mic_start(&s->mic_to, s->mic_key, s->mic_codec, s->mic_rate, s->mic_channels, 100, s->mic_frames, s->mic_call);
+                pthread_mutex_lock(&g_use);
+                if (is_current(s))
+                    mic_start(&s->mic_to, s->mic_key, s->mic_codec, s->mic_rate, s->mic_channels, 100, s->mic_frames, s->mic_call);
+                pthread_mutex_unlock(&g_use);
             }
             memmove(plain, plain + used, pn - (unsigned)used);
             pn -= (unsigned)used;

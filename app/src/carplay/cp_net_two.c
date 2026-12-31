@@ -60,6 +60,13 @@ void net_listen_stop(int s)
         posix_net_listen_stop(s);
 }
 
+void posix_net_listen_only(int s, const struct net_addr* who);
+void net_listen_only(int s, const struct net_addr* who)
+{
+    if (!g_cable && !g_stick)
+        posix_net_listen_only(s, who);
+}
+
 void posix_net_set_send_timeout(int s, int ms);
 void lwip_net_set_send_timeout(int s, int ms);
 void stick_net_set_send_timeout(int s, int ms);
@@ -84,4 +91,19 @@ void net_close(int s)
         lwip_net_close(s);
     else
         posix_net_close(s);
+}
+
+int net_same_ip(const struct net_addr* a, const struct net_addr* b)
+{
+    return a->v4 == b->v4 && !memcmp(a->ip, b->ip, a->v4 ? 4 : 16);
+}
+
+int net_accept_from(int s, const struct net_addr* who, struct net_addr* peer, int timeout_ms)
+{
+    const int c = net_accept(s, peer, timeout_ms);
+    if (c < 0 || net_same_ip(peer, who))
+        return c;
+    say("net: a connection from another device: closed");
+    net_close(c);
+    return -2;
 }

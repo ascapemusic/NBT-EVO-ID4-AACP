@@ -48,7 +48,7 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 - An app can have exactly one top page.
 - The app framework is the one of 2015: `PluginApp` takes four arguments and its virtual table has 28 slots. The slots are compared with the
   framework's own functions at load. On other software there is then no entry, instead of a wrong call inside iDrive.
-- An entry that did not get through its start switches itself off (file `crashed` in its folder). Installing again gives it a new try.
+- An entry that did not get through its start twice in a row (files `loading`, then `loading2`) switches itself off (file `crashed` in its folder). Once alone can be a power cut. Installing again gives it a new try.
 
 ## Controller and buttons
 
@@ -78,12 +78,14 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   view, a camera, or a lost connection to the car close them. If the decoder stops answering, the program ends itself so that the camera gets the pipeline.
 - iDrive changes its layer order on its own, for example for a call. The picture is put back.
 - `src/video/frame_pace.h` holds early pictures back for up to 60 ms, so that uneven ones over Wi-Fi are shown evenly.
-- Day / night, Automatic: the values of `controls.headlights` and `controls.lights` are **not known yet**. They are in the menu entry's log.
+- Day / night, Automatic: `controls.headlights` says 0 for lights off and 1 for on, seen in cars. On is night, off is day. `controls.lights` is only written to the menu entry's log.
 
 ## When the program ends or hangs
 
 - `nbt-aad` writes a number that goes on once a second into `/dev/shmem/nbt-aad-state` (the fourth word). When it stands still for 8 s, the menu entry gives the controller back to iDrive. When it stands
-  still for 25 s, `aa.sh` (`watch_daemon`) ends the program.
+  still for 25 s, `aa.sh` (`watch_daemon`) ends the program, and waits until it has really gone: one that waits for the video or the USB can take longer, and a second one beside it would not work.
+- Stop and Restart send TERM, then KILL, and wait up to 30 s after that for `nbt-aad` and `nbt-carplay` (5 s for `nbt-wifi` and the cluster's). If one is still there, no second one is started beside it; `nbt-aad` comes back by itself once
+  the old one has gone. Only a new `nbt-wifi` or cluster process may start beside an old one.
 - A program that ended without Stop is started again by `aa.sh`, up to 3 times until the next start by hand. What happened is in `nbt-aad-id4-watch.log`.
 
 ## Bluetooth and hotspot
@@ -97,7 +99,7 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   with `BSS_USPP_Disconnect`, and after the first refusal withdraws and announces the service once. Whether that ends the refusals is not seen in a car yet **(open)**.
 - An iPhone has one iAP2 link, and BMW's music program takes it right after pairing. To get it: `BSS_GAP_ServiceDisconnect` for `BtCtrl` / `IAP1`,
   then `BSS_USPP_Connect`.
-- The car's own hotspot settings are saved before ours are set, and put back on Stop (`src/id4_bt.cpp`).
+- The car's own hotspot settings are saved before ours are set, and put back on Stop (`src/id4_bt.cpp`). A name or password with an apostrophe cannot be put back by that way, so then nothing is changed and the start fails.
 - The firewall lets phones in on TCP 80, 8082 and 8100 and on UDP 53 only, and is **not changed**. 80 is BMW's, CarPlay uses 8082, Android Auto 8100.
 
 ## CarPlay
@@ -178,12 +180,12 @@ works in an F36 with `NBTevo_E16202A` (log and report, 1.7.2). Night vision was 
 - CarPlay's network over the cable is the program's own (lwIP). The car's network and firewall are not used.
 - BMW's USB program grants extra current, which makes some iPhones leave USB again. `cp_power.c` takes it back.
 - CarPlay's own sound and calls (`nbt-carplay --usb --sound`) go through the same network, no hotspot needed. `nbt-aad --id4-bt sound` closes the
-  car's own hands-free and music links to that iPhone and asks for them again afterwards. Not heard in a car yet **(open)**.
+  car's own hands-free and music links to that iPhone and asks for them again afterwards. Works in an F36 and a MINI F54 (reports); in an M235i with `NBTevo_E15501A` the sound did not play, cause not known **(open)**.
 - Android Auto's sound and calls stay on Bluetooth, so that phone has to be paired too.
 
 ## USB Wi-Fi adapter
 
-Nothing of this has run on this head unit yet **(open)**; the same drivers ran on the original NBT (x86, QNX 6.5).
+Works in cars since 1.7, with the adapters marked in the [README](../../README.md#wi-fi-adapters). The same drivers run on the original NBT (x86, QNX 6.5).
 
 ```
 phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt-aad on 127.0.0.1:8100
@@ -217,7 +219,8 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
 
 ## Instrument cluster
 
-- 6WA or 6WB is told from the cluster's answers. Only the 6WA was seen in a car **(6WB open)**.
+- 6WA or 6WB is told from the cluster's answers. Only the 6WA was seen in a car **(6WB open)**. There are three kinds of 6WA: with the newer fields, with only the older ones, and one that answers 0 x 0 for field 15 and about
+  176 x 126 for the picture in field 5. The third is believed only after 5 such answers, at least 15 s apart, so the song needs about 2 min there; then it is kept. The song on it is not seen in a car yet **(open)**.
 - Waze on CarPlay gives the car no directions. Its turn card, street name and speed limit are read off the picture (`src/cluster/screen_nav.cpp`), at low
   priority and only while the Cluster row is on. A street name is shown only if every letter is clear, and is never written to a log.
 - Each phone's directions have a file of their own in `/dev/shmem`: `nbt-aad-nav.state` (Android Auto, or Waze's card in a CarPlay session) and `nbt-carplay-nav.state` (the iPhone). The cluster shows those of
@@ -226,6 +229,7 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
 ## Switches for testing
 
 One `NBT_NAME=value` per line in the file `settings` in the folder `NbtAad4` on the head unit. They count from the next Restart and go over the menu's Settings page.
+`NBT_WIRELESS` is not one of them: the row **Connection** decides that, and a line with it is left out.
 
 | Switch | |
 |---|---|

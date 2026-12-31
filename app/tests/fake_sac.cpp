@@ -9,7 +9,8 @@
 // unless FAKE_GAP=1. Accepting needs a service that is a server: type=DevB and an empty uuidCon.
 // FAKE_STUCK=1: after a link that ended the phone is refused until the service has been taken back and announced again
 // after such a refusal.
-// FAKE_SILENT=<method>: no reply to it at all.
+// FAKE_SILENT=<method>: no reply to it at all. FAKE_SLOW=<method>: the first reply to it comes FAKE_SLOW_MS late.
+// FAKE_SSID: the car's own network name.
 // Files beside FAKE_LOG: <log>.dies: the router ends the connection, once; <log>.closed: there is no new one; <log>.refuses: the
 // service is not taken.
 // FAKE_IPHONE=<way>: an iPhone is connected; calling its iAP2 service works only that way (a: by the phone's number, d: by
@@ -38,6 +39,7 @@ static const char* const kKeys[][2] = { { "SSID", "ssid" }, { "SSIDBroadcast", "
 static void init() {
     if (!st.empty()) return;
     st["ssid"] = "'Marvell Micro AP'"; st["broadcast_on"] = own ? "0" : "1"; st["channel"] = "6"; st["dhcp"] = "2";
+    if (getenv("FAKE_SSID")) st["ssid"] = std::string("'") + getenv("FAKE_SSID") + "'";
     st["encryption"] = own ? "5" : "0"; st["keylist"] = own ? "{ 'car password' }" : ""; st["rf_on"] = getenv("FAKE_RF") ? "1" : "0";
 }
 static bool reg = getenv("FAKE_STALE") != NULL;
@@ -56,6 +58,15 @@ static void nodeThere() {
     if (FILE* f = fopen(getenv("FAKE_NODE"), "w")) fclose(f);
 }
 static void nap(int ms) { struct timespec t = { ms / 1000, (ms % 1000) * 1000000L }; nanosleep(&t, NULL); }
+static void* later(void* arg) {
+    std::string* const m = (std::string*)arg;
+    nap(atoi(getenv("FAKE_SLOW_MS")));
+    pthread_mutex_lock(&mx);
+    push(*m);
+    pthread_mutex_unlock(&mx);
+    delete m;
+    return NULL;
+}
 static int gen = 0;   // announcements so far: a phone thread of an older one ends
 static bool stuck, stuckSeen;
 static void* phone(void* arg) {
@@ -175,7 +186,13 @@ extern "C" int sss_write(void*, const char* b, unsigned n) {
         }
         else if (meth == "BSS_GAP_SppUuidDeregister") { out = reg ? e : "error=BSS_GAP_ERROR_DEFAULT"; reg = false; }
         else out = e;
-        if (!silent)   // the car never answers that one
+        static bool slowed = false;
+        pthread_t lt;
+        if (getenv("FAKE_SLOW") && meth == getenv("FAKE_SLOW") && !slowed &&
+            pthread_create(&lt, NULL, later, new std::string("RESP " + tag + " " + meth + " " + out + ";")) == 0) {
+            pthread_detach(lt);
+            slowed = true;
+        } else if (!silent)   // the car never answers that one
             push("RESP " + tag + " " + meth + " " + out + ";");
         static int announced = 0;
         if (meth == "BSS_GAP_SppUuidRegister" && out == e && ++announced >= (getenv("FAKE_DEAF") ? atoi(getenv("FAKE_DEAF")) : 1)) {

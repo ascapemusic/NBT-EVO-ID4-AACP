@@ -29,6 +29,7 @@ public:
 
     bool isHandshakeComplete() const { return is_handshake_complete_; }
     bool refused() const { return refused_; }   // the handshake ended because of the phone's certificate
+    bool failed() const { return failed_; }     // the handshake cannot get anywhere any more: broken data, or far too much of it
 
     bool encrypt(const uint8_t* plain_data, size_t plain_len, std::vector<uint8_t>& out_encrypted);
     bool decrypt(const uint8_t* encrypted_data, size_t encrypted_len, std::vector<uint8_t>& out_decrypted);
@@ -45,6 +46,8 @@ private:
     bool     is_handshake_complete_;
     bool     any_peer_;
     bool     refused_;
+    bool     failed_;
+    size_t   handshake_in_;   // bytes of the handshake so far
     char     last_error_[192];
 
     static int checkPeer(int ok, X509_STORE_CTX* store);

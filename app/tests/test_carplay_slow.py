@@ -27,7 +27,7 @@ PORT, LINK_PORT = 18084, 18571
 class Phone:
     """reads the event connection while .reads, answers while .answers"""
 
-    def __init__(self, clock=False, half=False):
+    def __init__(self, clock=False, half=False, asks=None):
         self.reads = self.answers = self.there = True
         self.clock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.clock.bind(("127.0.0.1", 0))
@@ -37,7 +37,10 @@ class Phone:
         self.r = Rtsp(self.s)
         self.r.request("GET", "/info")
         shared = ct.pair(self.r)
-        st = plistlib.loads(self.r.request("SETUP", "/1", plistlib.dumps({"timingPort": self.clock.getsockname()[1] if clock else 9, "name": "iPhone"}, fmt=plistlib.FMT_BINARY))[1])
+        self.ask = plistlib.dumps({"timingPort": self.clock.getsockname()[1] if clock else 9, "name": "iPhone"}, fmt=plistlib.FMT_BINARY)
+        st = plistlib.loads(self.r.request("SETUP", "/1", self.ask)[1])
+        if asks:                             # another one, while this one has just become the session
+            asks()
         if half:                             # it goes no further than this
             return
         self.ev = socket.socket()
@@ -79,6 +82,9 @@ class Phone:
                 n = int(head.get("content-length", 0))
                 if len(rest) < n:
                     break
+                if not n:                    # the answer to one of ours
+                    plain = rest
+                    continue
                 m = plistlib.loads(rest[:n])
                 plain = rest[n:]
                 if m["type"] == "hidSendReport":
@@ -188,6 +194,15 @@ def main():
             status, body = x.request("SETUP", "/1", plistlib.dumps(ask, fmt=plistlib.FMT_BINARY))
             check("SETUP of a %s without pairing is refused (%d)" % (what, status), status == 403 and not body and
                   before == len([l for l in lines if "SETUP answer" in l or "SETUP streams answer" in l]))
+        status, _ = x.request("POST", "/auth-setup", b"\1" + bytes(32))
+        check("nor does the Apple chip sign anything for it (%d)" % status, status == 403)
+        x.s.close()
+        # one that paired but never became the session: no stream, so no microphone either
+        x = Rtsp(socket.create_connection(("127.0.0.1", PORT)))
+        ct.pair(x)
+        status, body = x.request("SETUP", "/1", plistlib.dumps({"streams": [{"type": 100, "audioType": "media", "audioFormat": 0x10000000,
+                                 "streamConnectionID": 5, "framesPerPacket": 320, "dataPort": 9}]}, fmt=plistlib.FMT_BINARY))
+        check("SETUP of a stream by one that is not the session is refused (%d)" % status, status == 403 and not body)
         x.s.close()
         q.hid.clear()
         tell("turn 1")
@@ -241,6 +256,37 @@ def main():
         n = len([x for x in lines if x.startswith("up 1")])
         p = Phone(clock=True)
         check("back again: a new session", until(lambda: len([x for x in lines if x.startswith("up 1")]) > n, 5))
+        # the one before is told to end, and is still heard for up to a second: neither its BMW icon nor its SETUP counts any more
+        n, old, again = len([x for x in lines if x.startswith("up 1")]), p, []
+        leaves = lambda: len([x for x in lines if x.startswith("leave")])
+        icon = plistlib.dumps({"type": "requestUI", "params": {}}, fmt=plistlib.FMT_BINARY)
+        icon = b"POST /command RTSP/1.0\r\nCSeq: 9\r\nContent-Length: %d\r\n\r\n" % len(icon) + icon
+        old.ev.sendall(old.evc.seal(icon))
+        check("the BMW icon of the session in use", until(lambda: leaves() == 1))
+
+        def late():
+            old.ev.sendall(old.evc.seal(icon))
+            time.sleep(0.1)
+            again.append(old.r.request("SETUP", "/1", old.ask)[0])
+        p = Phone(clock=True, asks=late)
+        check("one that was taken over asks again: refused (%s)" % again, again == [403])
+        check("the new one is the session", until(lambda: len([x for x in lines if x.startswith("up 1")]) > n, 5) and shut(old.s, 4))
+        time.sleep(1.5)
+        p.hid.clear()
+        tell("turn 1")
+        check("and stays", until(lambda: p.hid, 3))
+        check("the old one's BMW icon did nothing", leaves() == 1)
+        check("the session's own SETUP once more is answered", p.r.request("SETUP", "/1", p.ask)[0] == 200)
+        p.hid.clear()
+        tell("turn 1")
+        check("and changes nothing", until(lambda: p.hid, 3))
+        # an iPhone that comes again and again within a second: the last one still gets its picture
+        n = len([x for x in lines if x.startswith("up 1")])
+        halves = [Phone(half=True) for _ in range(5)]
+        p = Phone(clock=True)
+        st, body = p.r.request("SETUP", "/1", plistlib.dumps({"streams": [{"type": 110, "streamConnectionID": 7}]}, fmt=plistlib.FMT_BINARY))
+        check("the sixth in a row has a place for the picture", st == 200 and [x["type"] for x in plistlib.loads(body)["streams"]] == [110])
+        check("and is the session", until(lambda: len([x for x in lines if x.startswith("up 1")]) > n, 5))
         # another takes over but leaves before its event connection is there: the picture of the one before must not stay for good
         for how in ("closes", "says nothing more"):
             n, before = len([x for x in lines if x.startswith("up 1")]), downs()
@@ -257,6 +303,14 @@ def main():
             n, h = len([x for x in lines if x.startswith("up 1")]), Phone(half=True)
             p = Phone(clock=True)
             check("the next one straight after half a session (%d)" % i, until(lambda: len([x for x in lines if x.startswith("up 1")]) > n, 5))
+        # the place for the event connection is the iPhone's: another device on the hotspot does not get it
+        n, h = len([x for x in lines if x.startswith("up 1")]), Phone(half=True)
+        stranger = socket.create_connection(("127.0.0.1", PORT), source_address=("127.0.0.9", 0))
+        time.sleep(0.5)
+        check("another device in the place of the event connection: no session from it", len([x for x in lines if x.startswith("up 1")]) == n)
+        stranger.close()
+        p = Phone(clock=True)
+        check("and the next session comes up", until(lambda: len([x for x in lines if x.startswith("up 1")]) > n, 5))
         # an iPhone that goes on asking on the control connection but takes no answer
         h = Phone(clock=True)
         shut(p.s, 4)

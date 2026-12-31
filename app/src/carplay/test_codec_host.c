@@ -20,6 +20,7 @@ static int g_out32[2 * N];
 static short g_out16[2 * N];
 static int g_channels = 2;   /* what the stream itself says it has: up to 64 in FAAD2 */
 static int g_many[64 * N];
+static int g_refuses;
 
 NeAACDecHandle NeAACDecOpen(void) { return &g_conf; }
 NeAACDecConfigurationPtr NeAACDecGetCurrentConfiguration(NeAACDecHandle h) { (void)h; return &g_conf; }
@@ -30,7 +31,7 @@ char NeAACDecInit2(NeAACDecHandle h, unsigned char* asc, unsigned long n, unsign
     (void)n;
     *rate = ((asc[0] & 7) << 1 | asc[1] >> 7) == 4 ? 44100 : 48000;
     *ch = (unsigned char)(asc[1] >> 3 & 15);
-    return 0;
+    return (char)(g_refuses ? -1 : 0);
 }
 void NeAACDecClose(NeAACDecHandle h) { (void)h; }
 
@@ -136,6 +137,8 @@ int main(void)
         check(k == N && decoder_channels(d) == 2, "and the next one with two");
     }
     decoder_close(d);
+    g_refuses = 1;   /* its answer is a plain char, unsigned here and on the unit */
+    check(!decoder_open(CODEC_AAC_LC, 44100, 2), "a format the decoder refuses: no decoder");
     printf("%d of %d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed ? 1 : 0;
 }

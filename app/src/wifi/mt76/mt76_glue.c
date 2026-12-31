@@ -1025,17 +1025,38 @@ int mt76k_usb_submit_urb(struct urb* u)
 int mt76k_usb_control_msg(struct usb_device* d, unsigned pipe, u8 req, u8 type, u16 value, u16 index, void* data, u16 n,
                           int timeout)
 {
+    const unsigned ms = timeout > 0 ? (unsigned)timeout : 5000u;
+    /* MT7921AU, MT7925U: after ten failures, which take no time when each is an error at once, mt76 gives the stick up for
+     * good. Whether it hangs is found out over some seconds, in wifi_usb.c: so each of the ten is up to five, at their pace. The second comes at once: one lost request must not hold up a stick that works */
+    const int tries = g.hw && ((struct mt76_dev*)g.hw->priv)->usb.ctrl_timeout ? 5 : 1;
+    int n_try = 0;
     struct ent* e;
     int rel, rc;
     (void)d, (void)pipe;
     if (g.gone)
         return -ENODEV;
     e = let_go(&rel);
-    rc = wusb_ctrl(g.u, type, req, value, index, data, n, timeout > 0 ? (unsigned)timeout : 5000u);
+    for (;;) {
+        const long long t0 = now_ms();
+        rc = wusb_ctrl(g.u, type, req, value, index, data, n, ms);
+        if (rc >= 0 || rc == -ENXIO)
+            break;
+        while (n_try && now_ms() - t0 < (long long)ms && !wusb_wedged(g.u))
+            usleep(10000);
+        if (++n_try >= tries)
+            break;
+    }
     take(e, rel);
     if (rc < 0 && gone_rc(rc))
         return -ENODEV;
-    return rc;
+    return rc == -EPROTO ? -EIO : rc;   /* EPROTO is "unplugged" to mt76, for good */
+}
+
+/* mt76 has given the stick up and asks for a USB reset: here the program starts anew (while it starts: the stick is opened anew) */
+void mt76k_usb_queue_reset(void)
+{
+    wusb_give_up(g.u);
+    g.gone = 1;
 }
 
 int mt76k_usb_bulk_msg(struct usb_device* d, unsigned pipe, void* data, int n, int* actual, int timeout)
@@ -1615,7 +1636,13 @@ int ieee80211_start_tx_ba_session(struct ieee80211_sta* sta, u16 tid, u16 timeou
     return -EOPNOTSUPP;   /* no A-MPDU sessions (nbt_wifi sets none up) */
 }
 void ieee80211_stop_tx_ba_cb_irqsafe(struct ieee80211_vif* vif, const u8* ra, u16 tid) { (void)vif, (void)ra, (void)tid; }
-void ieee80211_stop_queues(struct ieee80211_hw* hw) { (void)hw; }
+void ieee80211_stop_queues(struct ieee80211_hw* hw)
+{
+    static unsigned n;
+    (void)hw;
+    if (++n <= 20)   /* by USB only the start of mt7921_mac_reset_work() and mt7925_mac_reset_work() comes here */
+        mt76k_log("the chip stopped answering and is started again (%u)", n);
+}
 void ieee80211_wake_queues(struct ieee80211_hw* hw) { (void)hw; }
 struct ieee80211_txq* ieee80211_next_txq(struct ieee80211_hw* hw, u8 ac)
 {

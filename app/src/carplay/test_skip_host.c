@@ -119,6 +119,38 @@ int main(void)
         feed(NEW, 40);
         assert(drain(NEW) >= 40 * N - 2);
     }
+    /* another source chosen in iDrive, without reports: what goes on arriving stays unheard, also for long. After a second without
+     * any, music is the iPhone playing again: heard from its start */
+    assert(audio_playing == -1);
+    feed(OLD, 10);
+    quiet_start(QUIET_LEFT, "other source");
+    feed(OLD, 10);
+    g_quiet.since -= 30000;
+    feed(OLD, 10);
+    feed(0, 10);
+    feed(OLD, 10);
+    assert(g_quiet.on == QUIET_LEFT && g_q[Q_MEDIA].count == 0);
+    g_media_loud -= 1001;
+    feed(0, 10);
+    assert(g_quiet.on == QUIET_LEFT && g_q[Q_MEDIA].count == 0);
+    feed(NEW, 40);
+    assert(!g_quiet.on && drain(NEW) >= 40 * N - 2);
+    quiet_start(QUIET_LEFT, "other source");   /* the next key there: only the new track */
+    feed(OLD, 10);
+    audio_media_skip();
+    feed(NEW, 40);
+    assert(g_q[Q_MEDIA].count == 40 * N && drain(NEW) >= 40 * N - 2);
+    audio_set_playing(1);             /* with reports they decide, as before */
+    quiet_start(QUIET_LEFT, "other source");
+    g_quiet.since -= 5000;
+    g_media_loud -= 5000;
+    feed(OLD, 10);
+    assert(g_quiet.on == QUIET_LEFT && g_q[Q_MEDIA].count == 0);
+    audio_set_playing(0);
+    audio_set_playing(1);
+    feed(NEW, 40);
+    assert(!g_quiet.on && drain(NEW) >= 40 * N - 2);
+    audio_reports_over();
     audio_set_playing(0);             /* the next phone's first report is no pause */
     assert(!g_quiet.on && !audio_media_on());
     printf("test_skip_host OK\n");

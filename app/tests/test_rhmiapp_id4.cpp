@@ -3,7 +3,7 @@
 // iDrive 4 layout: bmw::PluginApp's vtable has onError, onInit and onFinalize in slots 19, 20 and 21 of 28, and its
 // constructor takes no version arguments. Checks: the app is built and its vtable copied with the three hooks, iDrive's
 // onInit reaches the base onInit and registers the entry, the entry sends "show" to nbt-aad's control port, the guard
-// files (off, loading -> crashed), and that a framework with another layout gets no app.
+// files (off, loading -> loading2 -> crashed), and that a framework with another layout gets no app.
 #include <arpa/inet.h>
 #include <assert.h>
 #include <stdlib.h>
@@ -150,6 +150,8 @@ void PluginApp::onFinalize() { ++g_baseFinal; }
 
 // The app looks its three base functions up by name, as on the car (dlsym there).
 #define NBT_AAD4_HOST_TEST 1
+static unsigned g_synced = 0;   // guard files that were put on the disk at once
+#define fsync(fd) (++g_synced, (fd) < 0 ? -1 : 0)
 #define NBT_AAD4_HANGS_MS 700
 #define NBT_AAD4_RUN_FILES "/tmp/test_rhmiapp_id4.run"
 #define NBT_AAD4_CMD_FILE "/tmp/test_rhmiapp_id4.cmd"
@@ -581,6 +583,26 @@ int main() {
     assert(act(36) && bmw::g_runs == "stop;");                                    // and Stop can be pressed again
     state("idle 12 0 0 0 0 -\n"); usleep(1600 * 1000); runPosted();
     assert(bmw::g_status == "Android Auto is off");                               // nbt-aad may go on, for CarPlay
+    // a start that has ended without nbt-aad: Open tries again at once, not only after 100 s. While it works, it does not
+    state("idle 12 0 0 0 0 -\n"); usleep(1100 * 1000); unlink(NBT_AAD4_STATE_FILE);
+    g_run = kRunNone; bmw::g_runs.clear();
+    assert(act(32) && act(32) && bmw::g_runs == "start bt;" && bmw::g_status == "Starting...");
+    run(".lock", true); usleep(1600 * 1000);
+    assert(act(32) && bmw::g_runs == "start bt;" && bmw::g_status == "Starting...");
+    run(".lock", false); runPosted(); assert(bmw::g_status == "Android Auto is off");
+    assert(act(32) && bmw::g_runs == "start bt;start bt;");
+    // the start with the car waits without the lock, with a file of its own
+    bmw::g_runs.clear(); runScript("later 20", kRunStart); usleep(1600 * 1000); run(".aa-later", true); runPosted();
+    assert(bmw::g_status == "Starting..." && act(32) && bmw::g_runs == "later 20;");
+    run(".aa-later", false); assert(act(32) && bmw::g_runs == "later 20;start bt;");
+    // pressed half the clock's round ago (25 days and more): long over
+    { const RunKind kinds[] = { kRunStart, kRunStop, kRunReboot };
+      for (int i = 0; i < 3; ++i) {
+          bmw::g_runs.clear(); run(".lock", true); g_run = kinds[i]; g_runMs = (nowMs() - 0x80000000u - 60000u) | 1u; runPosted();
+          assert(bmw::g_status == "Android Auto is off");
+          run(".lock", false); assert(act(32) && bmw::g_runs == "start bt;");
+      }
+      g_run = kRunNone; }
     // Reboot: refused in a driving gear; at rest the first press asks again, the second runs aa.sh reboot
     {
         bmw::BasicString<unsigned short> drive("{\"gear\":5}"), park("{\"gear\":3}");
@@ -598,8 +620,18 @@ int main() {
         assert(act(38) && bmw::g_runs.empty() && bmw::g_status == "Press Reboot again to restart the head unit");
         runPosted();
         assert(bmw::g_status == "Press Reboot again to restart the head unit");   // stays while it waits
+        run(".no-reboot", true, "gear");   // from an earlier one, not of this entry
         assert(act(38) && bmw::g_runs == "reboot;" && bmw::g_status == "Restarting the head unit...");
         assert(act(38) && bmw::g_runs == "reboot;");   // pressed again meanwhile: nothing more
+        // aa.sh found a reason against it later on: said, and the row works again
+        const char* const why[][2] = { { "gear", "No reboot: put the car in P first" }, { "failed", "No reboot now: try again later" } };
+        for (int i = 0; i < 2; ++i) {
+            FILE* f = fopen(NBT_AAD4_RUN_FILES ".no-reboot", "w"); assert(f); fprintf(f, "%s\n", why[i][0]); fclose(f);
+            refreshStatus(true); runPosted();
+            assert(bmw::g_status == why[i][1] && access(NBT_AAD4_RUN_FILES ".no-reboot", F_OK) != 0);
+            bmw::g_runs.clear();
+            assert(act(38) && act(38) && bmw::g_runs == "reboot;");
+        }
     }
     // nbt-aad's beat goes on while it runs. Standing still, it hangs: no phone and no picture any more, so the controller is iDrive's
     {
@@ -632,11 +664,23 @@ int main() {
     touch("off");
     assert(pluginAppInfo.create(disp, "NbtAad4", b, b) == 0);
     rm("off");
-    // iDrive went down after a load (loading left behind): crashed, and off until that is deleted
-    touch("loading");
-    assert(pluginAppInfo.create(disp, "NbtAad4", b, b) == 0 && has("crashed") && !has("loading"));
+    // iDrive or the power went after a load (loading left behind): one more try, counted on the disk before it. A good start clears it
+    for (int i = 0; i < 2; ++i) {
+        touch("loading"); g_synced = 0;
+        app = pluginAppInfo.create(disp, "NbtAad4", b, b);
+        assert(app && has("loading") && has("loading2") && !has("crashed") && g_synced == 1);
+        assert(reinterpret_cast<bmw::PluginApp*>(app)->onInit() && !has("loading") && !has("loading2"));
+        reinterpret_cast<bmw::PluginApp*>(app)->onFinalize();
+        pluginAppInfo.destroy(app);
+    }
+    // twice in a row: crashed, and off until that is deleted
+    g_synced = 0; pluginAppInfo.destroy(pluginAppInfo.create(disp, "NbtAad4", b, b)); assert(has("loading") && !has("loading2") && g_synced == 1);
+    pluginAppInfo.destroy(pluginAppInfo.create(disp, "NbtAad4", b, b)); assert(has("loading") && has("loading2"));
+    assert(pluginAppInfo.create(disp, "NbtAad4", b, b) == 0 && has("crashed") && !has("loading") && !has("loading2"));
     assert(pluginAppInfo.create(disp, "NbtAad4", b, b) == 0);
     rm("crashed");
+    // a count left alone, from an installer that took only the other file away: no strike
+    touch("loading2"); pluginAppInfo.destroy(pluginAppInfo.create(disp, "NbtAad4", b, b)); assert(has("loading") && !has("loading2")); rm("loading");
     // key hold: iDrive ended while it was on trial. Once: tried again; twice: off for both entries
     rm("keyhold-crashed"); rm("../NbtAad4/keyhold-crashed"); rm("keyhold-try2"); touch("keyhold-try");
     pluginAppInfo.destroy(pluginAppInfo.create(disp, "NbtAad4", b, b));

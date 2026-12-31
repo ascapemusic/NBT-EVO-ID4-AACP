@@ -914,6 +914,44 @@ static void sends(unsigned type, unsigned proto, unsigned flags, unsigned cut)  
     ap_rx(&g_pl, enc, (unsigned)ccmp_encrypt(g_pl.sta.ptk + 32, d, 26, 34 + ip + 20 - cut, ++g_pl_pn, 0, enc));
 }
 
+/* a stranger without the password asks every 100 ms, with so many addresses in turn; our phone every 1.5 s from phase on, with
+ * a new address each time or not. When it has the place and could finish joining (300 ms), in ms; 100000: never */
+static int against(int addresses, int phase, int new_address)
+{
+    struct ap_cfg cfg;
+    struct ap_io io = {0, t_send, t_to_stack, t_event, 0, t_random, t_now};
+    unsigned char s[6] = {2, 9, 9, 9, 9, 0}, phone[6];
+    int t, k = 0, had = -1;
+    memcpy(phone, IPHONE, 6);
+    memset(&cfg, 0, sizeof(cfg));
+    strcpy(cfg.ssid, "X");
+    strcpy(cfg.passphrase, "12345678");
+    cfg.channel = 6;
+    memcpy(cfg.bssid, BSSID, 6);
+    ap_init(&g_pl, &cfg, &io);
+    g_now += 100000;
+    for (t = 0; addresses && t < 100000; t += 10) {
+        g_now += 10;
+        if (had >= 0 && memcmp(g_pl.sta.mac, phone, 6))
+            had = -1;   /* pushed out while joining */
+        if (had >= 0 && t - had >= 300)
+            return t;
+        if (had < 0 && t % 1500 == phase) {
+            phone[5] = (unsigned char)(phone[5] + (new_address ? 1 : 0));
+            had = asks(phone) ? t : -1;
+        } else if (t % 100 == 50) {   /* it keeps the place it has, and tries the next address for when that one is over */
+            s[5] = (unsigned char)((k + 1) % addresses);
+            if (asks(s))
+                k = (k + 1) % addresses;
+            else {
+                s[5] = (unsigned char)k;
+                asks(s);
+            }
+        }
+    }
+    return 100000;
+}
+
 static void test_place(void)
 {
     struct ap_cfg cfg;
@@ -965,6 +1003,74 @@ static void test_place(void)
     check("place: the same phone again: always let in", ok);
     g_now += AP_JOINING_MS;
     check("place: one that stopped halfway makes room after 3 s", asks(ANDROID));
+    /* a stranger that asks again and again without ever having the password */
+    g_now += AP_JOIN_AGAIN_MS;
+    for (i = 0, ok = asks(IPHONE); i < 60 && !asks(ANDROID); ++i) {
+        ok &= asks(IPHONE);
+        g_now += 500;
+    }
+    check("place: one that only asks, without end, keeps it 6 s at most", ok && i >= 10 && i * 500 <= AP_JOIN_MAX_MS);
+    connected();
+    check("place: the phone that got in between has it", g_pl.sta.state == 3 && !asks(IPHONE));
+    ok = 1;
+    for (i = 0; i < 25; ++i)   /* the same stranger with 2 and 5 addresses, a phone that tries every 1.5 s */
+        ok &= against(2, i * 60, 0) <= 14000 && against(5, i * 60, 0) <= 32000;
+    check("place: one that asks with several addresses in turn: a phone that goes on trying gets in, and is left to join", ok);
+    ok = 1;
+    for (i = 0; i < 25; ++i)
+        ok &= against(2, i * 60, 1) <= 14000 && against(1, i * 60, 1) <= 9000;
+    check("place: ... also a phone with a new address at each try", ok);
+    against(0, 0, 0);
+    ok = asks(IPHONE);
+    g_now += 500;
+    ok &= asks(ANDROID) == 0;   /* its own next address: the first one's try is over after 3 s of silence */
+    g_now += AP_JOINING_MS;
+    ok &= asks(ANDROID);
+    check("place: a phone that comes back with another address waits 3 s at most for itself", ok);
+    for (i = 0; i < 100; ++i) {   /* neither gets through: both have had it for longer than 6 s */
+        g_now += 250;
+        asks(i % 12 < 6 ? IPHONE : ANDROID);
+        asks(i % 12 < 6 ? ANDROID : IPHONE);
+    }
+    g_now += AP_JOINING_MS;
+    ok = asks(IPHONE);
+    g_now += 500;
+    ok &= !asks(ANDROID) && !memcmp(g_pl.sta.mac, IPHONE, 6);
+    check("place: two phones that did not get through for long do not push each other out while they join", ok);
+}
+
+/* a phone in the pocket looks for other networks: it says it sleeps, and asks everybody on another channel */
+static void test_sleep(void)
+{
+    static const unsigned char ALL[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    unsigned char f[100], eth[100];
+    unsigned i, n, kept;
+    against(0, 0, 0);
+    asks(IPHONE);
+    connected();
+    g_pl.sta.qos = 1;
+    n = mgmt(f, 0x48, BSSID);
+    f[1] = 0x11;
+    ap_rx(&g_pl, f, n);
+    memset(eth, 0, sizeof(eth));
+    memcpy(eth, IPHONE, 6);
+    memcpy(eth + 6, BSSID, 6);
+    eth[12] = 8;
+    g_nout = 0;
+    for (i = 0; i < 5; ++i)
+        ap_from_stack(&g_pl, eth, 80);
+    kept = g_nout == 0;
+    n = mgmt(f, 0x40, ALL);
+    memcpy(f + n, "\x00\x05Other", 7);
+    ap_rx(&g_pl, f, n + 7);
+    check("sleep: its question to everybody does not wake it: what waits goes on waiting", kept && g_nout == 0 && g_pl.sta.dozing);
+    n = mgmt(f, 0x48, BSSID);
+    f[1] = 0x05;   /* a part of a frame */
+    ap_rx(&g_pl, f, n);
+    check("sleep: nor does a part of a frame", g_nout == 0 && g_pl.sta.dozing);
+    f[1] = 0x01;
+    ap_rx(&g_pl, f, n);
+    check("sleep: back, it says so to us: all of it is sent", g_nout == 5 && !g_pl.sta.dozing);
 }
 
 static void test_health(void)
@@ -1000,6 +1106,7 @@ int main(void)
     test_dhcp();
     test_ap();
     test_place();
+    test_sleep();
     test_health();
     printf("%d checks: %s\n", g_checks, g_failed ? "FAILED" : "all passed");
     return g_failed;

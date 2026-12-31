@@ -122,6 +122,7 @@ const uint8_t kThinLine = 0x03;                      // an exit number inside a 
 const uint8_t kHudLine = 0x04;                        // HUD arrow outline (car 2026-11-28: 0x0a was too bold)
 
 nbt::most::Client g_most;
+volatile bool g_lost = false;                        // something of ours may not have reached the cluster: drawn again once it is back
 
 // ---- own commands vs. the iDrive navigation's ----------------------------------------------------------------------
 struct Pending { uint16_t fkt; uint8_t inst0, inst1; long long t; bool used; };
@@ -177,7 +178,7 @@ void send(uint16_t fkt, const std::vector<uint8_t>& data, int tx = -1) {
         p.fkt = fkt; p.inst0 = data.size() > 0 ? data[0] : 0; p.inst1 = data.size() > 1 ? data[1] : 0; p.t = nowMs(); p.used = false;
     }
     pthread_mutex_unlock(&g_mx);
-    g_most.send(m);
+    if (!g_most.send(m)) g_lost = true;
     if (mirror) {
         // the windscreen HUD on type 0: on 4 it answered in batches up to 3.3 s late, on 0 in 0.23 s on average, 0.41 at
         // most (valinet/nbt-aacp 39222f18, F11 with 6WB and HUD). The road sign pictures keep their type 1.
@@ -229,7 +230,7 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         const bool missing = (m.op == 0xF && m.len >= 1 && m.data[0] == 1) || (m.op == 0x9 && m.len >= 3 && m.data[2] == 1);
         if (g_kombiAsk && m.src == g_kombiAsk && m.fkt == 0 && !g_kombiAnswer) g_kombiAnswer = undelivered ? 3 : missing ? 2 : 1;
         if (!undelivered && m.src == g_kombi) {
-            if (missing) g_kombiSure = false;            // the ring has changed: looked for again
+            if (missing) { g_kombiSure = false; g_lost = true; }   // the ring has changed: looked for again
             else if (m.op == 0xC || m.op == 0xD) g_kombiSure = true;
         }
     }
@@ -625,7 +626,7 @@ void sendNav52(uint16_t fkt, const std::vector<uint8_t>& data) {
     m.txType = 0; m.varTag = 1; m.varVal = 0;
     m.dst = g_kombi; m.src = 0; m.fblock = 0x52; m.inst = 0; m.fkt = fkt; m.opType = 0xC; m.hdrTag = 0xFFFFu;
     m.data = data;
-    g_most.send(m);
+    if (!g_most.send(m)) g_lost = true;
     usleep(15000);
 }
 void put32(std::vector<uint8_t>& b, long long v) { put16(b, (int)((v >> 16) & 0xffff)); put16(b, (int)(v & 0xffff)); }
@@ -692,6 +693,7 @@ bool readNavFile(const char* name, Nav& n) {
         else if (!strncmp(line, "dest_at=", 8)) n.destAt = atoll(line + 8);
     }
     fclose(f);
+    if (n.angle < -360 || n.angle > 360) { n.angle = 0; n.hasAngle = false; }   // the phone's number: no angle
     return true;
 }
 // nbt-aad's record: "<state> <pid> ... aa | carplay | -"
@@ -1152,16 +1154,29 @@ void set6wb() {
 // an answer (right after a cold start) and, since 2026-12-16, also with an error: the fields may not exist yet (ErrorAck
 // 07), and one wrong error kept the wrong fields until the next start. A cluster that always answers with an error (F10)
 // keeps the first set, which is its own.
+//
+// A third answer (two cars, NBTevo_E16382A): field 15 is there but 0 x 0, picture 5 is about 176 x 126, and the old IC's fields
+// work. A cluster whose fields come late may look the same for a while, so it counts only after kLateAsks questions in a row,
+// 15 s apart or more, and field 15 is asked now and then afterwards too: 286 x 150 still wins.
+const int kLateAsks = 5;
+int g_lateSeen = 0;
 int said6wa(unsigned inst, bool threeBytes) {           // askSize, its answer in the log when it is a new one
-    static std::string last[2][2];
+    static std::string last[4][2];
     const int r = askSize(inst, threeBytes, 0);
     char a[60];
     if (r == 1) snprintf(a, sizeof(a), "%u x %u", (unsigned)g_sizeW, (unsigned)g_sizeH);
     else snprintf(a, sizeof(a), "%s", r ? g_sizeSaid : "no answer");
-    std::string& l = last[inst == 0x15][threeBytes];
+    std::string& l = last[inst == 0x15 ? 1 : inst == 2 ? 2 : inst == 0x1F ? 3 : 0][threeBytes];
     if (l != a) printf("[cluster] size of field %02X%s: %s\n", inst, threeBytes ? " (with 01)" : "", a);
     l = a;
     return r;
+}
+bool lateIc(bool empty) {                                // empty: field 15 has just answered 0 x 0
+    static long long counted = 0;
+    if (!empty || said6wa(5, false) != 1 || g_sizeW < 160 || g_sizeW > 195 || g_sizeH < 115 || g_sizeH > 140) { g_lateSeen = 0; return false; }
+    if (!g_lateSeen) said6wa(2, false);                  // the street field's size, for the log only
+    if (!g_lateSeen || nowMs() - counted >= 15000) { ++g_lateSeen; counted = nowMs(); }
+    return g_lateSeen >= kLateAsks;
 }
 bool ask6wa(int rounds, bool& hud) {                     // true = the cluster said which; 3 s a round at most
     hud = false;
@@ -1172,8 +1187,9 @@ bool ask6wa(int rounds, bool& hud) {                     // true = the cluster s
         if (r != 1) { r = said6wa(0x15, true); error = error || r == 2; }   // the form with [01], which the 6WB generation wants
         if (r == 1) {
             hud = g_sizeW == 286 && g_sizeH == 150;
-            if (g_sizeW > 0 && g_sizeH > 0) return true;
+            if (g_sizeW > 0 && g_sizeH > 0) { g_lateSeen = 0; return true; }
         }
+        if (lateIc(r == 1)) return true;
         // field 15 is not there, but the cluster talks: the old IC's picture has a size of its own (F45: 126 x 77)
         if (error && said6wa(5, false) == 1 && g_sizeW > 0 && g_sizeH > 0) return true;
         if (error) return false;                         // asked again at once it says the same
@@ -1235,6 +1251,9 @@ bool newerCluster() {
 int auto6wa(bool& hud) {
     g_sizeErrF = false;
     const int r = ask6wa(1, hud) ? 1 : g_sizeErrF ? 2 : 0;
+    if (g_lateSeen >= kLateAsks && said6wa(0x1F, false) == 1 && g_sizeW > 0 && g_sizeH > 0) return 0;   // a 6WB's plane, as in oldIc()
+    // An M cluster found before looks the same until a route in iDrive has made its fields: it stays what it is.
+    if (g_lateSeen >= kLateAsks) { const std::string k = autoKnown(); if (k == "hud" || k == "6wb") return 0; }
     return r && !newerCluster() ? r : 0;
 }
 // the old IC by its own measures: picture 5 about 126 x 77, street 2 about 250 x 27 (F45 126 x 77 and 250 x 27, a Mini
@@ -1405,6 +1424,9 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
     long long etaAt = -2000, etaSeen = 0;            // on-board computer: last look, last values
     long long nextRefresh = 0, nextAutoBmw = 0; int asks6wa = 0; unsigned autoBmw = 0;
     long long nextKombi = 0; int asksKombi = 0;
+    int asksLate = 0; bool bmwSince = false;         // the third kind of 6WA is asked on (kLateAsks); iDrive's route drew since
+    bool ours = false, oursEta = false;              // on the display since iDrive's navigation last had it
+    long long nextBack = 0; int saidBack = 0;
     // The song while no navigation uses the area: 6WB, HUD and 6WA. On the 6WA's old fields a trial since 1.7.3: PR 96 found no
     // line there for a text alone, but iDrive itself leaves the street field on and only the frame around it off (F36, 2026-12). Seen there with 1.7.3: name and bar in the head-up display.
     songbar::Clock songClock;
@@ -1456,7 +1478,7 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
                 if ((shown || song.on) && !bmw) hideGuidance();
                 shown = false; song.forget();
                 clusterType = ct;
-                asks6wa = 0; asksKombi = 0;
+                asks6wa = asksLate = 0; asksKombi = 0; g_lateSeen = 0;
                 if (ct.empty()) layoutOk = false;
                 else if (ct != "6wb" && ct != "auto") { use6wa(ct); layoutOk = true; nextResolve = nowMs() + 20000; }
                 else {
@@ -1500,6 +1522,27 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
             }
             nextResolve = nowMs() + 20000;
         }
+        // the third kind of 6WA is taken for the old IC: asked on once a minute, 20 times, and again after a route in iDrive,
+        // which makes the fields. Not for a kind the driver has fixed.
+        if (g_6wa && !g_6waHud && g_6waSure && g_lateSeen >= kLateAsks && (clusterType == "auto" || clusterType == "6wa") && !bmw &&
+            asksLate < 20 && t >= nextResolve && (demo || aaRunning())) {
+            ++asksLate;
+            const bool newer = bmwSince && clusterType == "auto" && newerCluster();
+            bmwSince = false;
+            if (newer || (said6wa(0x15, false) == 1 && g_sizeW == 286 && g_sizeH == 150)) {
+                if (shown || song.on) hideGuidance();
+                shown = false; song.forget(); g_lateSeen = 0;
+                if (newer) {
+                    char how[120] = "";
+                    layoutOk = autoLayout(how, sizeof(how));
+                    printf("[cluster] layout: %s\n", how);
+                } else {
+                    use6wa(true, true);
+                    if (clusterType == "auto") autoKeep("6wa hud");
+                }
+            }
+            nextResolve = nowMs() + 60000;
+        }
         // car 2026-11-25: right after boot the HUD terminal's handles do not exist yet; car 2026-11-26: after the car slept
         // they appear only once an iDrive route ran, so keep looking while Android Auto guides too, then show again.
         // Only while a session runs (biofotis 727185d7, his car 2026-12-05: the NBT stayed on with the ignition off;
@@ -1512,8 +1555,20 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
             if (layoutOk) shown = false;
         }
         if (g_bmwResults != lastBmw && g_6wa && !g_6waSure) asks6wa = 0;   // the fields exist now at the latest: ask again
+        if (g_bmwResults != lastBmw) { asksLate = 0; bmwSince = true; }
         if (g_bmwResults != lastBmw) { if (!bmw || shown) printf("[cluster] iDrive navigation draws: yielding\n"); lastBmw = g_bmwResults; }
         const bool want = !clusterType.empty() && layoutOk && !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || aaRunning());
+        // The MOST link or the cluster was away: what it shows now is not known, and the end of a route may have been lost too.
+        // Not more often than every 20 s, for a cluster that refuses one thing again and again.
+        if (bmw) ours = oursEta = false;                 // iDrive's navigation has the area, and what it drew stays
+        if (g_most.state() != nbt::most::kUp) g_lost = true;
+        else if (g_lost && g_kombiSure && t >= nextBack) {
+            g_lost = false; nextBack = t + 20000; asksLate = 0;
+            if (ours && ++saidBack <= 20) printf("[cluster] the link or the cluster was away: drawn again\n");
+            if (!want && !bmw && ours && layoutOk) hideGuidance();
+            if (!want && !bmw && oursEta) clearEta();
+            shown = false; song.forget();
+        }
         if (want && !shown) {
             printf("[cluster] show (AA navigation active)\n");
             song.forget();                                // the guidance takes the area over; the song shows again after it
@@ -1692,6 +1747,8 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
         if (bmw) song.forget();                          // iDrive's own navigation took over: its street text is already there
         else if (songFits && !demo && !shown)
             song.step(songPlays, songTitle, songArtist, layoutOk ? songbar::value(songClock.played(t), songLength) : -1, t);
+        ours = ours || shown || song.on;
+        oursEta = oursEta || g_etaOn;
         usleep(250000);
     }
     if ((shown || song.on) && !(nowMs() < g_bmwUntil)) {

@@ -30,7 +30,7 @@ public:
     typedef void (*Tell)(Answer a, void* user);
 
     CarplaySound() : most_(NULL), tell_(NULL), user_(NULL), wake_(NULL), state_(kIdle), want_(false), addr_(0), inst_(0), handle_(0), at_(0),
-                     tries_(0), result_(0), code_(-1), table_(false), here_(false), seenHere_(false), under_(0), base_(0), leftover_(false), missing_(0) {
+                     tries_(0), result_(0), code_(-1), table_(false), here_(false), seenHere_(false), under_(0), base_(0), leftover_(false), missing_(0), anew_(false) {
         pthread_mutex_init(&m_, NULL);
     }
 
@@ -52,6 +52,7 @@ public:
     void want(bool on) {
         pthread_mutex_lock(&m_);
         want_ = on;
+        if (on) anew_ = true;
         pthread_mutex_unlock(&m_);
     }
 
@@ -89,6 +90,7 @@ public:
             if (result_ > 0 || (table_ && here_)) {
                 printf("[CarPlay] sound: the car plays CarPlay after %u ms (%s)\n", (unsigned)age, result_ > 0 ? "answer" : "table");
                 state_ = kBuilt;
+                anew_ = false;
                 at_ = now;
                 base_ = 0;
                 say = kOn;
@@ -107,6 +109,9 @@ public:
                 unlink(record_.c_str());
                 want_ = false;
                 say = kOff;
+            } else if (anew_) {   // off and on again before this looked: it is still built, but nbt-carplay waits for the answer
+                anew_ = false;
+                say = kOn;
             } else if (age >= kSettleMs && table_ && under_ && under_ != base_) {
                 // under it: the source that comes back later. The phone's own Bluetooth music comes and goes by itself.
                 if (base_ && base_ != kPhoneMusic && under_ != kPhoneMusic) {
@@ -248,6 +253,7 @@ private:
     uint16_t under_, base_;
     bool leftover_;
     uint32_t missing_;   // since when there is no ConnectionMaster, 0: it is there
+    bool anew_;          // asked for since the last answer
 };
 
 } // namespace nbt

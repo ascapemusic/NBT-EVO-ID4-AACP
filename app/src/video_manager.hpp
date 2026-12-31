@@ -55,6 +55,10 @@ public:
     // service() shows it with the first picture: called every 10 ms, not only on the 250 ms tick.
     bool showPending() const { return visible_ && !own_shown_ && player_.isOpen(); }
     void service();                       // main loop, every tick
+    // Main thread: the picture is in iDrive's layer.
+    bool onScreen() const { return own_shown_; }
+    // Main thread: the decoder failed too often: no picture any more until the next session.
+    bool gaveUp() const { return own_failures_ >= 5 && !player_.isOpen(); }
     // After a parked decoder is rebuilt the phone is mid-stream: P-frames without their reference decode as grey,
     // jittery, wrong-colour garbage. Frames are dropped until the first IDR. releaseKeyframeWait()
     // gives up waiting (the phone never sent one).

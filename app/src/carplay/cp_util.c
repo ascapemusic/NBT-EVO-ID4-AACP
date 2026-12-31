@@ -250,6 +250,12 @@ int file_write(const char* path, const void* data, unsigned n)
         unlink(tmp);
         return -1;
     }
+    /* on the disk before the old one goes: after a power cut it is the old file or the new one, never an empty one */
+    if (fflush(f) || (fsync(fileno(f)) && errno != EINVAL && errno != ENOSYS)) {
+        fclose(f);
+        unlink(tmp);
+        return -1;
+    }
     if (fclose(f) || rename(tmp, path)) {
         unlink(tmp);
         return -1;

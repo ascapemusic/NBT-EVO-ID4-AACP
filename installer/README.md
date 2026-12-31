@@ -75,6 +75,8 @@ Everything is in the folders `NbtAad4` and `NbtCarPlay4`. The file `.installed-b
 ## Please keep
 
 - No password in the source, in a log or in a test.
+- Once this PC knows a head unit, the password only goes to one whose SSH key it knows, or after a yes (`KeyCheck` in `headunit.py`). For the very first one there is nothing to compare with.
+- The password goes out over the car's cable when the head unit was found there. For a typed address the adapter can be a guess; if nobody answers there, another way is only tried after a yes.
 - The search in `finder.py` never logs in, and never leaves the car's cable: no home networks, Wi-Fi or VPNs.
 - Nothing is written before the head unit was checked, and nothing outside the two folders, except by `move_trips` after a yes. The tests watch this.
 - Never `/sbin/shutdown`.

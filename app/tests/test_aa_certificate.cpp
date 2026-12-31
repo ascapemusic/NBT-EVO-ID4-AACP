@@ -148,6 +148,25 @@ int main() {
     check(meet(make("CarService", &root, false, -10, 10, "clientAuth"), root.cert) == kRefused, "for another use: refused");
     check(meet(make("JVC Kenwood", &root, false), root.cert) == kRefused, "the other public head unit's name: refused");
 
+    printf("-- one that is no phone\n");
+    {
+        nbt::AACryptor car;
+        Bytes to, junk(1000, 0x41);
+        check(car.init() && car.startHandshake(to), "started");
+        car.processHandshakeData(&junk[0], junk.size(), to);
+        check(car.failed() && !car.isHandshakeComplete(), "no TLS at all: over at once");
+        check(!car.processHandshakeData(&junk[0], junk.size(), to), "and nothing more is taken");
+        nbt::AACryptor slow;   // the head of a record that never ends, a byte each
+        const uint8_t head[] = { 22, 3, 3, 0x40, 0 }, part[1000] = { 2, 0xff, 0xff, 0xff };
+        size_t n = 0;
+        check(slow.init() && slow.startHandshake(to), "started");
+        for (int i = 0; i < 400 && !slow.failed(); ++i) {
+            if (i % 16 == 0) { slow.processHandshakeData(head, sizeof(head), to); n += sizeof(head); }
+            slow.processHandshakeData(part, sizeof(part), to); n += sizeof(part);
+        }
+        check(slow.failed() && n <= 70000, "a handshake without end: over after 64 KB at the latest");
+    }
+
     printf("-- by cable\n");
     check(meet(make("CarService", NULL, false), NULL, true) == kTaken, "an adapter with a certificate of its own: taken");
     check(meet(good, root.cert, true) == kTaken, "a phone: taken");

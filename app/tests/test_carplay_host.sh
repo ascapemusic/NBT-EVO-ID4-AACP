@@ -38,7 +38,7 @@ for s in "$o"/celt/*.c "$o"/silk/*.c "$o"/silk/float/*.c "$o"/src/*.c; do
     cc "op_$(basename "$s" .c)" "$s" "-O2 -DOPUS_BUILD -DUSE_ALLOCA -DHAVE_LRINTF -DHAVE_LRINT -I'$o/include' -I'$o/celt' -I'$o/silk' -I'$o/silk/float'"
 done
 for s in "$f"/libfaad/*.c; do
-    cc "fa_$(basename "$s" .c)" "$s" "-O2 -DFIXED_POINT -DHAVE_INTTYPES_H=1 -DHAVE_MEMCPY=1 -DHAVE_STRING_H=1 -DHAVE_STRINGS_H=1 -DHAVE_SYS_STAT_H=1 \
+    cc "fa_$(basename "$s" .c)" "$s" "-O2 -DFIXED_POINT -DLC_ONLY_DECODER -DDISABLE_SBR -DHAVE_INTTYPES_H=1 -DHAVE_MEMCPY=1 -DHAVE_STRING_H=1 -DHAVE_STRINGS_H=1 -DHAVE_SYS_STAT_H=1 \
 -DHAVE_SYS_TYPES_H=1 -DHAVE_LRINTF=1 -DPACKAGE_VERSION='\"2.11.2\"' -I'$f/include' -I'$f/libfaad'"
 done
 } | tr '\n' '\0' | xargs -0 -P 10 -I{} bash -c '{}'
@@ -94,6 +94,8 @@ gcc $F $S "${I[@]}" -o "$t/bplist-test" src/carplay/test_bplist_host.c src/carpl
 part "$t/bplist-test"
 gcc $F $S -DLOG_MAX=60000 -Wall -Wextra "${I[@]}" -o "$t/util-test" src/carplay/test_util_host.c $P "$O/lib.a" -lpthread
 part "$t/util-test" "$t"
+gcc $F $S -Wall -Wextra "${I[@]}" -UCP_NET_TWO -o "$t/places-test" src/carplay/test_places_host.c $P "$O/lib.a" -lpthread   # one port for everything
+part "$t/places-test"
 gcc $F $S -Wall -Wextra -o "$t/address-test" tests/test_own_address.c
 part "$t/address-test"
 gcc $F $S -Wall -Wextra "${I[@]}" -o "$t/annexb-test" src/carplay/test_annexb_host.c
@@ -137,6 +139,14 @@ gcc $F $A -Wall -I"$t" "${I[@]}" -o "$t/firmware" tests/wifi/test_firmware_host.
 part "$t/firmware" firmware/wifi "$t/wifi-firmware.pack" "$t/plug-fw"
 gcc $F $A -w $W -o "$t/stick-face" tests/wifi/test_stick_face_host.c -lpthread; part "$t/stick-face"
 gcc $F $A -w $W -o "$t/stick-read" tests/wifi/test_stick_read_host.c -lpthread; part "$t/stick-read"
+for d in rtw88 rtw89 mt76; do   # a stick that hangs: each family's USB code, its names kept apart (they are Linux's in all three)
+    L="${F/_GNU/_DEFAULT} -Dclock_gettime=t_clock -Dusleep=t_usleep -D__LITTLEENDIAN__ -w -funsigned-char -fno-strict-aliasing -include asm-generic/errno.h -Isrc/wifi/$d -Isrc/wifi/$d/stub -Isrc/wifi -Itests/wifi"
+    gcc $L -c -o "$t/hang1.o" tests/wifi/hang_$d.c
+    u=; [ $d != mt76 ] || { u=$t/hang2.o; gcc $L -c -o "$u" src/wifi/mt76/usb.c; }
+    ld -r -o "$t/hang_$d.o" "$t/hang1.o" $u; objcopy --keep-global-symbol=fam_$d "$t/hang_$d.o"
+done
+gcc $F -Dclock_gettime=t_clock -Dusleep=t_usleep -w $W -Itests/wifi -no-pie -Wl,--unresolved-symbols=ignore-all -o "$t/stick-hang" tests/wifi/test_stick_hang_host.c "$t"/hang_*.o -lpthread
+part "$t/stick-hang"   # the rest of the drivers is not linked in: not reached
 gcc $F $A -Wall $W -Isrc/carplay -o "$t/frames" tests/wifi/test_frames_host.c; part "$t/frames"
 gcc $F -w -fsanitize=address,undefined -fno-sanitize=shift $W -o "$t/r88eu" tests/wifi/test_r88eu_host.c -lpthread
 part "$t/r88eu" firmware/wifi/rtl8188eufw.bin; ! grep "misaligned" "$t/part.log" ;;
@@ -148,7 +158,8 @@ AP_FILE=$t/ap python3 tests/test_wifi_air.py "$t/nbt-wifi" "$t/nbt-carplay" "$t/
 cable)
 gcc $F $S "${I[@]}" -o "$t/ncm" src/carplay/test_ncm_host.c src/carplay/cp_ncm.c src/carplay/cp_net_lwip.c src/carplay/cp_net_posix.c \
     src/carplay/cp_net_two.c src/carplay/cp_util.c "$O/lib.a" -lpthread -lm
-"$t/ncm" | tail -3
+"$t/ncm" > "$t/ncm.log" 2>&1 || { echo "FAIL: ncm"; tail -30 "$t/ncm.log"; exit 1; }
+tail -3 "$t/ncm.log"
 mkdir "$t/a2i"; gcc $F -shared -fPIC -Isrc/carplay -o "$t/a2i/liba2i_client.so" tests/fake_a2i.c -lm
 python3 tests/test_carplay_cable.py "$t/nbt-carplay" "$t/link" "$t/ram-" "$t/a2i" ;;
 ours)   # wireless with everything of ours: the Bluetooth helper, main.cpp's CarPlay part, VideoManager and the decoder code
@@ -163,11 +174,14 @@ g++ $H -shared -fPIC -o "$t/libsac.so" tests/fake_sac.cpp src/gcf_client.cpp -ld
 echo | g++ -shared -fPIC -x c++ - -o "$t/libtools_common.so"
 LD_LIBRARY_PATH=$t FAKE_LOG=$t/calls python3 tests/test_carplay_wireless.py "$t/nbt-carplay" "$t/main" "$t/helper" "$t/ram" ;;
 wired)   # the wired program's own test: the parts it shares must still do the same
-gcc $F $S "${I[@]}" -o "$t/airplay" src/carplay/test_airplay_host.c $common "$O/lib.a" -lpthread -ldl -lm
+sed -n '/^static void\* watch(/,/^}/p' src/carplay/cp_wired.c > "$t/watch.inc"
+gcc $F $S "${I[@]}" -I"$t" -o "$t/airplay" src/carplay/test_airplay_host.c $common "$O/lib.a" -lpthread -ldl -lm
 mkdir "$t/audio"; mkfifo "$t/in"
 "$t/airplay" "$t/state" "$t/dump" "$t/in" "$t/audio" > "$t/log" 2>&1 & p=$!
 sleep 1
 python3 tests/carplay_test.py "$t/dump" "$t/in" "$t/audio" || { tail -30 "$t/log"; kill $p; exit 1; }
-kill $p; wait $p || true ;;
+kill $p; wait $p || true
+mkfifo "$t/in2"   # the next session after one that ended in a call, with Siri at work, or while the next was connecting
+python3 tests/test_carplay_again.py "$t/airplay" "$t/state2" "$t/dump2" "$t/in2" "$t/audio" "$t/ram-" ;;
 esac
 echo "$1: OK (${SECONDS} s)"

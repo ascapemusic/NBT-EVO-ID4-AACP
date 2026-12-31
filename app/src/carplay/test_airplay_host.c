@@ -3,8 +3,10 @@
  * SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Valentin Radu
  *
- *   test_airplay_host STATE_DIR FIFO_OR_FILE INPUT_FIFO AUDIO_DIR
+ *   test_airplay_host STATE_DIR FIFO_OR_FILE INPUT_FIFO AUDIO_DIR [watch]
+ * watch: with the cable program's watch thread (watch.inc, taken out of cp_wired.c), for tests/test_carplay_again.py
  */
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +53,14 @@ int acp_sign(const unsigned char* challenge, unsigned clen, unsigned char* sig, 
     return 0;
 }
 
+int usb_gone(void)
+{
+    return 0;
+}
+
+static pid_t g_parent;
+#include "watch.inc"
+
 static void stopped(int s)
 {
     (void)s;
@@ -59,7 +69,8 @@ static void stopped(int s)
 
 int main(int argc, char** argv)
 {
-    if (argc != 5)
+    pthread_t t;
+    if (argc != 5 && argc != 6)
         return 2;
     setvbuf(stdout, 0, _IOLBF, 0);
     signal(SIGTERM, stopped);
@@ -84,6 +95,9 @@ int main(int argc, char** argv)
     audio_start();
     input_start();
     if (airplay_start(AIRPLAY_PORT))
+        return 1;
+    g_parent = getppid();
+    if (argc == 6 && pthread_create(&t, 0, watch, 0))
         return 1;
     while (!g_stop)
         sleep_ms(100);

@@ -157,6 +157,14 @@ void input_poll(long long now_ms)
     }
 }
 
+/* a new session: a button let go between two sessions was never seen here, and stayed down for the next iPhone. Nor does
+ * "play" after a call belong to an iPhone that did not have the call. */
+void input_session(void)
+{
+    g_select = g_back = g_home = 0;
+    g_play_later = 0;
+}
+
 /* the turns read and not sent yet (the thread that reads the key lines only) */
 static int g_wheel;
 static long long g_wheel_held;   /* since when they wait for the iPhone (0: they do not) */

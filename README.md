@@ -27,7 +27,7 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 
 > [!NOTE]
 > **Every version up to 1.7.6 beta has run in cars**, 1.7.5 in a MINI F54 and an F22, 1.7.6 in a MINI F54 and a 420d F33: see the [reports from owners](#reports).
-> 1.8 beta is new: what it adds has only been tested on a PC so far. Older functions that no owner has reported on yet are marked below.
+> 1.8.1 beta is new and has only been tested on a PC so far. It closes security gaps, so please update. 1.8 runs in two cars: a 420d F32, where the new roundabouts and the smaller speed limit sign were seen, and a 420d F33, where RADIO opens iDrive's radio again. Its other new functions have no report yet. Older functions that no owner has reported on yet are marked below.
 > **1.7.6 and newer have security fixes, so please update.** What changed: [CHANGELOG.md](CHANGELOG.md).
 
 <a name="features"></a>
@@ -77,14 +77,15 @@ No extra box and no new screen. iDrive stays as it was. Runs in BMW and MINI.
 | BMW 435i F33, 2016 | `NBTevo_E15413A` | 6WA, HUD | With 1.7.3, Android Auto by cable: works, with the controller, directions in the head-up display, music and calls ([report](../../discussions/43)) |
 | BMW 420d F36, 2015 | `NBTevo_E16202A` | 6WA, HUD | With 1.7.2 and 1.7.3, CarPlay by cable: CarPlay's own sound, directions in the head-up display, camera and Side View work, with 1.7.3 also the song in the head-up display. Android Auto by cable works too. Without a cable CarPlay starts, but the song is missing, and the Wi-Fi is weak: no antenna in the car. With 1.7.4 the iDrive buttons work in CarPlay ([report](../../discussions/18), [first report](../../discussions/10)) |
 | BMW 440i F36, 2016 | `NBTevo_E16202A` | 6WA, HUD | With 1.7.4, Android Auto by cable: everything tried works, also calls and the route in the head-up display. The disk was full: the installer moved the recorded trips, then installed without problems ([report](../../discussions/36)) |
-| BMW 420d F32, 2016 | `NBTevo_E16382A` | 6WA | With 1.7.4, CarPlay without a cable, over the car's hotspot with a retrofitted Wi-Fi antenna: works, with arrows and speed limits in the cluster. The song does not show there, and the arrows are wrong at some roundabouts, 1.8 should help there ([report](../../discussions/45), [more](../../discussions/46)) |
+| BMW 420d F32, 2016 | `NBTevo_E16382A` | 6WA | With 1.7.4, 1.7.6 and 1.8, CarPlay without a cable, over the car's hotspot with a retrofitted Wi-Fi antenna: works, with arrows and speed limits in the cluster. The song does not show there: one of the two causes is corrected in 1.8.1, not in a car yet. The arrows were wrong at some roundabouts. With 1.8 the cluster shows the number of the exit there, and the speed limit sign is smaller. Street names from Waze show only sometimes, at roundabouts not at all so far ([report](../../discussions/45), [more](../../discussions/46)) |
 | BMW 435d F32, 2015 | `NBTevo_D15252I` | 6WA, HUD | With 1.7.2, Android Auto without a cable, over a retrofitted BMW Wi-Fi antenna, nothing coded: works, with arrows in the head-up display ([report](../../discussions/35)) |
-| BMW F80, 2016 | `NBTevo_E16202A` | not sure, HUD | Android Auto without a cable: works with 1.7.1. The directions do not show in the cluster or head-up display, cause not known yet ([report](../../discussions/16)) |
+| BMW F80, 2016 | `NBTevo_E16202A` | 6WA, HUD | Android Auto without a cable: works with 1.7.1. The directions show in the head-up display with **Cluster** on Automatic or 6WA, not with 6WB ([report](../../discussions/16)) |
 | BMW F36, 2016 | "NBT EVO KOREA" | 6WA | With 1.7.1, Android Auto by cable and without, over a TP-Link Archer T3U: works, after the Bluetooth pairing was deleted and made anew. The head unit restarted once by itself, cause not known ([report](../../discussions/30)) |
 | BMW F34, 2016 | `NBTevo_E16382A` | 6WA | Android Auto by cable: Google Maps, Waze and music work with 1.7.3 and 1.7.4. With 1.7.4 MENU, MEDIA, TEL and NAV work the phone ([report](../../discussions/29)) |
 | BMW F34, 2015 | `NBTevo_E16382A` | not said | CarPlay without a cable: works, without crashes or restarts. With 1.7.4 the picture came over the parking view in neutral, 1.7.6 should help ([report](../../issues/5), [issue](../../issues/38)) |
 | BMW, model not said | `NBTevo_E16382A` | not said | With 1.5, Android Auto: works ([report](../../issues/5)) |
-| BMW 420d F33 | `NBTevo_E16382A` | 6WA | CarPlay by cable: works with 1.7.1. With 1.7.6 the song does not show in the cluster, and RADIO does the same as TEL, 1.8 should help with RADIO ([report](../../discussions/17)) |
+| BMW 420d F33 | `NBTevo_E16382A` | 6WA | CarPlay by cable: works with 1.7.1. Google Maps' directions show in the cluster. With 1.8 RADIO opens iDrive's radio again. The song does not show in the cluster yet: the cause is found, 1.8.1 should help ([report](../../discussions/17)) |
+| BMW F33, 2015 | `NBTevo_E16382A` | 6WA, HUD | With 1.7.4, Android Auto (POCO F8 Ultra) and CarPlay, both with and without a cable: all four work, also calls and the MENU, MEDIA, TEL and NAV buttons. Directions and the song show in the head-up display, not in the cluster itself. Now and then switching to Android Auto with MENU does not work well, and the sound differs at times; causes not known yet ([report](../../discussions/40)) |
 | BMW F31, 2016 | `NBTevo_D15252I` | 6WA | Android Auto and CarPlay by cable: work with 1.7.2 ([report](../../discussions/23)) |
 | BMW 320d F30, 2015 | `NBTevo_E16382A` | 6WA | With 1.7.2, Android Auto and CarPlay with and without a cable: all work. Without a cable over a TP-Link Archer T2U Nano, also by itself after a restart of the car ([report](../../discussions/25)) |
 | BMW F30, 2016 | `NBTevo_E16382A` | 6WA | With 1.7.1, CarPlay without a cable, over a TP-Link Archer T2U: works, with two faults. The microphone cut out in calls, 1.7.2 should help. The cluster showed left for a right turn, cause not known yet ([issue](../../issues/14), [issue](../../issues/15)) |
@@ -178,7 +179,8 @@ No USB Wi-Fi adapter? Since 1.7.5 you can switch off *Install the files for USB 
 | **No menu entry after the restart** | Save the logs, then install again |
 | **"Save logs" finds no head unit** | SSH may have closed when the head unit restarted. Open it again, without another restart, then save |
 | **MEDIA, NAV, TEL or MENU open iDrive's menu** | They work the phone only with the iDrive versions we know, see [Known limits](#known-limits) |
-| **No song in the cluster** | Settings > **Song in cluster**: On. It still does not show in some cars with a 6WA, see [Known limits](#known-limits) |
+| **No directions in the cluster or head-up display** | The row **Cluster** in the menu entry is Off after a new installation: choose Automatic. If nothing shows on a route, try 6WA, then 6WB |
+| **No song in the cluster** | Settings > **Song in cluster**: On. It can take about 2 minutes after the first start. With 1.8 and older it does not show in some cars with a 6WA, see [Known limits](#known-limits) |
 | **The volume is silent up to a quarter of the scale** | Normal with CarPlay's own sound: the car does not go lower, so the music is silent there. You can hide the bar: **Settings** > **Volume bar** |
 | **The phone does not connect** | **Restart** in the menu entry. Then delete the phone in the car and the car on the phone, and pair again |
 | **Wireless stops after a few seconds** | The car may have no Wi-Fi antenna. Use a cable, or try a [Wi-Fi adapter](#wi-fi-adapters) |
@@ -196,11 +198,11 @@ No USB Wi-Fi adapter? Since 1.7.5 you can switch off *Install the files for USB 
   1.7.4 `3D1511-501-1533C Build 45`, which is in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A`; the second works in an F34 with `NBTevo_E16382A`, an F36 with `NBTevo_E16202A` and a MINI with `NBTevo_E17235A`. 1.8 adds a third, `3D1503-490-1440H Build 32` in `NBTevo_C14484J`, not in a car yet. On any other version
   they open iDrive's own menus, also when the row in the menu says *Phone*, and the controller also moves iDrive's menu behind the phone's picture. Nothing is
   changed in an iDrive we do not know. Since 1.7.3 "Save logs" looks up what is needed to add a version, so logs from other cars help
-- **RADIO** opens the phone app, as TEL does, with 1.7.6 and older. Seen in a MINI F54 and a 420d F33. 1.8 gives the button back to iDrive's radio, not in a car yet
-- **Roundabouts:** when Waze on CarPlay shows only the number of the exit, the arrow in the cluster can point the wrong way with 1.7.6 and older. 1.8 shows the number instead, not in a car yet
+- **RADIO** opens the phone app, as TEL does, with 1.7.6 and older. Seen in a MINI F54 and a 420d F33. 1.8 gives the button back to iDrive's radio, seen in the 420d F33
+- **Roundabouts:** when Waze on CarPlay shows only the number of the exit, the arrow in the cluster can point the wrong way with 1.7.6 and older. 1.8 shows the number instead, seen in a 420d F32
 - **Song in cluster:** it needs a 6WB cluster, or a 6WA with the newer fields. Some 6WA cars, such as the 420d F36 above, have only the older ones. Since 1.7.3 the song
   shows there too, seen in that car's head-up display by cable. Without a cable it can be missing: the iPhone sends it over Bluetooth, and that link can end when CarPlay starts. Three more cars with a 6WA
-  report no song: a 420d F32, a 420d F33 and an M235i F22. The cause is not known yet, so logs from such a car help. With "Sound and calls: Bluetooth" BMW's own song display stays
+  report no song. In a 420d F32 and a 420d F33 the cluster has a third kind of fields, which 1.8.1 knows, not in a car yet; without a cable the F32 will still miss the song. The cause in an M235i F22 is not known yet, so a log from there helps. With "Sound and calls: Bluetooth" BMW's own song display stays
 - "Day / night: Automatic" follows the car's lights: on is night, off is day
 - **6WB cluster:** nobody has reported from a car with one yet. The reports are from cars with a 6WA, or from a MINI
 

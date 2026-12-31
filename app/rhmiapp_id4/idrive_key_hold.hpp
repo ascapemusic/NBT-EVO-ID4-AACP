@@ -190,6 +190,15 @@ private:
     int fd_;
 };
 
+// What was written before it is seen before what follows, on the other processor too. __sync_synchronize() is nothing with GCC 4.4 for ARM.
+inline void barrier() {
+#ifdef __arm__
+    __asm__ __volatile__("dmb" : : : "memory");
+#else
+    __sync_synchronize();
+#endif
+}
+
 // "" when it is in (or was already), else why not. Called on the plug-in's thread, once iDrive is up.
 inline const char* install(const Layout& l) {
     if (g_count) return "";
@@ -233,7 +242,7 @@ inline const char* install(const Layout& l) {
         g_queues[i] = found[i];
         g_queues[i].copy[kBefore + kPostSlot] = reinterpret_cast<void*>(&post);
     }
-    __sync_synchronize();
+    barrier();   // the tables are complete before iDrive's threads can find them
     for (unsigned i = 0; i < n; ++i)
         *reinterpret_cast<void** volatile*>(g_queues[i].object) = g_queues[i].copy + kBefore;   // one word: at once or not
     g_count = n;
