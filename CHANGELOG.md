@@ -31,6 +31,9 @@ Not released yet. Tested on a PC, not in a car yet.
   draws nothing there. When BMW's route ends, the phone's directions and the song come back ([discussion 53](../../discussions/53)). To have it as before: `NBT_BMW_ROUTE_FIRST=0` in the file `settings`
 - Settings: "Waze street names: On / Off" in both menus. Off: the cluster shows Waze's arrow and distance on CarPlay without the street name. It counts at once
 - Settings: "Car position and speed: On / Off" in both menus. Off: the phone gets no position, speed, gear and handbrake from the car and uses its own position only. It counts from the next Restart of each entry
+- "Start with the car", without a cable over the car's hotspot: the start no longer waits a fixed 20 seconds. It begins as soon as the car's Bluetooth and hotspot are ready, by ascapemusic ([pull request 55](../../pull/55)). Thank you!
+  The first start after the update still waits 20 seconds, to note the name of the car's own hotspot. An early start needs that same name, so that the car gets its own hotspot settings back. If an early start fails, it is tried once more at the
+  old time. By cable and with a USB Wi-Fi adapter nothing changes. To have the fixed 20 seconds back: an empty file `start.fixed` in the folder `NbtAad4`
 - The installer knows the software `NBTevo_E16072A`
 
 ## 1.8.1 beta

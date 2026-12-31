@@ -103,6 +103,9 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 - An iPhone has one iAP2 link, and BMW's music program takes it right after pairing. To get it: `BSS_GAP_ServiceDisconnect` for `BtCtrl` / `IAP1`,
   then `BSS_USPP_Connect`.
 - The car's own hotspot settings are saved before ours are set, and put back on Stop (`src/id4_bt.cpp`). A name or password with an apostrophe cannot be put back by that way, so then nothing is changed and the start fails.
+- "Start with the car" over the car's hotspot (`aa.sh`, `car_wait`): the car is asked each second, for at most 20 s, whether Bluetooth answers, the hotspot is off, and its name is the same twice in a row and the one of the last start after the
+  whole time. That one is in the file `start.name` (for root only, the end of the VIN hidden). Why: the settings that are saved have to be the car's own. In many cars the hotspot is called "Marvell Micro AP", the Wi-Fi chip's own name; whether other cars
+  show that one while they load is not known **(open)**. Without `start.name`, with another name, or with the file `start.fixed` it takes the whole 20 s. Not covered: an owner who names the hotspot for the first time after the last start.
 - The firewall lets phones in on TCP 80, 8082 and 8100 and on UDP 53 only, and is **not changed**. 80 is BMW's, CarPlay uses 8082, Android Auto 8100.
 
 ## CarPlay

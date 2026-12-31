@@ -231,5 +231,5 @@ ENTRY=carplay ./menu.sh log
 for f in nbt-aad nbt-aad-id4-cp nbt-aad-id4-bt nbt-aad-id4-wifi; do ssh -S $SOCK -O proxy $HOST "cat /net/hu-omap/dev/shmem/$f.log" </dev/null > $f.log; done
 ```
 
-**Look through a log before you post it.** Take out names, addresses and the car's VIN. Never post `ap.bak`, `ap.key`, `*-ap.cfg`, `*-ap.bak`, `*-cp.cfg`, `*-stick.cfg`, `nbt-wifi-ap`,
+**Look through a log before you post it.** Take out names, addresses and the car's VIN. Never post `ap.bak`, `ap.key`, `start.name`, `*-ap.cfg`, `*-ap.bak`, `*-cp.cfg`, `*-stick.cfg`, `nbt-wifi-ap`,
 `wifi.conf` or `wifi.psk`: they hold the password of the hotspot or of the Wi-Fi adapter's network. How to report a problem: [CONTRIBUTING.md](CONTRIBUTING.md).
