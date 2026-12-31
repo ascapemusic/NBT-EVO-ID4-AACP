@@ -68,6 +68,9 @@ GUARD=$HERE/start.guard          # quick restarts of the head unit in a row (gua
 GUARD1=$D/nbt-aad-id4.guard      # this start of the head unit: ok, blocked or lifted
 AALATER=$D/nbt-aad-id4.aa-later  # "Start with the car" waits (later); Stop takes it away, and nothing starts then
 CPLATER=$D/nbt-aad-id4.cp-later
+FIXED=$HERE/start.fixed          # there: "Start with the car" waits the whole time, without asking the car (car_wait)
+BYHAND=$D/nbt-aad-id4.by-hand    # the driver pressed Open or Restart: car_wait keeps off the lock
+ASKF=$D/nbt-aad-id4.ready        # the car's answers for car_wait
 GEAR=$D/nbt-aad-gear             # "gear <n>", from the menu
 NOBOOT=$D/nbt-aad-id4.no-reboot  # why the last reboot did not happen: gear, update or failed. The menu shows it
 LM=/opt/sys/bin/LayerManagerControl
@@ -99,7 +102,7 @@ helper() {
     NBT_SPP_REREG_S=${NBT_ID4_ANNOUNCE_S:-5}    # announces the service again until the phone asks; the daemon itself never does (0)
     NBT_ID4_AA_FLAG=$ANN
     export LD_LIBRARY_PATH NBT_SPP_REREG_S NBT_ID4_AA_FLAG
-    exec $BIN --id4-bt "$1"
+    exec $BIN --id4-bt "$@"
 }
 # The Bluetooth helper has to end by itself: it puts the car's settings back on the way out. Never killed here. A copy that is
 # still there without it is from a power cut or from a helper that got no answer: one more try here, or every start that does
@@ -460,6 +463,62 @@ failed() {
     if wanted; then apply; else stop_all; fi
     exit 1
 }
+# Start with the car, without a cable over the car's hotspot: not after a fixed time, but once the car answers what `--id4-bt run`
+# needs first: its Bluetooth service, and its hotspot, which has to be off. `run` also keeps the car's own hotspot settings and puts
+# them back later, so they have to be loaded: the hotspot's name is not empty and the same twice in a row (name: the last one).
+# Three questions that change nothing. After $1 s we start anyway. By cable, over a stick, or with the file start.fixed next to
+# this script: always after $1 s.
+car_ready() {
+    rm -f $ASKF
+    u="interface='uap0'"; was=$name; name=
+    ( trap - 0; trap "" 1; helper ask BSS_GAP_LocalNameGet "" NWS_IEEE80211_getRF "$u" NWS_IEEE80211_getSSID "$u" ) </dev/null >$ASKF 2>&1 &
+    q=$!; k=0; yes=1
+    while [ $k -lt 3 ] && [ $w -lt $1 ]; do     # an answer may take 20 s or never come: not waited for
+        sleep 1; k=$((k+1)); w=$((w+1))
+        grep -e "getSSID: " -e "cannot talk" $ASKF >/dev/null 2>&1 && break
+    done
+    if grep "LocalNameGet: .*BSS_GAP_ERROR_NONE" $ASKF >/dev/null 2>&1 && grep "getRF: .*rf_on=0" $ASKF >/dev/null 2>&1; then
+        n=`grep "getSSID: .*ssid='[^']" $ASKF 2>/dev/null`
+        case "$n" in *result=0*) name=${n#*ssid=}; [ "$name" = "$was" ] && yes=0 ;; esac
+    fi
+    case "`pidin -p $q ar 2>/dev/null`" in *nbt-aad-id4*) kill -KILL $q 2>/dev/null ;; esac
+    rm -f $ASKF
+    return $yes
+}
+# $1: the most seconds, $2: the entry's file "connection", $3: its file that Stop takes away. left: what is left of the seconds.
+# Two helpers must not ask at the same time, so only with the lock; it is free in between.
+car_wait() {
+    w=0; left=0; name=
+    if [ -f $FIXED ] || [ "$BIN" = $D/nbt-aad-id4 ] || grep -e "^wired" -e "^stick" $2 >/dev/null 2>&1; then sleep $1; return 0; fi
+    while [ $w -lt $1 ]; do
+        [ -f $3 ] || return 0           # Stop, or the driver's Restart
+        wanted && return 0              # the other entry was first, and with it the car is ready
+        if [ ! -f $BYHAND ] && ( set -C; echo $$ > $LOCK ) 2>/dev/null; then
+            trap 'rm -f $LOCK' 0
+            car_ready $1; ok=$?
+            rm -f $LOCK; trap - 0
+            if [ $ok = 0 ]; then left=$(($1-w)); echo "the car is ready after $w s"; return 0; fi
+        else
+            sleep 1; w=$((w+1))
+        fi
+    done
+    echo "no answer from the car in $w s: starting anyway"
+}
+# $1: the file that Stop takes away, then aa_start bt or cp_start. If that fails although the car had answered, it is tried once
+# more at the old time.
+car_start() {
+    f=$1; shift
+    if [ $left -gt 0 ]; then
+        echo 1 > $f
+        ( trap - 0; "$@" ); code=$?
+        [ $code = 1 ] && [ -f $f ] || { rm -f $f; exit $code; }
+        echo "started too early? once more in $left s"
+        while [ $left -gt 0 ] && [ -f $f ] && [ ! -f $BYHAND ]; do sleep 1; left=$((left-1)); done
+        [ -f $f ] || { echo "switched off meanwhile"; exit 0; }
+        rm -f $f
+    fi
+    "$@"
+}
 # Restart guard, as the NBT's: a head unit that restarts again and again with a phone connected would never get out of it,
 # if we start with the car. A start counts once a phone is there and is forgotten when the unit still runs 3 minutes later.
 # After 3 in a row "Start with the car" is left out once; the next start of the unit tries again, and Open or Restart in
@@ -490,7 +549,7 @@ guard() {
 phone_on() { [ -f $D/nbt-aad-state ] && read st rest < $D/nbt-aad-state && [ "$st" = connected ]; }
 disk() { { echo $1 > $GUARD; sync; } 2>/dev/null; }     # at once, if the unit has the command: the next start may be close
 keep() { [ -f $GUARD1 ] && disk $1; }
-guard_lift() { rm -f $AGAIN; [ -f $GUARD1 ] && echo lifted > $GUARD1; return 0; }       # the driver asked for it
+guard_lift() { : > $BYHAND; rm -f $AGAIN; [ -f $GUARD1 ] && echo lifted > $GUARD1; return 0; }       # the driver asked for it
 aa_start() {   # usb|wlan|bt|stick [NBT_NAME=value ...]
     h=$1
     # the menu's Connection row: the file "connection" says wired or stick
@@ -554,13 +613,13 @@ restart)
     ;;
 later)
     echo 1 > $AALATER
-    sleep ${2:-20}
+    car_wait ${2:-20} $HERE/connection $AALATER
     lock
     [ -f $AALATER ] || { echo "switched off meanwhile"; exit 0; }
     rm -f $AALATER
     if [ -f $AAON ]; then echo "already running"; exit 0; fi
     guard || exit 0
-    aa_start bt
+    car_start $AALATER aa_start bt
     ;;
 cp-start)   guard_lift; lock; cp_start ;;
 cp-stop)    rm -f $CPON $CPLATER; lock; rm -f $CPON; cp_stop || exit 1 ;;
@@ -576,13 +635,13 @@ cp-restart)
     ;;
 cp-later)
     echo 1 > $CPLATER
-    sleep ${2:-20}
+    car_wait ${2:-20} $CPCONN $CPLATER
     lock
     [ -f $CPLATER ] || { echo "switched off meanwhile"; exit 0; }
     rm -f $CPLATER
     if [ -f $CPON ]; then echo "already running"; exit 0; fi
     guard || exit 0
-    cp_start
+    car_start $CPLATER cp_start
     ;;
 revive)     lock; revive "$2" ;;     # from watch_daemon only
 stop-all)   rm -f $AAON $CPON $AALATER $CPLATER; lock; stop_all || exit 1 ;;
