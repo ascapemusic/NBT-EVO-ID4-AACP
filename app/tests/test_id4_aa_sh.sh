@@ -26,13 +26,16 @@ if [ "\$1" = --keep-logs ]; then
     while :; do sleep 0.1; done
 fi
 [ \$w = restore ] && { echo "start restore" >> $t/order; [ -e $t/deaf ] && exit 1; rm -f $t/plug/ap.bak; exit 0; }
-if [ \$w = ask ]; then     # the car's answers: at once, or as the file $t/car says: late (from the 3rd time on), hotspot, silent
-    echo "ask" >> $t/asked; how=\$(cat $t/car 2>/dev/null); rf=0
+if [ \$w = ask ]; then     # the car's answers: at once, or as the file $t/car says: late (from the 3rd time on), hotspot, silent,
+                           # loading (the name of its hotspot: empty, another one, then its own)
+    echo "ask" >> $t/asked; how=\$(cat $t/car 2>/dev/null); rf=0; ssid="My BMW"
+    [ "\$how" = loading ] && case \$(grep -c . $t/asked) in 1|2) ssid= ;; 3) ssid="Micro AP" ;; esac
     [ "\$how" = silent ] && exec -a $t/nbt-aad-id4-ask sleep 30
     [ "\$how" = late ] && [ \$(grep -c . $t/asked) -lt 3 ] && { echo "[Id4Bt] cannot talk to the car's connection services: x"; exit 1; }
     [ "\$how" = hotspot ] && rf=1
     echo "[Id4Bt] [    1.000] BSS_GAP_LocalNameGet: RESP me:1 BSS_GAP_LocalNameGet name='BMW 12345' error=BSS_GAP_ERROR_NONE;"
     echo "[Id4Bt] [    1.100] NWS_IEEE80211_getRF: RESP me:2 NWS_IEEE80211_getRF interface='uap0' rf_on=\$rf result=0;"
+    echo "[Id4Bt] [    1.\$((200+\$(grep -c . $t/asked)))] NWS_IEEE80211_getSSID: RESP me:\$(grep -c . $t/asked) NWS_IEEE80211_getSSID interface='uap0' ssid='\$ssid' result=0;"
     exit 0
 fi
 echo "start \$w carplay=\$NBT_CARPLAY" >> $t/order
@@ -200,11 +203,13 @@ aa stop-all; check "everything off" '[ $rc = 0 ] && ! up "$MAIN" && ! up "$HOT" 
 # with the car: once it answers, at the latest after the time given
 took() { t0=$(date +%s); aa "$@"; s=$(($(date +%s)-t0)); }; L8="$t/ram/nbt-aad-id4.aa-later"
 off() { aa stop-all; rm -f "$t/asked" "$t/order" "$t/car" "$t/ram/nbt-aad-id4.by-hand"; }
-off; took later 20; check "the car answers at once: no fixed wait" '[ $rc = 0 ] && [ $s -lt 15 ] && up "$MAIN" && up "$HOT" && grep -q "the car is ready after 1 s" "$t/out" && [ ! -e "$L8" ]'
-off; echo late > "$t/car"; took later 20; check "it answers later: asked again" '[ $rc = 0 ] && [ $s -lt 17 ] && up "$MAIN" && [ "$(grep -c . "$t/asked")" = 3 ] && grep -q "ready after 3 s" "$t/out"'
+off; took later 20; check "the car answers at once: no fixed wait" '[ $rc = 0 ] && [ $s -lt 15 ] && up "$MAIN" && up "$HOT" && grep -q "the car is ready after 2 s" "$t/out" && [ "$(grep -c . "$t/asked")" = 2 ] && [ ! -e "$L8" ]'
+off; echo late > "$t/car"; took later 20; check "it answers later: asked again" '[ $rc = 0 ] && [ $s -lt 17 ] && up "$MAIN" && [ "$(grep -c . "$t/asked")" = 4 ] && grep -q "ready after 4 s" "$t/out"'
+off; echo loading > "$t/car"; took later 20; check "it is still loading its hotspot settings: until the name stays the same" '[ $rc = 0 ] && [ $s -lt 19 ] && up "$MAIN" && [ "$(grep -c . "$t/asked")" = 5 ] && grep -q "ready after 5 s" "$t/out"'
+off; echo loading > "$t/car"; took later 4; check "still loading them at the end: the whole time" '[ $rc = 0 ] && [ $s -ge 4 ] && up "$MAIN" && grep -q "no answer from the car in 4 s" "$t/out"'
 off; echo hotspot > "$t/car"; took later 5; check "its hotspot is in use: the whole time, then as before" '[ $rc = 0 ] && [ $s -ge 5 ] && up "$MAIN" && grep -q "no answer from the car in 5 s" "$t/out"'
 off; echo silent > "$t/car"; took later 5; check "no answer at all: the whole time, no question left behind" '[ $rc = 0 ] && [ $s -ge 5 ] && up "$MAIN" && ! pgrep -f "$t/nbt-aad-id4-ask" >/dev/null'
-off; touch "$t/early-fails"; took later 6; check "too early after all: once more at the old time" '[ $rc = 0 ] && [ $s -ge 6 ] && up "$MAIN" && [ $(n "start run.*") = 2 ] && grep -q "once more in 5 s" "$t/out" && [ ! -e "$L8" ]'
+off; touch "$t/early-fails"; took later 6; check "too early after all: once more at the old time" '[ $rc = 0 ] && [ $s -ge 6 ] && up "$MAIN" && [ $(n "start run.*") = 2 ] && grep -q "once more in 4 s" "$t/out" && [ ! -e "$L8" ]'
 off; touch "$t/early-fails"; sh "$t/plug/aa.sh" later 20 > "$t/o1" 2>&1 & a=$!
 for i in $(seq 100); do grep -q "once more" "$t/o1" && break; sleep 0.1; done; aa stop; wait $a
 check "Stop before the second try: stays off" 'grep -q "switched off meanwhile" "$t/o1" && ! up "$MAIN" && [ $(n "start run.*") = 1 ]'
