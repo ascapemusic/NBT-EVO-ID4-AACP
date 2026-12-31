@@ -463,17 +463,23 @@ failed() {
     exit 1
 }
 # Start with the car, without a cable over the car's hotspot: not after a fixed time, but once the car answers what `--id4-bt run`
-# needs first: its Bluetooth service, and its hotspot, which has to be off. Two questions that change nothing. After $1 s we start
-# anyway. By cable, over a stick, or with the file start.fixed next to this script: always after $1 s.
+# needs first: its Bluetooth service, and its hotspot, which has to be off. `run` also keeps the car's own hotspot settings and puts
+# them back later, so they have to be loaded: the hotspot's name is not empty and the same twice in a row (name: the last one).
+# Three questions that change nothing. After $1 s we start anyway. By cable, over a stick, or with the file start.fixed next to
+# this script: always after $1 s.
 car_ready() {
     rm -f $ASKF
-    ( trap - 0; trap "" 1; helper ask BSS_GAP_LocalNameGet "" NWS_IEEE80211_getRF "interface='uap0'" ) </dev/null >$ASKF 2>&1 &
+    u="interface='uap0'"; was=$name; name=
+    ( trap - 0; trap "" 1; helper ask BSS_GAP_LocalNameGet "" NWS_IEEE80211_getRF "$u" NWS_IEEE80211_getSSID "$u" ) </dev/null >$ASKF 2>&1 &
     q=$!; k=0; yes=1
     while [ $k -lt 3 ] && [ $w -lt $1 ]; do     # an answer may take 20 s or never come: not waited for
         sleep 1; k=$((k+1)); w=$((w+1))
-        if grep "LocalNameGet: .*BSS_GAP_ERROR_NONE" $ASKF >/dev/null 2>&1 && grep "getRF: .*rf_on=0" $ASKF >/dev/null 2>&1; then yes=0; break; fi
-        grep -e "getRF: " -e "cannot talk" $ASKF >/dev/null 2>&1 && break
+        grep -e "getSSID: " -e "cannot talk" $ASKF >/dev/null 2>&1 && break
     done
+    if grep "LocalNameGet: .*BSS_GAP_ERROR_NONE" $ASKF >/dev/null 2>&1 && grep "getRF: .*rf_on=0" $ASKF >/dev/null 2>&1; then
+        n=`grep "getSSID: .*ssid='[^']" $ASKF 2>/dev/null`
+        case "$n" in *result=0*) name=${n#*ssid=}; [ "$name" = "$was" ] && yes=0 ;; esac
+    fi
     case "`pidin -p $q ar 2>/dev/null`" in *nbt-aad-id4*) kill -KILL $q 2>/dev/null ;; esac
     rm -f $ASKF
     return $yes
@@ -481,7 +487,7 @@ car_ready() {
 # $1: the most seconds, $2: the entry's file "connection", $3: its file that Stop takes away. left: what is left of the seconds.
 # Two helpers must not ask at the same time, so only with the lock; it is free in between.
 car_wait() {
-    w=0; left=0
+    w=0; left=0; name=
     if [ -f $FIXED ] || [ "$BIN" = $D/nbt-aad-id4 ] || grep -e "^wired" -e "^stick" $2 >/dev/null 2>&1; then sleep $1; return 0; fi
     while [ $w -lt $1 ]; do
         [ -f $3 ] || return 0           # Stop, or the driver's Restart
