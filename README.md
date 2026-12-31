@@ -207,7 +207,7 @@ No USB Wi-Fi adapter? Since 1.7.5 you can switch off *Install the files for USB 
 - **6WB cluster:** nobody has reported from a car with one yet. The reports are from cars with a 6WA, or from a MINI
 
 <a name="myevo4apps"></a>
-## <img src="docs/images/icons/cluster.svg" width="28" align="top" alt=""> More for iDrive 4: myEVO4Apps ![0.2 beta](https://img.shields.io/badge/0.2%20beta-d29922?style=flat-square)
+## <img src="docs/images/icons/cluster.svg" width="28" align="top" alt=""> More for iDrive 4: myEVO4Apps ![0.3 beta](https://img.shields.io/badge/0.3%20beta-d29922?style=flat-square)
 
 **[myEVO4Apps](https://github.com/cars-done/myEVO4Apps)** is our other project for the NBT Evo with iDrive 4: new entries under *Vehicle information*. Its own installer lets you choose which ones go into the car, and neither project needs the other.
 
@@ -216,11 +216,15 @@ No USB Wi-Fi adapter? Since 1.7.5 you can switch off *Install the files for USB 
 | **Car Info** | Engine speed, speed, torque, coolant and oil temperature, as dials or bars. Only reads |
 | **Exhaust flap** | Open, closed or automatic. **Can change something in the car** |
 | **xDrive** | All-wheel or rear-wheel drive. **Can change something in the car** |
-| **Tuned engine** | Changes the map of an MHD, BM3 or MGFlasher tune that is already in the car. **Can change something in the car** |
+| **Engine tuning** | Changes the map of an MHD, BM3 or MGFlasher tune that is already in the car. **Can change something in the car** |
 | **Diesel particulate filter** | Soot, temperature, pressure, last burn-off. Only reads |
+| **Turbo** | Boost and its target, turbo speed, air mass and air temperatures. For diesels, only reads |
+| **Injection** | Rail pressure, injected quantity and the correction for each cylinder. For diesels, only reads |
+| **Battery** | Voltage, current and temperature, and the alternator. For diesels, only reads |
+| **Gearbox oil** | Its temperature, if the gearbox tells it. For diesels, only reads |
 | **Snow and rain** | Snow or rain over iDrive's pages, only for the eyes |
 
-**Nobody has run it in a car yet**, only on a PC. Please read [its page](https://github.com/cars-done/myEVO4Apps#readme) first: it says which cars it is for and what is not known yet. Testers are welcome. Write about it [over there](https://github.com/cars-done/myEVO4Apps/issues), not here.
+**0.1 and 0.2 beta are car tested, 0.3 beta so far only on a PC.** Please read [its page](https://github.com/cars-done/myEVO4Apps#readme) first: it says which cars it is for and what is not known yet. Testers are welcome. Write about it [over there](https://github.com/cars-done/myEVO4Apps/issues), not here.
 
 <a name="report"></a>
 ## <img src="docs/images/icons/report.svg" width="28" align="top" alt=""> Report how it works
