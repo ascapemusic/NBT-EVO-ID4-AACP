@@ -266,6 +266,8 @@ the menu entries, the hold of the controller and the installer were written for 
 ([NBT-AAD](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto), Android Auto) and by JayJay3071, Valentin Radu, ghreyy59, Rainer Tok and the other contributors of
 [NBT Android Auto / CarPlay](https://github.com/JayJay3071/nbt-android-auto) (CarPlay and cluster). Thank you!
 
+**Contributors:** [ascapemusic](https://github.com/ascapemusic) corrected the German menu texts ([pull request 49](../../pull/49)). Thank you!
+
 Thank you also to TJ of Mini Tuna for the security review, to vodaaak for reading the code, and to every owner who sent a report or logs.
 
 Please report problems of this project here, not to them.
