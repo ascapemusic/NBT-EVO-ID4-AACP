@@ -78,7 +78,8 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
   view, a camera, or a lost connection to the car close them. If the decoder stops answering, the program ends itself so that the camera gets the pipeline.
 - iDrive changes its layer order on its own, for example for a call. The picture is put back.
 - Android Auto by cable: while iDrive has the screen, a phone without music and without a route sends nothing at all, not even a ping (seen in an F36's log). `nbt-aad` then sends pings of its own
-  (`askSilentPhone` in `src/aa_session.cpp`). A phone that has never answered one is not taken for gone while iDrive has the screen; a pulled cable ends the session by itself. Whether real phones answer is not known yet.
+  (`askSilentPhone` in `src/aa_session.cpp`). It also asks up to five times early in the session, until the phone has answered once: otherwise a phone that dies while it still plays would
+  hold its place. A phone that has never answered one is not taken for gone while iDrive has the screen; a pulled cable ends the session by itself. Whether real phones answer is not known yet.
   Otherwise 15 s of silence end the session, and the USB connection is reset.
 - `src/video/frame_pace.h` holds early pictures back for up to 60 ms, so that uneven ones over Wi-Fi are shown evenly.
 - Day / night, Automatic: `controls.headlights` says 0 for lights off and 1 for on, seen in cars. On is night, off is day. `controls.lights` is only written to the menu entry's log.
@@ -103,9 +104,12 @@ iDrive menu: NbtAad4, NbtCarPlay4 --> aa.sh starts and stops the programs
 - An iPhone has one iAP2 link, and BMW's music program takes it right after pairing. To get it: `BSS_GAP_ServiceDisconnect` for `BtCtrl` / `IAP1`,
   then `BSS_USPP_Connect`.
 - The car's own hotspot settings are saved before ours are set, and put back on Stop (`src/id4_bt.cpp`). A name or password with an apostrophe cannot be put back by that way, so then nothing is changed and the start fails.
-- "Start with the car" over the car's hotspot (`aa.sh`, `car_wait`): the car is asked each second, for at most 20 s, whether Bluetooth answers, the hotspot is off, and its name is the same twice in a row and the one of the last start after the
+- "Start with the car" waits 20 s (`aa.sh`, `car_wait`). **Early start**, off at first: only with the file `start.early` in `NbtAad4`, and only over the car's hotspot. The car is then asked each second, for at most 20 s, whether Bluetooth answers, the hotspot is off, and its name is the same twice in a row and the one of the last start after the
   whole time. That one is in the file `start.name` (for root only, the end of the VIN hidden). Why: the settings that are saved have to be the car's own. In many cars the hotspot is called "Marvell Micro AP", the Wi-Fi chip's own name; whether other cars
-  show that one while they load is not known **(open)**. Without `start.name`, with another name, or with the file `start.fixed` it takes the whole 20 s. Not covered: an owner who names the hotspot for the first time after the last start.
+  show that one while they load is not known **(open)**. Without `start.name` or with another name it takes the whole 20 s. Another name is noted by itself at that start. Not covered: a name given for the first time after the last start (delete `start.name` then), and a hotspot that the owner
+  left on, but that the car has not switched on yet when it is asked.
+- With both entries on "Start with the car", one by cable or USB Wi-Fi adapter and one over the hotspot, both take the whole time. An entry goes at once only when the other one's hotspot is up already. With `NBT_VERBOSE=1` the name is not
+  noted, as the log has it in full then, and so there is no early start.
 - The firewall lets phones in on TCP 80, 8082 and 8100 and on UDP 53 only, and is **not changed**. 80 is BMW's, CarPlay uses 8082, Android Auto 8100.
 
 ## CarPlay
@@ -158,6 +162,9 @@ The iPhone means that link to go on inside the CarPlay session. `src/carplay/cp_
 - `cp_iap2.c` begins on it from the start, with identification and the chip, but without a CarPlay start. The Bluetooth link is let go for it. If nothing comes within 20 s, Bluetooth is tried again.
 - With the car's hotspot there is one port for all connections. This one is known by its key, so it can't be taken for the picture's. One that says nothing is kept until it is clear.
 - `NBT_CP_IAP_WIFI` in the file `settings`: `0` = off, as up to 1.8.1; `2` = the iPhone's messages are not answered, in case an iPhone does not like that.
+- Inside the session nothing is sent twice and the link is not given up for a missing acknowledgement: TCP brings it, and an iPhone can stop reading for 25 s.
+- The Wi-Fi lost and the iPhone back over Bluetooth, with nothing over the Wi-Fi since and for 3 s: the old session ends at once, and the new Bluetooth link is served. A session that was heard after Bluetooth had come back is left alone, also in a gap later on.
+- When the session is over and an old Bluetooth link is still there, `nbt-carplay` asks for a new one with `/dev/shmem/nbt-carplay-relink`; `id4_bt.cpp` does it only when no session is up.
 - In the log `nbt-aad-id4-cp.log`: "the iPhone's data link goes on over the Wi-Fi", then "identification accepted" and "authentication succeeded" once more.
 
 ## MINI screen
@@ -175,7 +182,7 @@ with iDrive 4's own program and are the same. **Not seen in an iDrive 4 car yet 
 - `src/car/car_calls.hpp`: the list and the call, sent to the cluster as iDrive does it (MOST function block CA, C01 to C03).
 - `src/car/phone_show.hpp`: the car's hands-free link to the iPhone is closed then, and iDrive would say that no phone is there. It is told what it hears
   with a phone connected (blocks 50 and 54). When a phone really connects, or CarPlay is over and none comes, it has the truth again.
-- `allowExact()` in `src/most/client.*` lists the only functions `nbt-aad` may send for this, and for the ticks above.
+- `allowExact()` in `src/most/client.*` lists the only functions `nbt-aad` may send for this, for the ticks above, and for the arrival time in the cluster (`src/id4_cluster.cpp`).
 - Names and numbers are in RAM only, readable by root, gone with the session, and never in a log.
 
 ## Cameras
@@ -237,9 +244,9 @@ phone --Wi-Fi--> adapter --USB--> nbt-wifi --TCP 8100 ended here, relayed--> nbt
 ## Instrument cluster
 
 - 6WA or 6WB is told from the cluster's answers. Only the 6WA was seen in a car **(6WB open)**. There are three kinds of 6WA: with the newer fields, with only the older ones, and one that answers 0 x 0 for field 15 and about
-  176 x 126 for the picture in field 5. The third is believed only after 5 such answers, at least 15 s apart, so the song needs about 2 min there; then it is kept. The song was seen on it in a 420d F33 with 1.8.1.
+  176 x 126 for the picture in field 5. The third is believed only after 5 such answers, at least 15 s apart, so the song needs about 2 min there; then it is kept in the file `cluster.third` (`yes`). If the cluster later gives other sizes, that is taken back (`no`), and it goes the long way again. The song was seen on it in a 420d F33 with 1.8.1.
 - iDrive's own route goes first. The cluster program sees iDrive draw (its answers from the cluster) and gives way for 20 s, but between two turns iDrive draws nothing for minutes. So the menu entry also watches
-  iDrive's property `navigation.guidanceStatus` and writes it to `/dev/shmem/nbt-aad-bmwroute` with iDrive's process number; a file from an iDrive that is gone does not count. While it says 1, nothing of ours is
+  iDrive's property `navigation.guidanceStatus` and writes it to `/dev/shmem/nbt-aad-bmwroute` with iDrive's process number; a file from an iDrive that is gone does not count. While it says 1, no directions, song or arrival time of ours are
   sent. At the route's start iDrive has 3 s to draw over what is ours, then it is cleared. That 1 means a running route is not seen in a car yet **(open)**; each value is in the menu entry's log.
 - Waze on CarPlay gives the car no directions. Its turn card, street name and speed limit are read off the picture (`src/cluster/screen_nav.cpp`), at low
   priority and only while the Cluster row is on. A street name is shown only if every letter is clear, and is never written to a log.

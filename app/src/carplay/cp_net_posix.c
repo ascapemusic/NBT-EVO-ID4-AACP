@@ -49,9 +49,9 @@ int net_bind_to(const char* ipv4)
 
 /* ---- one port for everything ---- */
 
-/* PLACES: one for the event connection of each open connection (cp_airplay.c, SESSIONS_MAX), kept until it has ended, and
- * the picture's */
-enum { PLACE = 1 << 20, PLACES = 9, QUIET_MS = 400, LATER = 4, LATER_MS = 30000, UPLACE = 1 << 21, UPLACES = 8, UQUEUE = 64, UPACKET = 2048 };
+/* PLACES: one for the event connection of each open connection (cp_airplay.c, SESSIONS_MAX), kept until it has ended, the
+ * picture's and the data link's (cp_iap2_air.c) */
+enum { PLACE = 1 << 20, PLACES = 10, QUIET_MS = 400, LATER = 4, LATER_MS = 30000, UPLACE = 1 << 21, UPLACES = 8, UQUEUE = 64, UPACKET = 2048 };
 static pthread_mutex_t g_pm = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_pc;   /* net_init */
 static struct {
@@ -202,6 +202,8 @@ static int place_of(int c, const struct net_addr* from)
     if (plain < 0 && sealed < 0)
         return CONTROL_ONE;
     n = (int)recv(c, b, sizeof(b), MSG_PEEK | MSG_DONTWAIT);
+    if (!n || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
+        return CONTROL_ONE;   /* closed before it said anything: it is not to take the place of the one still to come */
     for (k = 0; n >= 4 && k < sizeof(starts) / sizeof(starts[0]); ++k)
         if (!memcmp(b, starts[k], 4))
             return CONTROL_ONE;
@@ -210,7 +212,7 @@ static int place_of(int c, const struct net_addr* from)
         if (r)
             return r > 0 ? sealed : NOT_CLEAR;
     }
-    if (n >= 0)
+    if (n > 0)
         return plain >= 0 ? plain : CONTROL_ONE;
     if (plain >= 0 && sealed >= 0 && kind != NET_QUIET)   /* silent: either of them */
         return NOT_CLEAR;

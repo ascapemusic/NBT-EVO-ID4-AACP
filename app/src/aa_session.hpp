@@ -189,8 +189,10 @@ private:
     uint32_t periodicTickMs();                     // session thread: how long select may sleep before something is due
     uint32_t last_rx_ms_;                          // session thread: when the last byte from the phone arrived
     bool silenceEnds();                            // session thread: nothing came for rxTimeoutMs(). false: by cable that may be so
-    void askSilentPhone();                         // session thread: by cable, a ping of our own when nothing comes
+    void askSilentPhone(bool nothing_waits);       // session thread: by cable, a ping of our own when nothing comes, and some early on
     uint32_t ping_ms_;                             // session thread: when the last ping of our own went out
+    uint32_t phone_ms_;                            // session thread: when its first frame was decrypted
+    unsigned early_pings_;                         // session thread: how many went out early on
     bool ping_answered_;                           // session thread: the phone has answered one in this session
     bool screen_away_;                             // session thread: the phone was told that iDrive has the screen
     bool quiet_told_;                              // session thread: the log has it

@@ -116,8 +116,8 @@ python ../../firmware/make_pack.py ../../../out/wifi/firmware
 straight to its picture, otherwise it opens this menu.
 
 **Settings:** day or night look, whether a phone that connects takes the screen, who gets the held voice button, speed limit sign, arrival time and song in the
-cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen), MINI screen (a narrower picture for a MINI's round frame), the volume bar over the phone's picture, the picture size of Android Auto since 1.8 the double press of MENU (Off: MENU opens iDrive's menu at the first press) and, in the next version, the street names from Waze and whether the phone gets the car's position and speed (Off: also no gear and handbrake). Some count only after Restart.
-The song shows in a 6WB cluster and in a 6WA with the newer fields. In a 6WA with only the older ones it is tried since 1.7.3: in an F36 the head-up display shows it by cable. Without a cable it may be missing there. Since 1.8.1 a third kind of 6WA is known too, seen working in a 420d F33; there the song can take about 2 minutes to appear after the first start.
+cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen), MINI screen (a narrower picture for a MINI's round frame), the volume bar over the phone's picture, the picture size of Android Auto, since 1.8 the double press of MENU (Off: MENU opens iDrive's menu at the first press) and, in the next version, the street names from Waze and whether the phone gets the car's position and speed (Off: also no gear and handbrake). Some count only after Restart.
+The song shows in a 6WB cluster and in a 6WA with the newer fields. In a 6WA with only the older ones it is tried since 1.7.3: in an F36 the head-up display shows it by cable. Without a cable it may be missing there. Since 1.8.1 a third kind of 6WA is known too, seen working in a 420d F33; there the song can take about 2 minutes to appear after every start. The next version remembers the cluster and needs that time only once.
 
 While it runs, the car's hotspot has settings of its own. Stop gives the car its settings back. If the car's own hotspot name or password has an apostrophe (') in it, they could not be put back, so since 1.8.1 the hotspot is then left alone, see [below](#if-something-does-not-work).
 
@@ -230,6 +230,23 @@ MEDIA, NAV, TEL and MENU need. That only reads, takes a few seconds, and writes 
 ENTRY=carplay ./menu.sh log
 for f in nbt-aad nbt-aad-id4-cp nbt-aad-id4-bt nbt-aad-id4-wifi; do ssh -S $SOCK -O proxy $HOST "cat /net/hu-omap/dev/shmem/$f.log" </dev/null > $f.log; done
 ```
+
+<a name="early-start"></a>
+### Try the faster "Start with the car" (next version)
+
+Only without a cable, over the car's own hotspot. It is off at first, until it has been tried in more cars. SSH has to be open. Connect as in way B, step 1 (also if you used the installer), then in the second window:
+
+```sh
+ssh -S $SOCK -O proxy $HOST "echo on > /net/hu-omap/fs/sda1/opt/hmi/data/ID4/Plugins/NbtAad4/start.early" </dev/null
+```
+
+The first start after that still takes the 20 seconds. To switch it off again:
+
+```sh
+ssh -S $SOCK -O proxy $HOST "rm /net/hu-omap/fs/sda1/opt/hmi/data/ID4/Plugins/NbtAad4/start.early" </dev/null
+```
+
+### Before you post a log
 
 **Look through a log before you post it.** Take out names, addresses and the car's VIN. Never post `ap.bak`, `ap.key`, `start.name`, `*-ap.cfg`, `*-ap.bak`, `*-cp.cfg`, `*-stick.cfg`, `nbt-wifi-ap`,
 `wifi.conf` or `wifi.psk`: they hold the password of the hotspot or of the Wi-Fi adapter's network. How to report a problem: [CONTRIBUTING.md](CONTRIBUTING.md).

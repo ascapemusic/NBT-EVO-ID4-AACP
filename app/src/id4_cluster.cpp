@@ -131,6 +131,7 @@ Pending g_pend[128];
 unsigned g_pendNext = 0;
 pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 volatile long long g_bmwUntil = 0;
+volatile long long g_bmwDrew = 0;            // the last picture that iDrive's navigation drew or showed, also a single one
 volatile unsigned g_bmwResults = 0;
 pthread_mutex_t g_clockMx = PTHREAD_MUTEX_INITIALIZER;
 int g_carMin = -1;                                   // the car's clock in minutes of the day, and when that minute began (sendEta)
@@ -292,6 +293,7 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         const bool drawing = m.fkt == 0x21D || m.fkt == 0x20E || m.fkt == 0xC06 || m.fkt == 0x227 || m.fkt == 0xC09;
         if (t - first > 3000) { first = t; count = 0; }
         if (drawing) ++count;
+        if (m.fkt == 0x21D || m.fkt == 0x20E) g_bmwDrew = t;   // a bar or a cursor alone does not take our arrow's place
         static long long lastLog = 0;
         if (t - lastLog > 1000) {
             lastLog = t;
@@ -622,13 +624,16 @@ void drawLanes(const std::vector<Lane>& lanes) {
 // still made the arrival time creep on with the clock. The seconds of the sum are dropped.
 // The file cluster.noeta next to the menu app switches this off, at once.
 bool g_etaOn = false;
-void sendNav52(uint16_t fkt, const std::vector<uint8_t>& data) {
+// Until 1.8.1 our own rules for sending (most/client.hpp) stopped both, as a Status needs allowExact(): nothing ever arrived.
+// False = not sent. sendEta() says it again in 2 s anyway, only clearEta() needs the second try of g_lost.
+bool sendNav52(uint16_t fkt, const std::vector<uint8_t>& data) {
     nbt::most::Msg m;
     m.txType = 0; m.varTag = 1; m.varVal = 0;
-    m.dst = g_kombi; m.src = 0; m.fblock = 0x52; m.inst = 0; m.fkt = fkt; m.opType = 0xC; m.hdrTag = 0xFFFFu;
+    m.dst = g_kombi; m.src = 0; m.fblock = 0x52; m.inst = 0; m.fkt = fkt; m.opType = nbt::most::kOpStatus; m.hdrTag = 0xFFFFu;
     m.data = data;
-    if (!g_most.send(m)) g_lost = true;
+    const bool sent = g_most.send(m);
     usleep(15000);
+    return sent;
 }
 void put32(std::vector<uint8_t>& b, long long v) { put16(b, (int)((v >> 16) & 0xffff)); put16(b, (int)(v & 0xffff)); }
 bool clockKnown() {
@@ -660,7 +665,8 @@ void sendEta(long long destM, long long etaS, long long destAt) {
 void clearEta() {
     static const uint8_t a[9] = { 0xff, 0xff, 0xff, 0xff, 0x02, 0xfd, 0xfd, 0x00, 0x00 };
     std::vector<uint8_t> b(13, 0xff); b[0] = b[1] = 0;
-    sendNav52(0xD10, std::vector<uint8_t>(a, a + 9)); sendNav52(0x467, b);
+    const bool dist = sendNav52(0xD10, std::vector<uint8_t>(a, a + 9)), nav = sendNav52(0x467, b);
+    if (!dist || !nav) g_lost = true;
     g_etaOn = false;
 }
 
@@ -1169,8 +1175,23 @@ void set6wb() {
 // A third answer (two cars, NBTevo_E16382A): field 15 is there but 0 x 0, picture 5 is about 176 x 126, and the old IC's fields
 // work. A cluster whose fields come late may look the same for a while, so it counts only after kLateAsks questions in a row,
 // 15 s apart or more, and field 15 is asked now and then afterwards too: 286 x 150 still wins.
+// That is 83 s and more, and a Restart or a route begins before it is over (discussion 45). So a cluster found once is kept in
+// cluster.third: "yes" = at the next starts the first answer counts; "no" = it was another kind after all, always asked in full.
 const int kLateAsks = 5;
 int g_lateSeen = 0;
+const char* const kClusterThird = "cluster.third";       // next to the menu app
+char thirdKnown() {                                      // 'y', 'n', 0 = not known
+    FILE* f = fopen(inDir(kClusterThird).c_str(), "r");
+    const int c = f ? fgetc(f) : 0;
+    if (f) fclose(f);
+    return c == 'y' || c == 'n' ? (char)c : 0;
+}
+void thirdKeep(bool yes) {
+    const char k = thirdKnown();
+    if (yes ? k != 0 : k != 'y') return;                 // a "no" stays; and there is nothing to take back
+    if (FILE* f = fopen(inDir(kClusterThird).c_str(), "w")) { fputs(yes ? "yes\n" : "no\n", f); fclose(f); }
+    printf("[cluster] the third kind of 6WA: %s\n", yes ? "kept for the next start" : "it was another one");
+}
 int said6wa(unsigned inst, bool threeBytes) {           // askSize, its answer in the log when it is a new one
     static std::string last[4][2];
     const int r = askSize(inst, threeBytes, 0);
@@ -1186,6 +1207,7 @@ bool lateIc(bool empty) {                                // empty: field 15 has 
     static long long counted = 0;
     if (!empty || said6wa(5, false) != 1 || g_sizeW < 160 || g_sizeW > 195 || g_sizeH < 115 || g_sizeH > 140) { g_lateSeen = 0; return false; }
     if (!g_lateSeen) said6wa(2, false);                  // the street field's size, for the log only
+    if (!g_lateSeen && thirdKnown() == 'y') { g_lateSeen = kLateAsks; counted = nowMs(); printf("[cluster] the third kind of 6WA, as found before\n"); }
     if (!g_lateSeen || nowMs() - counted >= 15000) { ++g_lateSeen; counted = nowMs(); }
     return g_lateSeen >= kLateAsks;
 }
@@ -1198,7 +1220,7 @@ bool ask6wa(int rounds, bool& hud) {                     // true = the cluster s
         if (r != 1) { r = said6wa(0x15, true); error = error || r == 2; }   // the form with [01], which the 6WB generation wants
         if (r == 1) {
             hud = g_sizeW == 286 && g_sizeH == 150;
-            if (g_sizeW > 0 && g_sizeH > 0) { g_lateSeen = 0; return true; }
+            if (g_sizeW > 0 && g_sizeH > 0) { g_lateSeen = 0; thirdKeep(false); return true; }
         }
         if (lateIc(r == 1)) return true;
         // field 15 is not there, but the cluster talks: the old IC's picture has a size of its own (F45: 126 x 77)
@@ -1210,6 +1232,7 @@ bool ask6wa(int rounds, bool& hud) {                     // true = the cluster s
 void use6wa(bool sure, bool hud) {
     g_6wa = true; g_hud = false; g_mirror = 0xFF;
     g_6waSure = sure; g_6waHud = hud;
+    if (sure && !hud && g_lateSeen >= kLateAsks) thirdKeep(true);
     kIconA = kIconB = kLanes = kLanesAlt = 0;
     kArea = 1;
     if (g_6waHud) { kStreet = 0x0C; kDist = 0x10; kUnit = 0x0D; kDraw = 4; kOther = 5; kBar = 0x13; }
@@ -1284,7 +1307,7 @@ bool autoLayout(char* how, size_t n) {
         snprintf(how, n, "6WA, found automatically");
         return true;
     }
-    if (resolveLayout(how, n)) { autoKeep(g_hud ? "hud" : "6wb"); return true; }
+    if (resolveLayout(how, n)) { autoKeep(g_hud ? "hud" : "6wb"); thirdKeep(false); return true; }
     bool hud = false;
     const int r = auto6wa(hud);
     if (r) {
@@ -1401,7 +1424,8 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
     }
     readTextMode();
     if (!g_most.setTap(&onMsg, NULL) || !g_most.allowSend(kFb, 0) || !g_most.allowSend(kFb, 2) ||
-        !g_most.allowSend(0x52, 0) ||                    // the on-board computer's distance and arrival (sendNav52)
+        !g_most.allowExact(0x52, 0, 0xD10, nbt::most::kOpStatus, 0x0101, 0x0108) ||   // the on-board computer's distance and arrival
+        !g_most.allowExact(0x52, 0, 0x467, nbt::most::kOpStatus, 0x0101, 0x0108) ||   // (sendNav52), only to where findKombi() looks
         !g_most.start("NBTAAD_CLUSTER")) return 3;
     for (int w = 0; w < 50 && g_most.state() != nbt::most::kUp && !g_stop; ++w) usleep(100000);
     if (g_most.state() != nbt::most::kUp) { printf("[cluster] MOST link not up\n"); return 3; }
@@ -1481,7 +1505,9 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
             printf("[cluster] iDrive's own route %s\n", runs ? "runs: the display is iDrive's" : "is over");
         }
         const bool bmw = draws || route;
-        const bool clearOurs = !bmw || (!draws && t - routeAt >= 3000), handOver = draws;   // neither: iDrive's 3 s
+        // one thing is enough at a route's start (it may draw before it says so): a simple arrow is less than what g_bmwUntil wants
+        const bool handOver = draws || (route && g_bmwDrew > routeAt - 1500);
+        const bool clearOurs = !bmw || (!handOver && t - routeAt >= 3000);                  // neither: iDrive's 3 s
         // automatic and nothing known yet: iDrive's route makes the fields, so a 6WA can say now that it is one
         if (bmw && !layoutOk && clusterType == "auto" && autoBmw != g_bmwResults && t >= nextAutoBmw) {
             bool hud = false;
@@ -1552,7 +1578,7 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
             bmwSince = false;
             if (newer || (said6wa(0x15, false) == 1 && g_sizeW == 286 && g_sizeH == 150)) {
                 if (shown || song.on) hideGuidance();
-                shown = false; song.forget(); g_lateSeen = 0;
+                shown = false; song.forget(); g_lateSeen = 0; thirdKeep(false);
                 if (newer) {
                     char how[120] = "";
                     layoutOk = autoLayout(how, sizeof(how));
@@ -1581,13 +1607,14 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
         const bool want = !clusterType.empty() && layoutOk && !bmw && fresh && (n.status == 1 || n.status == 3) && (demo || aaRunning());
         // The MOST link or the cluster was away: what it shows now is not known, and the end of a route may have been lost too.
         // Not more often than every 20 s, for a cluster that refuses one thing again and again.
-        if (bmw) ours = oursEta = false;                 // iDrive's navigation has the area, and what it drew stays
+        if (bmw) ours = false;                           // iDrive's navigation has the area, and what it drew stays
+        if (route) oursEta = false;                      // the arrival time only with a route of its own: it sends that every 2 s
         if (g_most.state() != nbt::most::kUp) g_lost = true;
         else if (g_lost && g_kombiSure && t >= nextBack) {
             g_lost = false; nextBack = t + 20000; asksLate = 0;
             if (ours && ++saidBack <= 20) printf("[cluster] the link or the cluster was away: drawn again\n");
             if (!want && !bmw && ours && layoutOk) hideGuidance();
-            if (!want && !bmw && oursEta) clearEta();
+            if (!want && oursEta) { if (bmw) g_etaOn = true; else clearEta(); }   // iDrive draws: below, once it has done
             shown = false; song.forget();
         }
         if (want && !shown) {
@@ -1742,8 +1769,8 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
                 etaSeen = t;
                 sendEta(n.destM, n.etaS, n.destAt);
             } else if (g_etaOn && (!want || t - etaSeen >= 10000 || access(inDir("cluster.noeta").c_str(), F_OK) == 0)) {
-                if (bmw) g_etaOn = false;
-                else { printf("[cluster] on-board computer: cleared\n"); clearEta(); }
+                if (route) g_etaOn = false;
+                else if (!bmw && g_most.state() == nbt::most::kUp) { printf("[cluster] on-board computer: cleared\n"); clearEta(); }
             }
         }
         const bool songFits = !g_6wa || g_6waHud || g_6waSure;   // the trial only where the cluster said that these are its fields
@@ -1779,7 +1806,7 @@ int nbt::runId4ClusterCommand(int argc, char** argv) {
         hideGuidance();
         usleep(300000);
     }
-    if (g_etaOn && !(nowMs() < g_bmwUntil)) clearEta();
+    if (g_etaOn) clearEta();                             // with iDrive's own route it is false
     printf("[cluster] end\n");
     fflush(stdout);
     _exit(0);

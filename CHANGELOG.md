@@ -22,28 +22,33 @@ Every version up to 1.8.1 has run in cars. Where no owner has reported on a sing
 Not released yet. Tested on a PC, not in a car yet.
 
 - Android Auto by cable: the connection was lost when iDrive had the screen for more than 15 seconds (reversing camera, parking view, iDrive's menu) and neither music nor a route was running on the phone. The phone
-  sends nothing then, and our program took it for gone. Now it asks the phone, and while iDrive has the screen it does not end the connection because of silence ([discussion 53](../../discussions/53))
+  sends nothing then, and our program took it for gone. Now it asks the phone, and while iDrive has the screen it ends the connection only if a phone that has answered before stops answering ([discussion 53](../../discussions/53))
 - If a connection by cable does end because the phone went silent, the USB connection is reset, so that the phone can come back without being unplugged
 - CarPlay without a cable, with CarPlay's own sound: the song, the iPhone's calls in the cluster and the directions of Apple Maps and Google Maps could be missing in the cluster and head-up display. The iPhone ends its
   Bluetooth link for them soon after CarPlay has started. Now they come over the Wi-Fi ([discussion 18](../../discussions/18), [discussion 46](../../discussions/46)). To switch it off: `NBT_CP_IAP_WIFI=0` in the file `settings`
 - Android Auto: a button pressed in the very moment when the phone got ready for the buttons could be lost
 - A route in BMW's own navigation now goes first in the cluster and head-up display for as long as it runs. Before, the phone's route took the display back on long stretches without a turn, because BMW's navigation
   draws nothing there. When BMW's route ends, the phone's directions and the song come back ([discussion 53](../../discussions/53)). To have it as before: `NBT_BMW_ROUTE_FIRST=0` in the file `settings`
+- Song in the cluster, 6WA clusters such as those of the 420d F32 and F33: our program needed 80 seconds to 2 minutes after every start before it showed a song, and a Restart or a route often began before that. Now it notes this
+  kind of cluster once. From the next start on the song shows within seconds, as long as no route is running ([discussion 45](../../discussions/45))
+- Directions in the cluster and head-up display: with a route that has an arrival time, 1.8.1 cleared them and drew them again every 20 seconds. Corrected ([discussion 45](../../discussions/45), [discussion 53](../../discussions/53))
+- The arrival time and the distance to the destination never reached the cluster, in any version so far: our program stopped them by its own rules. Now it sends them. How an iDrive 4 car shows them is not known yet. To switch them off:
+  Settings > **Arrival time**
 - Settings: "Waze street names: On / Off" in both menus. Off: the cluster shows Waze's arrow and distance on CarPlay without the street name. It counts at once
 - Settings: "Car position and speed: On / Off" in both menus. Off: the phone gets no position, speed, gear and handbrake from the car and uses its own position only. It counts from the next Restart of each entry
-- "Start with the car", without a cable over the car's hotspot: the start no longer waits a fixed 20 seconds. It begins as soon as the car's Bluetooth and hotspot are ready, by ascapemusic ([pull request 55](../../pull/55)). Thank you!
-  The first start after the update still waits 20 seconds, to note the name of the car's own hotspot. An early start needs that same name, so that the car gets its own hotspot settings back. If an early start fails, it is tried once more at the
-  old time. By cable and with a USB Wi-Fi adapter nothing changes. To have the fixed 20 seconds back: an empty file `start.fixed` in the folder `NbtAad4`
+- "Start with the car", without a cable over the car's hotspot: it can begin as soon as the car's Bluetooth and hotspot are ready, instead of after a fixed 20 seconds, by ascapemusic ([pull request 55](../../pull/55)). Thank you!
+  **Off at first**, until it has been tried in more cars. To switch it on: an empty file `start.early` in the folder `NbtAad4` ([how](INSTALL.md#early-start)). The first start after that still waits 20 seconds, to note the name of the car's own hotspot. An early start
+  needs that same name, so that the car gets its own hotspot settings back. If an early start fails, it is tried once more at the old time. By cable and with a USB Wi-Fi adapter nothing changes
 - The installer knows the software `NBTevo_E16072A`
 
 ## 1.8.1 beta
 
-This version closes security gaps and corrects faults from three new checks of the whole code. We know of nobody who has used one of the gaps. It runs in four cars ([discussion 53](../../discussions/53), [discussion 56](../../discussions/56), [discussion 43](../../discussions/43), [discussion 17](../../discussions/17)). In the last one, a 420d F33, the song now shows in the cluster. The other points below have no report yet.
+This version closes security gaps and corrects faults from three new checks of the whole code. We know of nobody who has used one of the gaps. It runs in seven cars. Reports: ([discussion 53](../../discussions/53), [discussion 56](../../discussions/56), [discussion 43](../../discussions/43), [discussion 17](../../discussions/17)). In the last one, a 420d F33, the song now shows in the cluster. The other points below have no report yet.
 
 **The song in more 6WA clusters** ([discussion 17](../../discussions/17), [discussion 46](../../discussions/46))
 
 - Some 6WA clusters give other sizes for their fields than the ones we knew, so our program never dared to show the song there. Logs from two cars showed it. Now it knows this third kind, also with **Cluster** on
-  Automatic. After the first start the song can take about 2 minutes to appear, and while a route is running the directions use that place
+  Automatic. After each start the song can take about 2 minutes to appear, and while a route is running the directions use that place
 - The 420d F32 without a cable needs a second correction, because the song does not arrive over Bluetooth there. That one is not in this version
 
 **Security**

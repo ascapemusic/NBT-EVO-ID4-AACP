@@ -1005,13 +1005,14 @@ static void onCarGear(int gear, void*) {
     g_mainWake = 1;
 }
 
-// What the car says about itself, for the phone's navigation (DSI callback thread).
-static void onCarLocation(const nbt::LocationFix& fix, void*) { g_session.postCarLocation(fix); g_carFile.fix(fix); }
-static void onCarSatellites(const nbt::SatelliteStatus& status, void*) { g_session.postCarSatellites(status); }
-static void onCarCompass(int32_t bearing_e6, void*) { g_session.postCarCompass(bearing_e6); }
-static void onCarSpeed(const nbt::CarSpeedSample& speed, void*) { g_session.postCarSpeed(speed); g_carFile.speed(speed); }
-static void onPhoneGear(int aaGear, void*) { g_session.postCarGear(aaGear); g_carFile.gear(aaGear); }
-static void onParkingBrake(bool on, void*) { g_session.postCarParkingBrake(on); }
+// What the car says about itself, for the phone's navigation (DSI callback thread). g_carFile is for nbt-carplay, which looks at the
+// same settings by itself: its Restart alone has to be enough after "Car position and speed" was changed.
+static void onCarLocation(const nbt::LocationFix& fix, void*) { if (nbt::carGpsEnabled()) g_session.postCarLocation(fix); g_carFile.fix(fix); }
+static void onCarSatellites(const nbt::SatelliteStatus& status, void*) { if (nbt::carGpsEnabled()) g_session.postCarSatellites(status); }
+static void onCarCompass(int32_t bearing_e6, void*) { if (nbt::carGpsEnabled()) g_session.postCarCompass(bearing_e6); }
+static void onCarSpeed(const nbt::CarSpeedSample& speed, void*) { if (nbt::carSpeedEnabled()) g_session.postCarSpeed(speed); g_carFile.speed(speed); }
+static void onPhoneGear(int aaGear, void*) { if (nbt::carSpeedEnabled()) g_session.postCarGear(aaGear); g_carFile.gear(aaGear); }
+static void onParkingBrake(bool on, void*) { if (nbt::carSpeedEnabled()) g_session.postCarParkingBrake(on); }
 
 // The wheel's roller and phone button while the iPhone's calls are in the cluster (DSI callback thread), and its Accept / Hang up.
 static bool onWheelCalls(int fkt, uint8_t v, uint32_t now, void*) { return g_carCalls.wheel(fkt, v, now); }
@@ -1292,11 +1293,11 @@ int main(int argc, char* argv[]) {
     else if (!g_most.requireConsumer("cameras", g_cameras.attach(g_most, &g_mainWake)))
         printf("[Main] side cameras and night vision: failed to start.\n");
     if (!nbt::carGpsEnabled()) printf("[Main] the car's GPS is not given to the phone (NBT_CAR_GPS=0).\n");
-    else if (!g_most.requireConsumer("GPS", g_carGps.attach(g_most, nbt::car::readGpsAccuracyOverrideE3(), &onCarLocation,
+    if ((nbt::carGpsEnabled() || g_carplayOn) && !g_most.requireConsumer("GPS", g_carGps.attach(g_most, nbt::car::readGpsAccuracyOverrideE3(), &onCarLocation,
                                                            &onCarSatellites, &onCarCompass, NULL)))
         printf("[Main] car GPS failed to start.\n");
     if (!nbt::carSpeedEnabled()) printf("[Main] the car's speed is not given to the phone (NBT_CAR_SPEED=0).\n");
-    else {
+    if (nbt::carSpeedEnabled() || g_carplayOn) {
         nbt::car::CarVehicleCallbacks vehicle;
         vehicle.speed = &onCarSpeed;
         vehicle.gear = &onPhoneGear;

@@ -5,7 +5,8 @@ SPDX-License-Identifier: GPL-3.0-only
   python3 tests/test_carplay_air.py NBT_CARPLAY LINK_HOST FAKE_A2I_FOLDER RAM_PREFIX [PART]
 Parts, each with a car of its own: air (the link moves from Bluetooth into the session: song, call, a second session), order (its
 connection comes before the picture's, both silent at first), silent (nobody answers on it: back to Bluetooth), off (the setting,
-no own sound, an iPhone that does not offer it, a stream of another kind). Without PART: all of them, one after the other.
+no own sound, an iPhone that does not offer it, a stream of another kind), back (the Wi-Fi is lost and the iPhone calls over Bluetooth),
+pause (it acknowledges nothing on the link for 25 s), teardown (the session's end with a TEARDOWN; a connection closed at once). Without PART: all of them, one after the other.
 """
 import os
 import plistlib
@@ -34,6 +35,22 @@ SEED = -3431997079003895594
 
 def bin_(d):
     return plistlib.dumps(d, fmt=plistlib.FMT_BINARY)
+
+
+FROZEN = threading.Event()      # the iPhone's Wi-Fi is gone: no clock answers and nothing else, but nothing is closed
+CLOCK = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+CLOCK.bind(("0.0.0.0", 0))
+TIMING = CLOCK.getsockname()[1]
+
+
+def clock():
+    while True:
+        d, who = CLOCK.recvfrom(100)
+        if len(d) >= 32 and d[1] == 210 and not FROZEN.is_set():
+            CLOCK.sendto(bytes([0x80, 211]) + bytes(6) + d[24:32] + bytes(16), who)
+
+
+threading.Thread(target=clock, daemon=True).start()
 
 
 class Car:
@@ -180,7 +197,7 @@ class Session:
         self.r = Rtsp(self.s)
         self.r.request("GET", "/info")
         self.shared = ct.pair(self.r)
-        self.first = plistlib.loads(self.r.request("SETUP", "/1", bin_({"timingPort": 9, "name": "iPhone", "features": list(features)}))[1])
+        self.first = plistlib.loads(self.r.request("SETUP", "/1", bin_({"timingPort": TIMING, "name": "iPhone", "features": list(features)}))[1])
         self.ev = socket.create_connection((self.host, self.first["eventPort"]))
         self.evc = Cipher2(hkdf(self.shared, "Events-Salt", "Events-Write-Encryption-Key"),
                            hkdf(self.shared, "Events-Salt", "Events-Read-Encryption-Key"))
@@ -194,6 +211,8 @@ class Session:
                 d = self.ev.recv(65536)
                 if not d:
                     return
+                while FROZEN.is_set():
+                    time.sleep(0.1)
                 plain += self.evc.open(d)
                 while b"\r\n\r\n" in plain:
                     h, _, rest = plain.partition(b"\r\n\r\n")
@@ -409,7 +428,108 @@ def part_off():
     car.end()
 
 
-parts = {"air": part_air, "order": part_order, "silent": part_silent, "off": part_off}
+def whole(car):
+    """a session with its picture and its data link up"""
+    s = Session(car)
+    a = Air(s, False)
+    s.streams(110, 130)
+    s.picture(PORT)
+    a.connect(PORT)
+    a.go()
+    p = a.phone()
+    come_up(p, True)
+    return s, a, p
+
+
+def part_back():
+    car = Car()
+    come_up(car.bluetooth())
+    s, a, p = whole(car)
+    car.bluetooth_off()
+    for i in range(50):
+        p.pump(0.1)
+    n = len(car.log)
+    FROZEN.set()
+    time.sleep(1)
+    q = car.bluetooth()
+    t = time.time()
+    while "marker" not in q.seen and time.time() - t < 20:
+        q.pump(0.05)
+    t = time.time() - t
+    check("the new Bluetooth link is served soon", "marker" in q.seen and t < 6)
+    print("   after %.1f s" % t)
+    check("and not thrown away", not os.path.exists(RAM + "relink"))
+    come_up(q, True)
+    for i in range(120):                      # longer than it takes until a silent session is given up
+        q.pump(0.1)
+    check("also not when the old session is over", not os.path.exists(RAM + "relink"))
+    check("which was ended at once, not after 10 s", not any("it has left the Wi-Fi" in x for x in car.log[n:]))
+    FROZEN.clear()
+    for x in (s.ev, s.sc, s.s, a.s):
+        x.close()
+    # both are there, and the iPhone speaks over the Wi-Fi: nothing changes
+    s, a, p = whole(car)
+    car.bluetooth_off()
+    for i in range(5):
+        p.pump(0.1)
+    car.bluetooth()
+    n = len(car.log)
+    for i in range(60):
+        p.pump(0.1)
+    FROZEN.set()                              # a gap in the Wi-Fi
+    time.sleep(4.5)
+    FROZEN.clear()
+    for i in range(20):
+        p.pump(0.1)
+    song(p, "With Bluetooth next to it")
+    check("the data link stays", not any("the data link over the Wi-Fi is over" in x for x in car.log[n:]))
+    s.close()
+    car.end()
+
+
+def part_pause():
+    car = Car()
+    come_up(car.bluetooth())
+    s, a, p = whole(car)
+    car.bluetooth_off()
+    p.send(0xaa00)                            # the car answers that,
+    time.sleep(25)                            # and it acknowledges nothing
+    check("the link stays", not car.has("the data link over the Wi-Fi is over"))
+    check("and nothing is given up", not car.has("not acknowledged"))
+    for i in range(20):
+        p.pump(0.1)
+    song(p, "After the pause")
+    s.close()
+    car.end()
+
+
+def part_teardown():
+    car = Car()
+    come_up(car.bluetooth())
+    s, a, p = whole(car)
+    s.r.request("TEARDOWN", "/1", bin_({}))
+    time.sleep(0.05)
+    s.close()
+    a.s.close()
+    car.logged("the data link over the Wi-Fi is over (ok)", 8)
+    time.sleep(0.5)
+    check("the old Bluetooth link is to start anew", os.path.exists(RAM + "relink"))
+    os.unlink(RAM + "relink")
+    car.bluetooth_off()
+    time.sleep(1)
+    s = Session(car)
+    a = Air(s, False)
+    s.streams(110, 130)
+    a.connect(PORT)
+    time.sleep(0.7)
+    a.s.close()                               # closed before a word, and before the picture's has come
+    time.sleep(0.3)
+    s.picture(PORT)
+    s.close()
+    car.end()
+
+
+parts = {"back": part_back, "pause": part_pause, "teardown": part_teardown, "air": part_air, "order": part_order, "silent": part_silent, "off": part_off}
 for name in sys.argv[5:] or parts:
     for f in ("media.state", "relink"):
         if os.path.exists(RAM + f):

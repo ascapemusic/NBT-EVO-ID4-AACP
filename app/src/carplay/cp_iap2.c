@@ -102,7 +102,8 @@ static void queue_clear(void)
         free(g_q[--g_qn].p);
 }
 
-/* sends what the iPhone has room for, and again what it has not acknowledged for 3 s */
+/* sends what the iPhone has room for, and again what it has not acknowledged for 3 s. Not inside the CarPlay session: TCP brings it
+ * there. An iPhone that reads nothing for half a minute goes on afterwards, and a link given up does not come back in that session */
 static int queue_run(void)
 {
     unsigned i, gone = 0;
@@ -115,7 +116,7 @@ static int queue_run(void)
         g_qn -= gone;
     }
     for (i = 0; i < g_qn && i < g_l.peer_window; ++i) {
-        if (g_q[i].at && ms_now() - g_q[i].at < 3000)
+        if (g_q[i].at && (g_l.cp->air || ms_now() - g_q[i].at < 3000))
             continue;
         if (g_q[i].at && ++g_q[i].tries > 5) {
             say("iap2: packet %u not acknowledged", g_q[i].seq);
@@ -1420,6 +1421,8 @@ int iap2_run(struct stream* s, const struct iap2_carplay* cp)
             g_l.inn += (unsigned)r;
             link_in();
         }
+        if (cp->leave && cp->leave())
+            break;
         location_send();
         if (g_l.started)
             phone_step();

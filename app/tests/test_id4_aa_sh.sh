@@ -208,27 +208,43 @@ aa stop-all; check "everything off" '[ $rc = 0 ] && ! up "$MAIN" && ! up "$HOT" 
 # with the car: once it answers, at the latest after the time given
 took() { t0=$(date +%s); aa "$@"; s=$(($(date +%s)-t0)); }; L8="$t/ram/nbt-aad-id4.aa-later"
 OWN="$t/plug/start.name"      # the hotspot's name at the last start after the whole time
+FAST="$t/plug/start.early"; rm -f "$OWN"
+NBT_NAME_S=2; export NBT_NAME_S; took later 2; check "without start.early: the whole time, nothing asked, nothing noted" '[ $rc = 0 ] && [ $s -ge 2 ] && up "$MAIN" && [ ! -e "$t/asked" ] && [ ! -e "$OWN" ]'; unset NBT_NAME_S
+touch "$FAST"; mkdir -p "$t/NbtCarPlay4"
 off() { aa stop-all; rm -f "$t/asked" "$t/order" "$t/car" "$t/ram/nbt-aad-id4.by-hand"; echo "'My BMW'" > "$OWN"; }
-off; took later 20; check "the car answers at once: no fixed wait" '[ $rc = 0 ] && [ $s -lt 15 ] && up "$MAIN" && up "$HOT" && grep -q "the car is ready after 2 s" "$t/out" && [ "$(grep -c . "$t/asked")" = 2 ] && [ ! -e "$L8" ]'
-off; echo late > "$t/car"; took later 20; check "it answers later: asked again" '[ $rc = 0 ] && [ $s -lt 17 ] && up "$MAIN" && [ "$(grep -c . "$t/asked")" = 4 ] && grep -q "ready after 4 s" "$t/out"'
-off; echo loading > "$t/car"; took later 20; check "it is still loading its hotspot settings: until the name stays the same" '[ $rc = 0 ] && [ $s -lt 19 ] && up "$MAIN" && [ "$(grep -c . "$t/asked")" = 5 ] && grep -q "ready after 5 s" "$t/out"'
+off; took later 20; check "the car answers at once: no fixed wait" '[ $rc = 0 ] && [ $s -lt 15 ] && up "$MAIN" && up "$HOT" && grep -q "the car is ready after 3 s" "$t/out" && [ "$(grep -c . "$t/asked")" = 2 ] && [ ! -e "$L8" ]'
+off; echo late > "$t/car"; took later 20; check "it answers later: asked again" '[ $rc = 0 ] && [ $s -lt 17 ] && up "$MAIN" && [ "$(grep -c . "$t/asked")" = 4 ] && grep -q "ready after 7 s" "$t/out"'
+off; echo loading > "$t/car"; took later 20; check "it is still loading its hotspot settings: until the name stays the same" '[ $rc = 0 ] && [ $s -lt 19 ] && up "$MAIN" && [ "$(grep -c . "$t/asked")" = 5 ] && grep -q "ready after 9 s" "$t/out"'
 off; echo loading > "$t/car"; took later 4; check "still loading them at the end: the whole time" '[ $rc = 0 ] && [ $s -ge 4 ] && up "$MAIN" && grep -q "the car was not ready in 4 s" "$t/out"'
-off; echo chip > "$t/car"; took later 20; check "the chip's own name again and again: not taken for the car's" '[ $rc = 0 ] && [ $s -lt 19 ] && up "$MAIN" && [ "$(grep -c . "$t/asked")" = 6 ] && grep -q "ready after 6 s" "$t/out"'
+off; echo chip > "$t/car"; took later 20; check "the chip's own name again and again: not taken for the car's" '[ $rc = 0 ] && [ $s -lt 19 ] && up "$MAIN" && [ "$(grep -c . "$t/asked")" = 6 ] && grep -q "ready after 11 s" "$t/out"'
 off; rm "$OWN"; export NBT_NAME_S=3; took later 3; check "the name not known yet: the whole time, nothing asked, then noted, for root only" '[ $rc = 0 ] && [ $s -ge 3 ] && up "$MAIN" && [ ! -e "$t/asked" ] && [ "$(cat "$OWN")" = "'"'My BMW'"'" ] && [ "$(stat -c %a "$OWN")" = 600 ] && grep -q "not known yet" "$t/out" && ! grep -q "My BMW" "$t/out"'
-aa stop-all; took cp-later 20; check "the next start: at once" '[ $rc = 0 ] && [ $s -lt 15 ] && up "$CP" && grep -q "the car is ready after 2 s" "$t/out"'
+aa stop-all; took cp-later 20; check "the next start: at once" '[ $rc = 0 ] && [ $s -lt 15 ] && up "$CP" && grep -q "the car is ready after 3 s" "$t/out"'
 off; echo "'Old name'" > "$OWN"; NBT_NAME_S=4; took later 4; check "another name than last time: the whole time, then the new one is noted" '[ $rc = 0 ] && [ $s -ge 4 ] && up "$MAIN" && [ -e "$t/asked" ] && [ "$(cat "$OWN")" = "'"'My BMW'"'" ]'
-off; rm "$OWN"; touch "$t/plug/start.fixed"; aa start bt; NBT_NAME_S=2; took cp-later 2; check "started by hand before that: not noted" '[ $rc = 0 ] && up "$CP" && [ ! -e "$OWN" ]'; rm "$t/plug/start.fixed"
+off; rm "$OWN"; rm "$FAST"; aa start bt; touch "$FAST"; NBT_NAME_S=2; took cp-later 2; check "started by hand before that: not noted" '[ $rc = 0 ] && up "$CP" && [ ! -e "$OWN" ]'
+off; rm "$OWN"; echo NBT_VERBOSE=1 > "$t/plug/settings"; took later 2; check "NBT_VERBOSE=1: the name with the VIN's end is not noted" '[ $rc = 0 ] && up "$MAIN" && [ ! -e "$OWN" ]'; rm "$t/plug/settings"
 off; rm "$OWN"; unset NBT_NAME_S; took later 2; check "a shorter wait: not noted" '[ $rc = 0 ] && up "$MAIN" && [ ! -e "$OWN" ]'
 off; echo hotspot > "$t/car"; took later 5; check "its hotspot is in use: the whole time, then as before" '[ $rc = 0 ] && [ $s -ge 5 ] && up "$MAIN" && grep -q "the car was not ready in 5 s" "$t/out"'
 off; echo silent > "$t/car"; took later 5; check "no answer at all: the whole time, no question left behind" '[ $rc = 0 ] && [ $s -ge 5 ] && up "$MAIN" && ! pgrep -f "$t/nbt-aad-id4-ask" >/dev/null'
-off; touch "$t/early-fails"; took later 6; check "too early after all: once more at the old time" '[ $rc = 0 ] && [ $s -ge 6 ] && up "$MAIN" && [ $(n "start run.*") = 2 ] && grep -q "once more in 4 s" "$t/out" && [ ! -e "$L8" ]'
+off; touch "$t/early-fails"; took later 6; check "too early after all: once more at the old time" '[ $rc = 0 ] && [ $s -ge 6 ] && up "$MAIN" && [ $(n "start run.*") = 2 ] && grep -q "once more in 3 s" "$t/out" && [ ! -e "$L8" ]'
 off; touch "$t/early-fails"; sh "$t/plug/aa.sh" later 20 > "$t/o1" 2>&1 & a=$!
 for i in $(seq 100); do grep -q "once more" "$t/o1" && break; sleep 0.1; done; aa stop; wait $a
 check "Stop before the second try: stays off" 'grep -q "switched off meanwhile" "$t/o1" && ! up "$MAIN" && [ $(n "start run.*") = 1 ]'
-off; touch "$t/plug/start.fixed"; took later 3; check "start.fixed: the whole time, nothing asked" '[ $rc = 0 ] && [ $s -ge 3 ] && up "$MAIN" && [ ! -e "$t/asked" ]'; rm "$t/plug/start.fixed"
+off; rm "$FAST"; took later 3; check "start.early taken away: the whole time, nothing asked" '[ $rc = 0 ] && [ $s -ge 3 ] && up "$MAIN" && [ ! -e "$t/asked" ]'; touch "$FAST"
+# the other entry meanwhile: by cable it says nothing about the hotspot, and one that failed does not take ours along
+off; echo hotspot > "$t/car"; echo wired > "$conn"; sh "$t/plug/aa.sh" later 8 > "$t/o1" 2>&1 & a=$!; t0=$(date +%s); sleep 1.2; aa cp-start; r1=$rc
+while ! grep -q "^start run" "$t/order" && [ $(($(date +%s)-t0)) -lt 30 ]; do sleep 0.2; done; s=$(($(date +%s)-t0)); wait $a; rc=$?
+check "CarPlay by cable opened by hand: Android Auto still waits for its hotspot" '[ $r1 = 0 ] && [ $rc = 0 ] && [ $s -ge 8 ] && up "$MAIN" && up "$HOT" && up "$CP"'; rm "$conn"
+off; echo silent > "$t/car"; touch "$t/early-fails"; sh "$t/plug/aa.sh" later 8 > "$t/o1" 2>&1 & a=$!; t0=$(date +%s); sleep 1.2; aa cp-start; r1=$rc; wait $a; rc=$?; s=$(($(date +%s)-t0))
+check "CarPlay by hand failed too early: Android Auto starts at the old time" '[ $r1 = 1 ] && [ $rc = 0 ] && [ $s -ge 8 ] && up "$MAIN" && up "$HOT" && announced'
+off; echo wired > "$t/plug/connection"; touch "$t/plug/autostart"; sh "$t/plug/aa.sh" later 6 > "$t/o1" 2>&1 & a=$!; sh "$t/plug/aa.sh" cp-later 6 > "$t/o2" 2>&1 & b=$!; wait $a; ra=$?; wait $b; rb=$?
+check "one by cable, one over the hotspot, both with the car: both come up, nothing asked" '[ $ra = 0 ] && [ $rb = 0 ] && up "$CP" && up "$HOT" && [ $(n "start main.*") -le 2 ] && [ ! -e "$t/asked" ]'; rm "$t/plug/connection" "$t/plug/autostart"
 off; echo wired > "$t/plug/connection"; took later 3; check "by cable: the whole time, nothing asked" '[ $rc = 0 ] && [ $s -ge 3 ] && up "$MAIN" && [ ! -e "$t/asked" ]'; off; rm "$t/plug/connection"
 echo silent > "$t/car"; sh "$t/plug/aa.sh" later 20 > "$t/o1" 2>&1 & a=$!; sleep 1.5; t0=$(date +%s); aa restart; s=$(($(date +%s)-t0)); wait $a
 check "Restart while it waits: at once, started one time" '[ $rc = 0 ] && [ $s -lt 15 ] && up "$MAIN" && [ $(n "start main.*") = 1 ]'
+off; sh "$t/plug/aa.sh" later 20 > "$t/o1" 2>&1 & a=$!; t0=$(date +%s); aa cp-later 20; wait $a; ra=$?; s=$(($(date +%s)-t0))
+check "both over the hotspot with the car: the second one goes once it is up" '[ $ra = 0 ] && [ $rc = 0 ] && [ $s -lt 15 ] && up "$CP" && announced && [ $(n "start run.*") = 1 ] && [ $(n "start main.*") = 1 ]'
+off; echo silent > "$t/car"; sh "$t/plug/aa.sh" later 20 > "$t/o1" 2>&1 & a=$!; sleep 1.5; t0=$(date +%s); aa cp-stop; s=$(($(date +%s)-t0)); aa stop; wait $a
+check "a Stop of the other entry while the car does not answer: gets its turn" '[ $s -lt 10 ]'
 off; took later 0; check "0: at once, nothing asked" '[ $rc = 0 ] && up "$MAIN" && [ ! -e "$t/asked" ]'; off
 # a lock left behind by a killed aa.sh
 echo 999999 > "$t/ram/nbt-aad-id4.lock"; aa start bt; check "stale lock" '[ $rc = 0 ] && up "$MAIN"'; aa stop
@@ -272,7 +288,7 @@ check "into D while it stops: refused at the end" '[ $rc = 1 ] && [ "$(cat "$WHY
 gear 3; cp "$t/bin/pidin" "$t/pidin-was"; printf '#!/bin/sh\necho "123 1 swdl-main"\n' > "$t/bin/pidin"
 aa reboot; check "reboot during a software update: refused" '[ $rc = 1 ] && [ "$(cat "$WHY")" = update ]'
 cp "$t/pidin-was" "$t/bin/pidin"; rm -f "$WHY" "$t/ram/nbt-aad-gear"
-phone idle -; rm -f "$G" "$G.off"; pkill -f "aa.sh later" ; boot; aa start bt
+phone idle -; rm -f "$G" "$G.off"; pkill -f "$t/plug/aa.sh later" ; boot; aa start bt
 aa clean; check "clean refuses while it runs" '[ $rc = 1 ]'; aa stop; aa clean; rm -f "$t/ram/nbt-aad-id4.announced"
 check "clean" '[ $rc = 0 ] && [ -z "$(ls "$t/ram")" ]'
 # the car's own program says no, or another aa.sh does not let go: the menu gets a reason. Taken: none, and the word the installer waits for

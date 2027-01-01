@@ -65,6 +65,8 @@ static long long car_time(long long now, unsigned at)
 /* The course in the file is a right one: turned back into the car's own number, which loc_gps() checks against the way driven. */
 static void car_file(long long now)
 {
+    const char* const e = getenv("NBT_CAR_SPEED");   /* the file is there for both phones, whatever Android Auto gets */
+    const int speeds = !e || strcmp(e, "0");
     static unsigned fix_seen;
     static int gear_seen = -1;
     char b[600], r[160], *line, *next;
@@ -78,6 +80,8 @@ static void car_file(long long now)
     for (line = b; line && *line; line = next) {
         if ((next = strchr(line, '\n')) != 0)
             *next++ = 0;
+        if (!speeds && (!strncmp(line, "speed ", 6) || !strncmp(line, "gear ", 5)))
+            continue;
         if (sscanf(line, "speed %d %u", &v, &at) == 2) {
             const long long t = car_time(now, at);
             const int n = snprintf(r, sizeof(r), "s %lld %d\n", t, v < 0 ? -v : v);

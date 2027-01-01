@@ -22,16 +22,20 @@ static void answer(unsigned inst, unsigned fkt, unsigned op, const std::vector<u
     v.data = d.empty() ? (const uint8_t*)"" : &d[0]; v.len = d.size();
     g_tap(v, nbt::most::kNormal, NULL);
 }
+#include "send_rule.hpp"
+static SendRule g_rule;
 namespace nbt {
 DsiClient::DsiClient() {}
 namespace most {
 Client::Client() {}
-bool Client::allowSend(uint8_t fb, uint8_t) { return fb == 0x82 || fb == 0x52; }
+bool Client::allowSend(uint8_t fb, uint8_t inst) { return g_rule.block(fb, inst); }
+bool Client::allowExact(uint8_t fb, uint8_t inst, uint16_t fkt, uint8_t op, uint16_t lo, uint16_t hi) { return g_rule.one(fb, inst, fkt, op, lo, hi); }
 bool Client::setTap(TapCb cb, void*) { g_tap = cb; return true; }
 bool Client::start(const char*) { ++g_starts; return true; }
 LinkState Client::state() const { return kUp; }
 uint16_t Client::selfAddress() const { return 0x2058; }
 bool Client::send(const Msg& m) {
+    if (!g_rule.lets(m)) return false;
     pthread_mutex_lock(&g_tm); g_sent.push_back(m); pthread_mutex_unlock(&g_tm);
     if (m.fblock == 0x52) return true;                 // the on-board computer's values: no answer
     if (m.fkt == 0 && m.opType == 1) { answer(0, 0, 0xC, std::vector<uint8_t>(4, 0)); return true; }   // findKombi()

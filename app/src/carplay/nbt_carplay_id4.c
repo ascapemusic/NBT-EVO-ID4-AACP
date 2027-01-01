@@ -369,6 +369,27 @@ static int stick_start(unsigned wifi_port, unsigned short port)
     return airplay_start(port);
 }
 
+static long long g_bt_at;   /* when the Bluetooth link came back; 0 = the one from before the session, -1 = there is none */
+static int g_bt_back;
+
+/* A new Bluetooth link, and nothing came over the Wi-Fi since: the iPhone has lost that and calls again. It is not to wait until the
+ * old session is given up after 10 s, and that would take the new link away too ("relink"): so it ends here. A session that was heard
+ * after the link had come back is a good one, and a gap in it later on means nothing */
+static int bluetooth_back(void)
+{
+    const unsigned silent = cp_silent_ms();
+    if (access(g_opt.input, F_OK))
+        g_bt_at = -1;
+    else if (g_bt_at < 0)
+        g_bt_at = ms_now();
+    if (g_bt_at > 0 && !g_bt_back && silent > 3000 && ms_now() - silent < g_bt_at) {
+        g_bt_back = 1;
+        airplay_drop();
+        say("nbt-carplay: the iPhone is back over Bluetooth, and says nothing over the Wi-Fi");
+    }
+    return g_bt_back;
+}
+
 /* iAP2 inside the session, until that or the link ends. The iPhone's Bluetooth link, if one is left, is for the next session */
 static void air_run(unsigned number, const struct iap2_carplay* bluetooth)
 {
@@ -378,14 +399,18 @@ static void air_run(unsigned number, const struct iap2_carplay* bluetooth)
     s.air = number;
     cp.air = 1;
     cp.stick = 0;
+    cp.leave = bluetooth_back;
+    g_bt_at = g_bt_back = 0;
     air_take(number);
     say("nbt-carplay: the iPhone's data link goes on over the Wi-Fi");
     n = iap2_run(&s, &cp);
     air_drop(number);
     audio_reports_over();
     say("nbt-carplay: the data link over the Wi-Fi is over (%s)", n ? "failed" : "ok");
-    if (!airplay_connected() && !access(g_opt.input, F_OK))
-        ram_write(CP_RAM "relink", "1\n", 2);   /* id4_bt.cpp: an old Bluetooth link is of no use to it */
+    /* id4_bt.cpp: a Bluetooth link from before is of no use to the next session, also when this one is just ending. It is while the
+     * session goes on and the iPhone never said anything here */
+    if (!g_bt_back && (!n || !airplay_connected()) && !access(g_opt.input, F_OK))
+        ram_write(CP_RAM "relink", "1\n", 2);
 }
 
 static int usage(void)
@@ -619,8 +644,7 @@ int main(int argc, char** argv)
         goes_on = airplay_connected() && (!g_stick || wifi_link_is_up());   /* without the stick's network it is just ending */
         if (g_stick && !goes_on)
             ram_write(CP_RAM "relink", "1\n", 2);   /* id4_bt.cpp: the iPhone is called again, for a new link */
-        if (!air_waiting())
-            audio_reports_over();   /* nobody tells any more when music plays again */
+        audio_reports_over();   /* nobody tells any more when music plays again, until the next link does */
         say("nbt-carplay: Bluetooth part over (%s)%s", n ? "failed" : "ok",
             goes_on ? ", CarPlay goes on over the Wi-Fi" : "");
         for (k = 0; k < (n ? 25u : 5u) && !g_stop && !air_waiting(); ++k)

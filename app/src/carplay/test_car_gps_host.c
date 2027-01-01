@@ -135,6 +135,12 @@ int main(void)
     if (strstr(s, ",E,")) sscanf(strstr(s, ",E,") + 3, "%*[^,],%lf", &course);
     ok("the course is the car's", fabs(course - 90) < 1.5);
     ok("the speed goes as well", sentence("$PASCD", s) && strstr(s, ",C,D,"));
+    /* the file has the speed for the other phone, but this one is not to get it */
+    setenv("NBT_CAR_SPEED", "0", 1); g_clk += 60000; t = (unsigned)g_clk;
+    snprintf(b, sizeof(b), "speed 13900 %u\ngear 100\nfix 100000000 200001000 2500 %u 13900 90000000\n", t - 50, t - 100);
+    car(b); g_outn = 0; SEND();
+    ok("NBT_CAR_SPEED=0: the position without the speed", sentence("$GPRMC", s) && strstr(s, ",A,1000.0000,N,") && !sentence("$PASCD", s));
+    unsetenv("NBT_CAR_SPEED");
     g_clk += 1000; g_outn = 0; t = (unsigned)g_clk;
     snprintf(b, sizeof(b), "speed -900 %u\ngear 102\nfix 100000000 200001000 2500 %u 900 -1\n", t - 50, t - 1100);
     car(b); SEND();

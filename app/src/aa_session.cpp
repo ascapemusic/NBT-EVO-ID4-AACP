@@ -100,7 +100,7 @@ AASession::AASession()
     mic_open_ = false;
     mic_sent_ = 0;
     last_rx_ms_ = 0;
-    ping_ms_ = 0;
+    ping_ms_ = phone_ms_ = early_pings_ = 0;
     ping_answered_ = false;
     screen_away_ = false;
     quiet_told_ = false;
@@ -450,7 +450,7 @@ bool AASession::start(int client_fd) {
     rx_seq_known_ = false;
     rx_records_ = 0;
     decrypted_any_ = false;
-    ping_ms_ = 0;
+    ping_ms_ = phone_ms_ = early_pings_ = 0;
     ping_answered_ = false;
     screen_away_ = false;
     quiet_told_ = false;
@@ -593,13 +593,18 @@ enum { kHandshakeS = NBT_HANDSHAKE_S };
 // By cable, while iDrive has the screen, a phone without music and without a route sends nothing at all: no picture, no media
 // state, no directions, and no ping (log of an F36, 2026-12-31: three healthy sessions ended after 15 s with reverse or the
 // parking view on the screen, and the phone, still in the old session, took no new one). So we ask: PingRequest {timestamp=1},
-// plain like the phone's own, and its answer counts like any other byte.
-void AASession::askSilentPhone() {
-    enum { MSG_PING_REQUEST = 0x000B, F_TIMESTAMP = 1, kAskAfterMs = 4000, kAskEveryMs = 3000 };
-    if (!cable_ || !cryptor_.isHandshakeComplete()) return;
+// plain like the phone's own, and its answer counts like any other byte. And early on, while the phone still sends something: whether it
+// answers pings has to be known before it may die in the middle of a song (silenceEnds).
+void AASession::askSilentPhone(bool nothing_waits) {
+    enum { MSG_PING_REQUEST = 0x000B, F_TIMESTAMP = 1, kAskAfterMs = 4000, kAskEveryMs = 3000, kEarlyAfterMs = 3000, kEarlyPings = 5 };
+    if (!cable_ || !decrypted_any_ || !cryptor_.isHandshakeComplete()) return;
     const uint32_t now = monoMs();
-    if (now - last_rx_ms_ < kAskAfterMs || (ping_ms_ && now - ping_ms_ < kAskEveryMs)) return;
-    ping_ms_ = now | 1u;
+    if (!phone_ms_) phone_ms_ = now ? now : 1u;      // never in the future: the differences below would wrap
+    const bool early = !ping_answered_ && early_pings_ < kEarlyPings && now - phone_ms_ >= kEarlyAfterMs;
+    const bool silent = nothing_waits && now - last_rx_ms_ >= kAskAfterMs;
+    if ((!early && !silent) || (ping_ms_ && now - ping_ms_ < kAskEveryMs)) return;
+    if (early) ++early_pings_;
+    ping_ms_ = now ? now : 1u;
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     proto::ProtoWriter ping(MSG_PING_REQUEST);
@@ -657,7 +662,7 @@ bool AASession::readExact(uint8_t* buffer, size_t length) {
                     dumpRxNotes();
                     return false;
                 }
-                askSilentPhone();
+                askSilentPhone(true);
             }
             // A phone is through with TLS in a second or two. Whoever only keeps the connection busy does not hold the car.
             if (!cryptor_.isHandshakeComplete() && monoS() - rx_start_s_ > kHandshakeS) {
@@ -1113,6 +1118,7 @@ void AASession::drainPeriodic() {
     drainSatellites();
     drainCompass();
     drainSpeed();
+    askSilentPhone(false);
 }
 
 static uint32_t msLeft(uint32_t last_ms, uint32_t every_ms, uint32_t now) {

@@ -85,6 +85,17 @@ static int answering() {
     assert(t > 10 && t < 17 && p.s.outcome() == AASession::kStale);
     return 0;
 }
+// It has sent something all the time (a song) when it dies behind iDrive's screen: known by then that it answers pings, so gone.
+static int dies() {
+    Phone p(true, true);
+    p.s.postVideoFocus(false);
+    for (int i = 0; i < 40; ++i) { p.say(6, 0x80, 0x01); assert(p.live(0.25) == 0.25); if (i == 8) assert(!p.pings); }   // not in its first 2 s
+    assert(p.pings >= 1 && p.pings <= 2);        // asked early on, and no more once it has answered
+    p.answers = false;
+    const double t = p.live(25);
+    assert(t > 14 && t < 17 && p.s.outcome() == AASession::kStale);
+    return 0;
+}
 // It answers no ping at all: it stays while iDrive has the screen, and has its 15 s again once it is back.
 static int mute() {
     Phone p(true, false);
@@ -138,7 +149,7 @@ int main() {
     signal(SIGPIPE, SIG_IGN);
     unsetenv("NBT_RX_TIMEOUT_S");
     static const struct { const char* name; int (*run)(); } kCases[] = {
-        { "answering", answering }, { "mute", mute }, { "back", back }, { "leaves", leaves }, { "shown", shown }, { "wireless", wireless } };
+        { "answering", answering }, { "dies", dies }, { "mute", mute }, { "back", back }, { "leaves", leaves }, { "shown", shown }, { "wireless", wireless } };
     enum { kN = sizeof kCases / sizeof kCases[0] };
     pid_t pid[kN];
     for (int i = 0; i < kN; ++i) {

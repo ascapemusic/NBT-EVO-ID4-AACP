@@ -211,6 +211,7 @@ struct iap2_carplay {
     unsigned char bssid[6];
     const struct iap2_stick* stick;   /* 0: the car's hotspot */
     int air;                          /* the link is inside the CarPlay session, which runs already (cp_iap2_air.c) */
+    int (*leave)(void);               /* 0, or asked all the time: 1 = the link is to end */
 };
 
 struct stream;

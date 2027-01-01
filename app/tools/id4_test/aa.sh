@@ -68,7 +68,7 @@ GUARD=$HERE/start.guard          # quick restarts of the head unit in a row (gua
 GUARD1=$D/nbt-aad-id4.guard      # this start of the head unit: ok, blocked or lifted
 AALATER=$D/nbt-aad-id4.aa-later  # "Start with the car" waits (later); Stop takes it away, and nothing starts then
 CPLATER=$D/nbt-aad-id4.cp-later
-FIXED=$HERE/start.fixed          # there: "Start with the car" waits the whole time, without asking the car (car_wait)
+EARLY=$HERE/start.early          # there: "Start with the car" asks the car whether it is ready, else it waits the whole time (car_wait)
 BYHAND=$D/nbt-aad-id4.by-hand    # the driver pressed Open or Restart: car_wait keeps off the lock
 ASKF=$D/nbt-aad-id4.ready        # the car's answers for car_wait
 OWNAME=$HERE/start.name          # the name of the car's own hotspot at the last start after the whole time (car_wait, keep_name)
@@ -469,8 +469,8 @@ failed() {
 # them back later, so they have to be loaded: the hotspot's name is the same twice in a row (name: the last one), and the one it had at
 # the last start after the whole time. That it is not empty would not do: the Wi-Fi chip has a name of its own, "Marvell Micro AP", and
 # nobody knows whether a car shows that one while it loads.
-# Three questions that change nothing. After $1 s we start anyway. By cable, over a stick, with the file start.fixed next to
-# this script, or as long as that name is not known: always after $1 s.
+# Three questions that change nothing. After $1 s we start anyway. Not tried in a car yet, so only with the file start.early next to
+# this script. Without it, by cable, over a stick, or as long as that name is not known: always after $1 s.
 hotspot_name() {     # name: that of the car's hotspot in the log $1, the first one there; as the log has it, the end of the VIN hidden
     name=`grep "getSSID: .*ssid='[^'].* result=0" $1 2>/dev/null`
     name=${name#*ssid=}; name=${name%%" result=0"*}
@@ -492,31 +492,38 @@ car_ready() {
     rm -f $ASKF
     return $yes
 }
+other_way() { grep -e "^wired" -e "^stick" $1 >/dev/null 2>&1; }      # $1: a file "connection": not over the car's hotspot
+# The other entry, if it starts with the car too, and not over the hotspot: that one waits the whole time. If we were earlier, nbt-aad would
+# be started for the hotspot first and once more for the other way, with an iPhone perhaps there already.
+other_waits() {
+    o=${CPCONN%/*}; [ $1 = $CPCONN ] && o=$HERE
+    [ -f $o/autostart ] && other_way $o/connection
+}
+hotspot_up() { running $BTPID && [ "`cat $RUNF 2>/dev/null`" = 1 ] && grep "Id4Bt. ready" $BTLOG >/dev/null 2>&1; }
 # $1: the most seconds, $2: the entry's file "connection", $3: its file that Stop takes away. left: what is left of the seconds.
-# Two helpers must not ask at the same time, so only with the lock; it is free in between.
+# Two helpers must not ask at the same time, so only with the lock, and not while the other entry is on.
 car_wait() {
     w=0; left=0; name=
-    if [ -f $FIXED ] || [ "$BIN" = $D/nbt-aad-id4 ] || grep -e "^wired" -e "^stick" $2 >/dev/null 2>&1; then sleep $1; w=$1; return 0; fi
+    if [ ! -f $EARLY ] || [ "$BIN" = $D/nbt-aad-id4 ] || other_way $2 || other_waits $2; then sleep $1; w=$1; return 0; fi
     [ -s $OWNAME ] || echo "the name of the car's hotspot is not known yet: the whole $1 s"
     while [ $w -lt $1 ]; do
         [ -f $3 ] || return 0           # Stop, or the driver's Restart
-        wanted && return 0              # the other entry was first, and with it the car is ready
-        if [ -s $OWNAME ] && [ ! -f $BYHAND ] && ( set -C; echo $$ > $LOCK ) 2>/dev/null; then
+        hotspot_up && return 0          # the other entry was first and has the car's hotspot: it is ready
+        if [ -s $OWNAME ] && ! wanted && [ ! -f $BYHAND ] && ( set -C; echo $$ > $LOCK ) 2>/dev/null; then
             trap 'rm -f $LOCK' 0
             car_ready $1; ok=$?
             rm -f $LOCK; trap - 0
             if [ $ok = 0 ]; then left=$(($1-w)); echo "the car is ready after $w s"; return 0; fi
-        else
-            sleep 1; w=$((w+1))
         fi
+        [ $w -lt $1 ] && { sleep 1; w=$((w+1)); }     # between two questions too: the lock is free for a Stop of the other entry
     done
     [ -s $OWNAME ] && echo "the car was not ready in $w s: starting anyway"
     return 0
 }
 # After a start that waited the whole time ($w, at least 20 s) and that nobody was ahead of by hand: the name `run` found, for the
-# next start with the car. For root only, and it is not in "Save logs".
+# next start with the car. For root only, and it is not in "Save logs". With NBT_VERBOSE the log has the end of the VIN too: not noted.
 keep_name() {
-    [ $w -ge ${NBT_NAME_S:-20} ] && [ ! -f $BYHAND ] && hotspot_name $BTLOG || return 0
+    [ -f $EARLY ] && [ "${NBT_VERBOSE:-0}" = 0 ] && [ $w -ge ${NBT_NAME_S:-20} ] && [ ! -f $BYHAND ] && hotspot_name $BTLOG || return 0
     [ "$name" = "`cat $OWNAME 2>/dev/null`" ] && return 0
     rm -f $OWNAME
     ( umask 077; echo "$name" > $OWNAME ) 2>/dev/null && echo "the name of the car's hotspot is noted for the next start"
