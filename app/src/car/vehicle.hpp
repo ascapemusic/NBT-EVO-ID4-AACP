@@ -17,6 +17,7 @@
 // The function names are the firmware's. The scale was fitted against the car's GPS speed.
 
 #include "aa_sensor_msg.hpp"
+#include "car/manual_gear.hpp"
 #include "most/client.hpp"
 
 #include <stddef.h>
@@ -247,6 +248,7 @@ private:
     CarSpeedFilter filter_;         // only touched on the DSI callback thread
     CarStateFilter brake_;          // only touched on the DSI callback thread
     CarStateFilter gear_;           // only touched on the DSI callback thread
+    ManualGear manual_;             // the same
     CarVehicleCallbacks callbacks_;
 };
 

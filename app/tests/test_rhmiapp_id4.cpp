@@ -163,6 +163,7 @@ static unsigned g_synced = 0;   // guard files that were put on the disk at once
 #define NBT_AAD4_NAV_FILE "/tmp/test_rhmiapp_id4.nav"
 #define NBT_AAD4_NIGHT_FILE "/tmp/test_rhmiapp_id4.night"
 #define NBT_AAD4_GEAR_FILE "/tmp/test_rhmiapp_id4.gear"
+#define NBT_AAD4_AUTOMATIC_FILE "/tmp/test_rhmiapp_id4.automatic"
 #define NBT_AAD4_ROUTE_FILE "/tmp/test_rhmiapp_id4.route"
 #define NBT_AAD4_PRESS_FILE "/tmp/test_rhmiapp_id4.press"
 #define NBT_AAD4_OPEN_FILE "/tmp/test_rhmiapp_id4.open"
@@ -295,12 +296,21 @@ int main() {
         struct G { static void is(const char* t) { bmw::BasicString<unsigned short> v(t); assert(bmw::g_gearCds.stub(bmw::g_gearCds.object, v)); }
                    static bool told(int fd, const char* want) { char b[32] = {0}; return recv(fd, b, sizeof b - 1, MSG_DONTWAIT) > 0 && !strcmp(b, want) && getText(NBT_AAD4_GEAR_FILE) == want; }
                    static bool quiet(int fd) { char b[32]; return recv(fd, b, sizeof b, MSG_DONTWAIT) < 0; } };
-        unlink(NBT_AAD4_GEAR_FILE);
+        unlink(NBT_AAD4_GEAR_FILE); unlink(NBT_AAD4_AUTOMATIC_FILE);
         G::is("{\"gear\":0}"); assert(G::quiet(u) && access(NBT_AAD4_GEAR_FILE, F_OK) != 0);
         G::is("{\"gear\":2}"); assert(G::told(u, "gear 2  \n"));
         G::is("{\"gear\":2}"); assert(G::quiet(u));
-        G::is("{\"gear\":0}"); assert(G::quiet(u) && getText(NBT_AAD4_GEAR_FILE) == "gear 2  \n");
-        G::is("{\"gear\":10}"); assert(G::told(u, "gear 10 \n"));
+        assert(g_gear == 2);
+        for (int i = 0; i < 2; ++i) {             // a manual gearbox: only 2 and 0. Out of reverse, for nbt-aad and for the reboot row
+            G::is("{\"gear\":0}"); assert(G::told(u, "gear 0  \n") && g_gear == -1);
+            G::is("{\"gear\":2}"); assert(G::told(u, "gear 2  \n") && g_gear == 2);
+        }
+        fclose(fopen(NBT_AAD4_AUTOMATIC_FILE, "w"));   // the other entry has heard the P that this one missed: no manual gearbox
+        G::is("{\"gear\":0}"); assert(G::quiet(u) && getText(NBT_AAD4_GEAR_FILE) == "gear 2  \n" && g_gear == 2);
+        unlink(NBT_AAD4_AUTOMATIC_FILE);
+        G::is("{\"gear\":10}"); assert(G::told(u, "gear 10 \n") && access(NBT_AAD4_AUTOMATIC_FILE, F_OK) == 0);
+        G::is("{\"gear\":2}"); assert(G::told(u, "gear 2  \n"));       // an automatic: 0 in R says nothing
+        G::is("{\"gear\":0}"); assert(G::quiet(u) && getText(NBT_AAD4_GEAR_FILE) == "gear 2  \n" && g_gear == 2);
         G::is("{\"gear\":3}"); assert(G::told(u, "gear 3  \n"));
     }
     // iDrive's own route: only 1 is a route; what is not known is none. With iDrive's pid, always the same length

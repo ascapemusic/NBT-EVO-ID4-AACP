@@ -26,6 +26,8 @@ Not released yet. Tested on a PC, not in a car yet.
 - If a connection by cable does end because the phone went silent, the USB connection is reset, so that the phone can come back without being unplugged
 - CarPlay without a cable, with CarPlay's own sound: the song, the iPhone's calls in the cluster and the directions of Apple Maps and Google Maps could be missing in the cluster and head-up display. The iPhone ends its
   Bluetooth link for them soon after CarPlay has started. Now they come over the Wi-Fi ([discussion 18](../../discussions/18), [discussion 46](../../discussions/46)). To switch it off: `NBT_CP_IAP_WIFI=0` in the file `settings`
+- **Cars with a manual gearbox:** after the first R, the picture of CarPlay and Android Auto stayed away until the head unit was restarted, also with Open and Restart. Such a car says only "R" and "not R", and our program did not
+  understand "not R". Now the picture comes back when the car is out of R and the parking view has closed. "Reboot head unit" in the menu works after R too. Cars with an automatic work as before ([issue 60](../../issues/60))
 - Android Auto: a button pressed in the very moment when the phone got ready for the buttons could be lost
 - A route in BMW's own navigation now goes first in the cluster and head-up display for as long as it runs. Before, the phone's route took the display back on long stretches without a turn, because BMW's navigation
   draws nothing there. When BMW's route ends, the phone's directions and the song come back ([discussion 53](../../discussions/53)). To have it as before: `NBT_BMW_ROUTE_FIRST=0` in the file `settings`

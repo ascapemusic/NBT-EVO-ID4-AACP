@@ -79,12 +79,14 @@ void CarVehicle::onSpeed(const most::View& m) {
 void CarVehicle::onGear(const most::View& m) {
     filter_.feedGear(m.data, m.len);
     if (!callbacks_.gear) return;
-    const CarStateFilter::Result r = gear_.feed(m.data, m.len);
+    // A manual gearbox out of reverse: for the phone it drives.
+    const bool out = m.len == 1 && m.data && manual_.out(m.data[0]);
+    const CarStateFilter::Result r = out ? gear_.feedRaw(kVehicleGearDriveFirst) : gear_.feed(m.data, m.len);
     if (r.logBadLength)
         printf("[Vehicle] gear: %u-byte payload on %02X/%02X fkt %03X, expected 1\n", (unsigned)m.len, m.fblock, m.inst, m.fkt);
     if (r.logUnknown) printf("[Vehicle] gear: raw %d says nothing, keeping the last gear\n", r.raw);
     if (!r.changed) return;
-    printf("[Vehicle] gear: %s (raw %d)\n", aaGearName(r.value), r.raw);
+    printf("[Vehicle] gear: %s (raw %d)\n", aaGearName(r.value), out ? 0 : r.raw);
     callbacks_.gear(r.value, callbacks_.user);
 }
 

@@ -282,6 +282,7 @@ sleep 1; aa stop-all; wait $b; check "everything off while it waits" '! up "$MAI
 # the restart: not in a gear and not during a software update, looked at again after everything is off
 WHY="$t/ram/nbt-aad-id4.no-reboot"; gear() { echo "gear $1" > "$t/ram/nbt-aad-gear"; }
 aa start bt; for g in 2 4 5 14; do gear $g; aa reboot; check "reboot in gear $g: refused, all goes on" '[ $rc = 1 ] && [ "$(cat "$WHY")" = gear ] && grep -q "no reboot" "$t/out" && up "$MAIN"'; done
+gear 0; aa reboot; check "reboot with a manual gearbox out of R: as far as the car's own program" '[ $rc = 1 ] && [ "$(cat "$WHY")" = failed ] && grep -q "OnOffDSICommander not found" "$t/out"'; aa start bt
 gear 3; aa reboot; check "reboot in P: as far as the car's own program, which is not here" '[ $rc = 1 ] && [ "$(cat "$WHY")" = failed ] && grep -q "OnOffDSICommander not found" "$t/out" && ! up "$MAIN"'
 aa start bt; gear 3; sh "$t/plug/aa.sh" reboot > "$t/out" 2>&1 & a=$!; sleep 0.2; gear 5; wait $a; rc=$?
 check "into D while it stops: refused at the end" '[ $rc = 1 ] && [ "$(cat "$WHY")" = gear ] && ! up "$MAIN"'

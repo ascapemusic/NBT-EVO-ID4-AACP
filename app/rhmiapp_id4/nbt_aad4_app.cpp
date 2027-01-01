@@ -92,6 +92,7 @@
 
 #include "idrive_reboot.hpp"             // the reboot row's two presses and guards
 #include "idrive_key_hold.hpp"           // the controller kept from iDrive's menu under a phone's picture
+#include "../src/car/manual_gear.hpp"    // a manual gearbox says only R and 0
 #include "../src/quick_open.hpp"         // the page opened with one of the keys 1 to 8
 
 #ifndef NBT_AAD4_HOST_TEST   // the host test brings a stand-in framework of its own
@@ -170,6 +171,9 @@ extern char** environ;
 #endif
 #ifndef NBT_AAD4_GEAR_FILE
 #define NBT_AAD4_GEAR_FILE "/dev/shmem/nbt-aad-gear"     // "gear <n>": the same
+#endif
+#ifndef NBT_AAD4_AUTOMATIC_FILE
+#define NBT_AAD4_AUTOMATIC_FILE "/dev/shmem/nbt-aad-automatic"   // there once the car has said N, P or a forward gear
 #endif
 #ifndef NBT_AAD4_ROUTE_FILE
 #define NBT_AAD4_ROUTE_FILE "/dev/shmem/nbt-aad-bmwroute"   // "route <1|0> <iDrive's pid>": iDrive's own route runs; id4_cluster.cpp reads it
@@ -1244,8 +1248,16 @@ bool onGearChanged(void*, const bmw::BasicString<unsigned short>& value) {
     if (gear == s_said) return true;
     s_said = gear;
     alog("CDS driving.gear = '%s' -> %d", text, gear);
-    if (gear <= 0) return true;               // says nothing: the one before stays, for the reboot row too
-    if (gear <= nbt::idrivereboot::kGearDriveLast) g_gear = gear;
+    static nbt::car::ManualGear s_manual;
+    // The first P after the engine start often reaches only one of the two entries (logs of two cars): a file for both
+    if (nbt::car::ManualGear::automatic(gear)) {
+        const int mark = open(NBT_AAD4_AUTOMATIC_FILE, O_WRONLY | O_CREAT, 0644);
+        if (mark >= 0) close(mark);
+    }
+    // A manual gearbox out of reverse: nbt-aad has to hear it, and R is over for the reboot row
+    const bool out = s_manual.out(gear) && access(NBT_AAD4_AUTOMATIC_FILE, F_OK) != 0;
+    if (gear <= 0 && !out) return true;       // says nothing: the one before stays, for the reboot row too
+    if (gear <= nbt::idrivereboot::kGearDriveLast) g_gear = out ? -1 : gear;
     // The car tells nbt-aad a gear only when the selector moves; iDrive says it at once. For a car in reverse already
     // when nbt-aad starts: the camera. The same length each time, as both entries write it: written over, never empty
     char msg[32];

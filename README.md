@@ -189,6 +189,7 @@ No USB Wi-Fi adapter? Since 1.7.5 you can switch off *Install the files for USB 
 | **No directions in the cluster or head-up display** | The row **Cluster** in the menu entry is Off after a new installation: choose Automatic. If nothing shows on a route, try 6WA, then 6WB |
 | **No song in the cluster** | Settings > **Song in cluster**: On. With 1.8.1 it can take about 2 minutes after every start in some cars with a 6WA, and a route has that place while it runs. With 1.8 and older it does not show in some cars with a 6WA, see [Known limits](#known-limits) |
 | **The volume is silent up to a quarter of the scale** | Normal with CarPlay's own sound: the car does not go lower, so the music is silent there. You can hide the bar: **Settings** > **Volume bar** |
+| **After reversing, the picture stays away** | A car with a manual gearbox, 1.8.1 or older: a fault in our program, Open and Restart do not help. Only a restart of the head unit helps, the way you normally do it: our row *Reboot head unit* refuses after R. The next version corrects it, not in a car yet |
 | **The phone does not connect** | **Restart** in the menu entry. Then delete the phone in the car and the car on the phone, and pair again |
 | **Wireless stops after a few seconds** | The car may have no Wi-Fi antenna. Use a cable, or try a [Wi-Fi adapter](#wi-fi-adapters) |
 | **CarPlay without a cable stands still** | With 1.7.5 and older: switch the iPhone's Wi-Fi on, press **Restart** once and wait 20 seconds. Better: update to 1.7.6 or newer |

@@ -188,7 +188,9 @@ with iDrive 4's own program and are the same. **Not seen in an iDrive 4 car yet 
 ## Cameras
 
 Reverse is the gear's message. The car sends it only when the selector moves, so until then iDrive's own `driving.gear` counts: the menu entry writes it to
-`/dev/shmem/nbt-aad-gear` and sends it (`gearKnown` in `src/car/gear.hpp`). iDrive said it in the second it started, in the logs of three cars, always in P. Side view is block E2 function 691, night vision E2 / 663 (`src/car/cameras.hpp`): read out of iDrive's program. Side view
+`/dev/shmem/nbt-aad-gear` and sends it (`gearKnown` in `src/car/gear.hpp`). iDrive said it in the second it started, in the logs of three cars, always in P. A manual gearbox
+says only 2 in R and 0 out of it (log of an F20): 0 straight after R is the way out of reverse there, and says nothing in a car that has said N, P or D (`src/car/manual_gear.hpp`).
+The menu entries decide it, with `/dev/shmem/nbt-aad-automatic` for both, as one of them often misses the first P. Side view is block E2 function 691, night vision E2 / 663 (`src/car/cameras.hpp`): read out of iDrive's program. Side view
 works in an F36 with `NBTevo_E16202A` (log and report, 1.7.2). Night vision was **not seen in a car yet (open)**: cars with iDrive 4 only have it if it was retrofitted. Each change is logged. Open in the menu brings the phone's picture back over a camera until that closes.
 
 ## Position and speed

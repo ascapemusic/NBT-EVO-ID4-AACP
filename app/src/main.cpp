@@ -202,7 +202,8 @@ static int g_ctlFd = -1;
 //   g_gear      - the car's gear (car/gear.hpp). Reverse gives iDrive the screen for the camera; leaving reverse brings
 //                 the picture back unless the driver had exited.
 //   g_idriveGear - the same from the menu app (CDS "driving.gear", message "gear <n>", /dev/shmem/nbt-aad-gear at start).
-//                 It counts while g_gear is unknown: the car may be in reverse already when nbt-aad starts.
+//                 It counts while g_gear is unknown: the car may be in reverse already when nbt-aad starts, or has a
+//                 manual gearbox and is out of reverse.
 //   g_pdc       - park distance control / park assist state from the menu app (CDS "sensors.PDCStatus", message
 //                 "pdc <n>", /dev/shmem/nbt-aad-pdc at start). While it is active iDrive gets the screen for the parking
 //                 view. NBT_PDC_ACTIVE lists the active values (default 1).
@@ -998,7 +999,7 @@ static void phoneHome(const char* why) {       // the phone's own start screen: 
     g_session.postKeyEvent(nbt::AAK_HOME, false);
 }
 
-// The car's gear (DSI callback thread): in reverse the picture makes room for the camera.
+// The car's gear (DSI callback thread): in reverse the picture makes room for the camera. -1: iDrive's word counts again.
 static void onCarGear(int gear, void*) {
     if (gear == g_gear) return;
     g_gear = gear;

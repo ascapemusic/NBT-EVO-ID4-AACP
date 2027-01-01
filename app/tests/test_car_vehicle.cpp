@@ -324,6 +324,24 @@ static void testConsumer() {
 
 static void sendByte(uint16_t fkt, uint8_t value) { send(fkt, kOpStatus, &value, 1); }
 
+// A manual gearbox says 2 in R and 0 out of it: for the phone it drives then. With another gear seen, 0 keeps the last one.
+static void testManualGear() {
+    resetCaptured();
+    Client c;
+    CarVehicle v;
+    assert(v.attach(c, allCallbacks()));
+    startClient(c);
+    sendByte(kVehicleGearFkt, 0);
+    assert(g_gears.empty());
+    sendByte(kVehicleGearFkt, 2); sendByte(kVehicleGearFkt, 0); sendByte(kVehicleGearFkt, 0);
+    sendByte(kVehicleGearFkt, 2); sendByte(kVehicleGearFkt, 0);
+    const int want[] = { AA_GEAR_REVERSE, AA_GEAR_DRIVE, AA_GEAR_REVERSE, AA_GEAR_DRIVE };
+    assert(g_gears == std::vector<int>(want, want + 4));
+    sendByte(kVehicleGearFkt, 3); sendByte(kVehicleGearFkt, 2); sendByte(kVehicleGearFkt, 0);
+    assert(g_gears.size() == 6 && g_gears.back() == AA_GEAR_REVERSE);
+    fake_dsi::detach();
+}
+
 // From DSI frame to callback: P, R, N, D and the forward gears, with copies, and the hand brake.
 static void testGearAndBrake() {
     resetCaptured();
@@ -449,6 +467,7 @@ int main() {
     testParkingBrakeCodes();
     testStateFilter();
     testConsumer();
+    testManualGear();
     testGearAndBrake();
     testSignalsOff();
     testRegistration();

@@ -26,7 +26,8 @@ static void testCodes() {
 
     // what the menu entry hands over, and the gear to go by
     assert(gearFromText("gear 2  \n") == kGearReverse && gearFromText("gear 3") == kGearPark && gearFromText("gear 10 \n") == kGearDriveFirst);
-    assert(gearFromText("gear 0") == -1 && gearFromText("gear") == -1 && gearFromText("") == -1 && gearFromText(NULL) == -1 && gearFromText("pdc 2") == -1);
+    assert(gearFromText("gear 0  \n") == kGearDriveFirst);               // only a manual gearbox out of reverse is handed over as 0
+    assert(gearFromText("gear") == -1 && gearFromText("") == -1 && gearFromText(NULL) == -1 && gearFromText("pdc 2") == -1);
     assert(gearKnown(-1, kGearReverse) == kGearReverse);              // already in reverse when nbt-aad starts
     assert(gearKnown(kGearPark, kGearReverse) == kGearPark && gearKnown(kGearReverse, kGearPark) == kGearReverse);   // the car's own word first
     assert(gearKnown(-1, -1) == -1);
@@ -35,6 +36,20 @@ static void testCodes() {
     assert(!nbt::dceGearAllows(true, gearKnown(-1, kGearReverse), kGearReverse, false));
     assert(nbt::dceGearAllows(true, gearKnown(kGearDriveFirst, kGearReverse), kGearReverse, true));
     assert(nbt::dceGearAllows(true, gearKnown(-1, kGearPark), kGearReverse, true));
+}
+
+// A manual gearbox: 2 and 0, nothing else (issue 60).
+static void testManual() {
+    ManualGear m;
+    assert(!m.out(0) && !m.out(2) && m.out(0) && !m.out(0) && !m.out(2) && !m.out(2) && m.out(0));
+    assert(!m.out(2) && !m.out(15) && !m.out(-1) && m.out(0));     // what says nothing does not end reverse
+    const int others[] = { 1, 3, 4, 5, 14 };
+    for (size_t i = 0; i < sizeof others / sizeof others[0]; ++i) {
+        ManualGear a;                                               // an automatic, whenever it has said so: 0 in R says nothing
+        assert(!a.out(others[i]) && !a.out(2) && !a.out(0) && !a.out(2) && !a.out(0));
+        ManualGear b;
+        assert(!b.out(2) && b.out(0) && !b.out(others[i]) && !b.out(2) && !b.out(0));
+    }
 }
 
 static void send(uint16_t fkt, uint8_t op, const uint8_t* p, uint8_t len, uint8_t fblock = kGearFBlock, uint8_t inst = kGearInst) {
@@ -75,8 +90,40 @@ static void testClient() {
     fake_dsi::detach();
 }
 
+// The picture with a manual gearbox, as in main.cpp: the car's gear and the menu entry's
+static int g_now;
+static void onNow(int gear, void*) { g_now = gear; }
+static void testManualClient() {
+    Client c;
+    CarGear g;
+    g_now = -1;
+    assert(g.attach(c, &onNow, NULL));
+    most_fixture::startClient(c);
+    int idrive = gearFromText("gear 2");                // Restart in reverse
+    assert(!nbt::dceGearAllows(true, gearKnown(g_now, idrive), kGearReverse, true));
+    idrive = gearFromText("gear 0");
+    assert(nbt::dceGearAllows(true, gearKnown(g_now, idrive), kGearReverse, true));
+    for (int i = 0; i < 3; ++i) {
+        gear(2); idrive = gearFromText("gear 2");
+        assert(!nbt::dceGearAllows(true, gearKnown(g_now, idrive), kGearReverse, true));
+        gear(15);
+        assert(g_now == kGearReverse);
+        gear(0);                                        // iDrive has not said it yet: still the camera's
+        assert(g_now == -1 && !nbt::dceGearAllows(true, gearKnown(g_now, idrive), kGearReverse, true));
+        idrive = gearFromText("gear 0");
+        assert(nbt::dceGearAllows(true, gearKnown(g_now, idrive), kGearReverse, true));
+        gear(0);
+        assert(g_now == -1);
+    }
+    gear(3); gear(2); gear(0);                          // an automatic after all
+    assert(g_now == kGearReverse);
+    fake_dsi::detach();
+}
+
 int main() {
     testCodes();
+    testManual();
+    testManualClient();
     testClient();
     printf("test_car_gear OK\n");
     return 0;

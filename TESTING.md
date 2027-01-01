@@ -21,6 +21,7 @@ Park the car, gear in P, for everything that does not need a drive. On a drive t
 | Q10 | As Q8 with `start.early`, on a free, level place: select R right after the engine start, foot on the brake, and stay in R for a minute | The reversing camera stays on the screen all the time |
 | Q11 | A route on the phone, **Cluster** on, Settings > **Arrival time** On. Look at the cluster's on-board computer and the head-up display for some minutes. Then end the route | Arrival time and distance to the destination show, and go at the end of the route. The arrow does not blink every 20 seconds. Please write where they show, or that they do not |
 | Q12 | A 6WA cluster, **Song in cluster** On, no route: play a song for 3 minutes, then press Restart and play again | The first time the song can take 2 minutes. After the Restart it shows within about 20 seconds |
+| Q13 | A car with a manual gearbox, on a free, level place, the phone's picture on the screen: select R for some seconds, then neutral, and wait until the parking view has closed. Then select R, press **Restart** while in R, and take R out again | In R the screen is the car's. Out of R, once the parking view has closed, the phone's picture is back, both times |
 
 **New in 1.8.1**
 
