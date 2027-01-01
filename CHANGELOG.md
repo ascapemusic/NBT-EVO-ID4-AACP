@@ -4,7 +4,7 @@ Every version up to 1.8.1 has run in cars. Where no owner has reported on a sing
 
 | Version | State |
 |---|---|
-| 1.8.2 beta | Not released yet. Tested on a PC, not in a car yet |
+| 1.8.2 beta | Tested on a PC, not in a car yet |
 | 1.8.1 beta | Tested in a car |
 | 1.8 beta | Tested in a car |
 | 1.7.6 beta | Tested in a car |
@@ -19,7 +19,7 @@ Every version up to 1.8.1 has run in cars. Where no owner has reported on a sing
 
 ## 1.8.2 beta
 
-Not released yet. Tested on a PC, not in a car yet.
+Tested on a PC, not in a car yet.
 
 - Android Auto by cable: the connection was lost when iDrive had the screen for more than 15 seconds (reversing camera, parking view, iDrive's menu) and neither music nor a route was running on the phone. The phone
   sends nothing then, and our program took it for gone. Now it asks the phone, and while iDrive has the screen it ends the connection only if a phone that has answered before stops answering ([discussion 53](../../discussions/53))
@@ -45,7 +45,7 @@ Not released yet. Tested on a PC, not in a car yet.
 
 ## 1.8.1 beta
 
-This version closes security gaps and corrects faults from three new checks of the whole code. We know of nobody who has used one of the gaps. It runs in seven cars. Reports: ([discussion 53](../../discussions/53), [discussion 56](../../discussions/56), [discussion 43](../../discussions/43), [discussion 17](../../discussions/17)). In the last one, a 420d F33, the song now shows in the cluster. The other points below have no report yet.
+This version closes security gaps and corrects faults from three new checks of the whole code. We know of nobody who has used one of the gaps. It runs in nine cars. Reports: ([discussion 35](../../discussions/35), [issue 60](../../issues/60), [discussion 53](../../discussions/53), [discussion 56](../../discussions/56), [discussion 43](../../discussions/43), [discussion 17](../../discussions/17)). In the last one, a 420d F33, the song now shows in the cluster. The other points below have no report yet.
 
 **The song in more 6WA clusters** ([discussion 17](../../discussions/17), [discussion 46](../../discussions/46))
 

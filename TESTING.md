@@ -5,7 +5,7 @@ Side View. A Wi-Fi adapter (W2 to W5, without details) works in a BMW 428i. The 
 
 Park the car, gear in P, for everything that does not need a drive. On a drive the passenger does the testing, never the driver.
 
-**New in 1.8.2 (not released yet)**
+**New in 1.8.2**
 
 | | Do this | Should happen |
 |---|---|---|

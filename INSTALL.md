@@ -108,7 +108,7 @@ python ../../firmware/make_pack.py ../../../out/wifi/firmware
 | Connection | Wireless, Wired (USB) or [Wi-Fi adapter (USB)](#usb-wi-fi-adapters). Counts from the next Restart of this entry |
 | Sound and calls | Apple CarPlay only: over CarPlay itself, or over the car's Bluetooth. Counts from the next Restart, with and without a cable |
 | Cluster | Directions in the instrument cluster and head-up display: Off, Automatic, 6WA or 6WB. Off after a new installation, so choose Automatic to see them |
-| MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu; or iDrive's menu at the first press, see Settings. RADIO always opens iDrive's radio (since 1.8). **Phone counts only with the HMI version in `NBTevo_D15252I`**, and since 1.7.4 also in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` (each of the three has been seen working in a car). 1.8 adds `NBTevo_C14484J`, not in a car yet; on others the buttons stay iDrive's |
+| MENU, MEDIA, TEL, NAV | They work the phone while it is on the screen, or always iDrive. MENU once: the phone's start screen. Twice: iDrive's menu; or iDrive's menu at the first press, see Settings. RADIO always opens iDrive's radio (since 1.8). **Phone counts only with the HMI version in `NBTevo_D15252I`**, and since 1.7.4 also in `NBTevo_E16202A`, `NBTevo_E16382A` and `NBTevo_E17235A` (each of the three has been seen working in a car). 1.8 adds `NBTevo_C14484J`, where MENU, MEDIA and NAV have been seen working; on others the buttons stay iDrive's |
 | Settings | One page for both entries, see below |
 | Reboot head unit | Press twice. Refused while a gear is engaged or a software update runs. Since 1.8.1 this is looked at once more right before the restart, and the menu says so if it did not happen |
 
@@ -116,8 +116,8 @@ python ../../firmware/make_pack.py ../../../out/wifi/firmware
 straight to its picture, otherwise it opens this menu.
 
 **Settings:** day or night look, whether a phone that connects takes the screen, who gets the held voice button, speed limit sign, arrival time and song in the
-cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen), MINI screen (a narrower picture for a MINI's round frame), the volume bar over the phone's picture, the picture size of Android Auto, since 1.8 the double press of MENU (Off: MENU opens iDrive's menu at the first press) and, in the next version, the street names from Waze and whether the phone gets the car's position and speed (Off: also no gear and handbrake). Some count only after Restart.
-The song shows in a 6WB cluster and in a 6WA with the newer fields. In a 6WA with only the older ones it is tried since 1.7.3: in an F36 the head-up display shows it by cable. Without a cable it may be missing there. Since 1.8.1 a third kind of 6WA is known too, seen working in a 420d F33; there the song can take about 2 minutes to appear after every start. The next version remembers the cluster and needs that time only once.
+cluster, the iPhone's calls in the cluster and in iDrive, driver's side, car brand (the icon on CarPlay's home screen), MINI screen (a narrower picture for a MINI's round frame), the volume bar over the phone's picture, the picture size of Android Auto, since 1.8 the double press of MENU (Off: MENU opens iDrive's menu at the first press) and, since 1.8.2, the street names from Waze and whether the phone gets the car's position and speed (Off: also no gear and handbrake). Some count only after Restart.
+The song shows in a 6WB cluster and in a 6WA with the newer fields. In a 6WA with only the older ones it is tried since 1.7.3: in an F36 the head-up display shows it by cable. Without a cable it may be missing there. Since 1.8.1 a third kind of 6WA is known too, seen working in a 420d F33; there the song can take about 2 minutes to appear after every start. 1.8.2 remembers the cluster and needs that time only once.
 
 While it runs, the car's hotspot has settings of its own. Stop gives the car its settings back. If the car's own hotspot name or password has an apostrophe (') in it, they could not be put back, so since 1.8.1 the hotspot is then left alone, see [below](#if-something-does-not-work).
 
@@ -232,7 +232,7 @@ for f in nbt-aad nbt-aad-id4-cp nbt-aad-id4-bt nbt-aad-id4-wifi; do ssh -S $SOCK
 ```
 
 <a name="early-start"></a>
-### Try the faster "Start with the car" (next version)
+### Try the faster "Start with the car" (since 1.8.2)
 
 Only without a cable, over the car's own hotspot. It is off at first, until it has been tried in more cars. SSH has to be open. Connect as in way B, step 1 (also if you used the installer), then in the second window:
 
